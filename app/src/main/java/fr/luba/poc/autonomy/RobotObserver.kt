@@ -1,6 +1,7 @@
 package fr.luba.poc.autonomy
 
 import fr.luba.poc.diagnostics.LiftGuard
+import fr.luba.poc.diagnostics.LiftResume
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.Point
 import fr.luba.poc.proto.LubaMsgProto.LubaMsg
@@ -38,6 +39,9 @@ class RobotObserver(
     val positionPrevious: Long get() = view.positionPrevious
     /** Route tracking in progress: errors and lift stop the robot. */
     @Volatile var active = false
+        set(value) { if (value && !field) activeSince = wall(); field = value }
+    /** Start of the tracking (Unix ms): robot-dated lifts earlier than this are stale ([LiftResume.stale]). */
+    @Volatile private var activeSince = 0L
     /** Bumper contact handled as an obstacle to bypass (otherwise stop). */
     @Volatile var bypassArmed = false
     @Volatile var confirmedHeading: Double? = null
@@ -53,7 +57,11 @@ class RobotObserver(
 
     fun accept(message: LubaMsg) {
         val now = elapsed()
-        errors.accept(message).forEach { error -> handle(error.code, now) }
+        errors.accept(message).forEach { error ->
+            // Lift dated before this tracking started, robot not lifted now: it happened while stopped.
+            if (active && LiftGuard.liftCode(error.code) && LiftResume.stale(error.timestamp, activeSince, reducer.value.selfCheck)) return@forEach
+            handle(error.code, now)
+        }
         val accepted = reducer.accept(message, wall(), now)
         val positioned = accepted && message.sys.toappReportData.locationsCount > 0
         view = RobotView(reducer.value,

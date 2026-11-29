@@ -1689,3 +1689,13 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+Unreleased: **Stale lifts ignored, optional resume after a brief lift**. A Yuka Mini 600 mowing a narrow lawn was
+stopped over and over by its lift and tilt sensors, and each resume waited for the user. Two causes. First, the robot
+publishes its error history with its own date: tilts (-1004) that happened while it was stopped (unlocked by hand on its
+buttons) arrived 2 to 25 s later and stopped the fresh resume, robot still. A lift dated before the tracking started,
+with the robot not reporting itself lifted now, is now logged (`lift_stale`) and ignored, on the pilot and on the
+gateway. Second, the lift sensor (-2801) tripped during pivots on uneven ground. A new switch, Smart features →
+**Resume after a brief lift** (off by default, it overrides a safety stop), resumes the mowing once the robot is level
+and still for 10 s, at most 3 times per mowing and never twice at the same spot; the STOP button (app or robot) cancels
+it, and a refused or failed resume raises an alert. Tests: `LiftResumeTest`.
