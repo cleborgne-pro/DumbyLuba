@@ -1696,6 +1696,8 @@ robot reports it on; the state is read when the map opens. It goes through the r
 the Mammotion account, so it also works in local mode. Commands of PyMammotion `set_car_manual_light` (`SetHeadlamp`,
 ids 1125 on / 1127 off, `lamp_power_ctrl` 2) and `get_car_light(1126)`; the robot's answers (`set_lamp_rsp`,
 `get_lamp_rsp`) and the raw `headlamp_status` of the device report are kept. The read-only policy accepts only this
-manual switch (no automatic night mode, no brightness); these writes never stop a mission through the gateway. Untested
-on a robot.
+manual switch (no automatic night mode, no brightness); these writes never stop a mission through the gateway. The
+button is always enabled for a model with a headlamp (the Yuka family, or any robot that has already answered a
+headlamp read), even before the robot link is up; a tap without the link says "Headlamp: robot not connected". Other
+models get it once the link is ready. A Yuka mini 600 answers the state read.
 Tests: `HeadlampTest`.

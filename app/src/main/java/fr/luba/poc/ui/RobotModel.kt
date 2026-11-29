@@ -32,6 +32,12 @@ enum class RobotModel(val label: String, private val photoName: String? = null) 
     /** No known robot: generic illustration. */
     UNKNOWN("LUBA");
 
+    /**
+     * Headlamp the app can switch ([fr.luba.poc.protocol.Commands.headlamp]): the Yuka family (Yuka mini 600 tested
+     * 2026-11-29). Other models count once the robot has answered a headlamp read.
+     */
+    val headlamp: Boolean get() = this == YUKA
+
     /** Model with an established trade name: its label is shown under the robot name. */
     val named: Boolean get() = photoName != null
 

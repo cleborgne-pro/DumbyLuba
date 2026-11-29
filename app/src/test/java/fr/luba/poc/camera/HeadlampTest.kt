@@ -1,6 +1,9 @@
 package fr.luba.poc.camera
 
+import fr.luba.poc.ble.RobotUi
+import fr.luba.poc.ble.SeenRobot
 import fr.luba.poc.gateway.KeepaliveLoss
+import fr.luba.poc.map.headlampEnabled
 import fr.luba.poc.proto.LubaMsgProto.LubaMsg
 import fr.luba.poc.proto.LubaMsgProto.MsgCmdType
 import fr.luba.poc.proto.LubaMsgProto.MsgDevice
@@ -15,6 +18,7 @@ import fr.luba.poc.proto.MctrlSysProto.report_info_data
 import fr.luba.poc.proto.MctrlSysProto.rpt_dev_status
 import fr.luba.poc.protocol.Commands
 import fr.luba.poc.protocol.ReadOnlyPolicy
+import fr.luba.poc.ui.RobotModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -63,5 +67,19 @@ class HeadlampTest {
             .setDev(rpt_dev_status.newBuilder().setHeadlampStatus(1)))).build()
         observer.accept(report, 0)
         assertEquals(1, observer.value.headlampStatus)
+    }
+
+    /** Map side bar button: always enabled for a model with a headlamp, otherwise only with the robot link up. */
+    @Test fun headlampButtonAlwaysEnabledForModelsWithAHeadlamp() {
+        assertTrue(RobotModel.detect("Yuka-MN6AB1234").headlamp)
+        assertFalse(RobotModel.detect("Luba-VSXXXX").headlamp)
+        val yuka = RobotUi(selected = SeenRobot("Yuka-MN6AB1234", "AA:BB", null))
+        assertTrue(headlampEnabled(yuka, demo = false))
+        assertFalse(headlampEnabled(yuka, demo = true))
+        val luba = RobotUi(selected = SeenRobot("Luba-VSXXXX", "AA:BB", null))
+        assertFalse(headlampEnabled(luba, demo = false))
+        assertTrue(headlampEnabled(luba.copy(ready = true), demo = false))
+        // Robot already answered a headlamp read: it has one, enabled even with the link down.
+        assertTrue(headlampEnabled(luba.copy(camera = CameraRobotState(headlampOn = false)), demo = false))
     }
 }

@@ -508,7 +508,9 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
     fun sendCameraCommand(payload: ByteArray, label: String): Boolean = sensorProbes.sendCameraCommand(payload, label)
     fun cameraVideo(on: Boolean): Boolean = sensorProbes.cameraVideo(on)
     fun cameraRefresh(): Boolean = sensorProbes.cameraRefresh()
-    fun headlamp(on: Boolean): Boolean = sensorProbes.headlamp(on)
+    fun headlamp(on: Boolean): Boolean = sensorProbes.headlamp(on).also {
+        if (!it) status(tr("Headlamp: robot not connected", "Phare : robot non connecté"))
+    }
     fun headlampRead(): Boolean = sensorProbes.headlampRead()
     fun cameraEvent(text: String, fields: Map<String, Any?> = emptyMap()) = sensorProbes.cameraEvent(text, fields)
     fun resetSensorProbe() = sensorProbes.resetSensorProbe()
