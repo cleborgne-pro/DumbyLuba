@@ -1697,5 +1697,7 @@ buttons) arrived 2 to 25 s later and stopped the fresh resume, robot still. A li
 with the robot not reporting itself lifted now, is now logged (`lift_stale`) and ignored, on the pilot and on the
 gateway. Second, the lift sensor (-2801) tripped during pivots on uneven ground. A new switch, Smart features →
 **Resume after a brief lift** (off by default, it overrides a safety stop), resumes the mowing once the robot is level
-and still for 10 s, at most 3 times per mowing and never twice at the same spot; the STOP button (app or robot) cancels
-it, and a refused or failed resume raises an alert. Tests: `LiftResumeTest`.
+and still for 10 s and skips the lifted place like a blockage: the segment around the lift is deferred to the end of
+the mowing, and given up if lifted again while retrying it. Up to 5 automatic resumes per mowing; lifted again at the
+same place before getting away from it, the resume is left to the user. The STOP button (app or robot) cancels it, and a
+refused or failed resume raises an alert. Tests: `LiftResumeTest`, `RobotBleLiftResumeTest`.

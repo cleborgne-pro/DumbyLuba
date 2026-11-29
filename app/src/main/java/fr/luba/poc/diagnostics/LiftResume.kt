@@ -12,9 +12,12 @@ import fr.luba.poc.map.Point
  * before the tracking started, with the robot not reporting itself lifted now, is logged and ignored.
  *
  * Resume after a brief lift (opt-in, [fr.luba.poc.simulation.SmartFeatureFlags.liftResume]): the same day the lift
- * sensor (-2801) tripped during pivots on uneven ground and the mowing waited for a manual resume each time. Once the
- * robot is level and still for [SETTLE_MS], the mowing resumes on its own, at most [MAX_PER_MISSION] times per mowing
- * and never twice at the same spot ([SAME_SPOT_M]): a lift repeated there is left to the user.
+ * sensor (-2801) tripped during pivots on uneven ground, again and again at the same two places, and the mowing waited
+ * for a manual resume each time. Once the robot is level and still for [SETTLE_MS], the mowing resumes on its own, at
+ * most [MAX_PER_MISSION] times per mowing, skipping the place like a blockage
+ * ([fr.luba.poc.simulation.SmartResume.deferBlocked]): the lifted segment is deferred to the end of the mowing, and
+ * given up if lifted again during that retry. Lifted again at the same place before getting away from it (outside
+ * that retry): left to the user.
  */
 object LiftResume {
     /** Robot self-check "lifted" ([fr.luba.poc.protocol.SelfCheck]). */
@@ -27,9 +30,9 @@ object LiftResume {
     const val STILL_M = 0.05
     /** Automatic resume abandoned if the robot has not settled after this long. */
     const val WINDOW_MS = 120_000L
-    const val MAX_PER_MISSION = 3
-    /** A new lift closer than this to an automatically resumed one: the same spot, left to the user. */
-    const val SAME_SPOT_M = 1.0
+    const val MAX_PER_MISSION = 5
+    /** A new lift closer than this to an automatically resumed one: the same place. */
+    const val SAME_SPOT_M = 1.5
 
     /** Robot-dated lift ([timestamp], Unix s) earlier than the start of the tracking [sinceMs] (Unix ms). */
     fun predates(timestamp: Long?, sinceMs: Long): Boolean {
@@ -46,11 +49,14 @@ object LiftResume {
         data class Refuse(val reason: String) : Decision
     }
 
-    /** May a lift at [at] be resumed automatically, given the spots already resumed in this mowing ([resumed])? */
-    fun decide(resumed: List<Point>, at: Point?): Decision = when {
+    /**
+     * May a lift at [at] be resumed automatically, given the spots already resumed in this mowing ([resumed])? [retry]:
+     * the robot was retrying a segment deferred after a lift or blockage at that place (it will be given up).
+     */
+    fun decide(resumed: List<Point>, at: Point?, retry: Boolean = false): Decision = when {
         resumed.size >= MAX_PER_MISSION -> Decision.Refuse(tr("$MAX_PER_MISSION automatic resumes already in this mowing", "déjà $MAX_PER_MISSION reprises automatiques dans cette tonte"))
         at == null -> Decision.Refuse(tr("robot position unknown", "position du robot inconnue"))
-        resumed.any { it.distance(at) < SAME_SPOT_M } -> Decision.Refuse(tr("lifted again at the same spot", "soulevé de nouveau au même endroit"))
+        !retry && resumed.any { it.distance(at) < SAME_SPOT_M } -> Decision.Refuse(tr("lifted again at the same place before getting away from it", "soulevé de nouveau au même endroit avant de s'en éloigner"))
         else -> Decision.Resume
     }
 

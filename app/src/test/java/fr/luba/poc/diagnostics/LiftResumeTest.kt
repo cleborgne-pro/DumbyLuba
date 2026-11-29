@@ -28,13 +28,17 @@ class LiftResumeTest {
         assertFalse(LiftResume.stale(1_795_942_347L, 0L, selfCheck = 10))
     }
 
-    @Test fun automaticResumeBoundedPerMowingAndNeverTwiceAtTheSameSpot() {
+    @Test fun automaticResumeBoundedPerMowingAndSamePlaceOnlyDuringItsRetry() {
         val tip = Point(-2.49, 17.88)
         assertEquals(LiftResume.Decision.Resume, LiftResume.decide(emptyList(), tip))
-        assertTrue(LiftResume.decide(listOf(tip), Point(-2.53, 17.96)) is LiftResume.Decision.Refuse)
+        // Lifted again at the tip before getting away from it: left to the user.
+        assertTrue(LiftResume.decide(listOf(tip), Point(-2.53, 18.33)) is LiftResume.Decision.Refuse)
+        // Lifted again there while retrying the segment deferred at the tip: resumed, that segment is given up.
+        assertEquals(LiftResume.Decision.Resume, LiftResume.decide(listOf(tip), Point(-2.53, 18.33), retry = true))
         assertEquals(LiftResume.Decision.Resume, LiftResume.decide(listOf(tip), Point(1.48, 16.07)))
-        val three = listOf(tip, Point(1.48, 16.07), Point(5.0, 13.0))
-        assertTrue(LiftResume.decide(three, Point(-0.5, 17.0)) is LiftResume.Decision.Refuse)
+        val five = listOf(tip, Point(1.48, 16.07), Point(5.0, 13.0), Point(7.0, 12.0), Point(-1.0, 17.5))
+        assertTrue(LiftResume.decide(five, Point(3.0, 15.0)) is LiftResume.Decision.Refuse)
+        assertTrue(LiftResume.decide(five, Point(3.0, 15.0), retry = true) is LiftResume.Decision.Refuse)
         assertTrue(LiftResume.decide(emptyList(), null) is LiftResume.Decision.Refuse)
     }
 

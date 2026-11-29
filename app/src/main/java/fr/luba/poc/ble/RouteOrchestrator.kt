@@ -1917,16 +1917,19 @@ internal class RouteOrchestrator(private val host: RobotBle) {
 
     /**
      * Mowing stopped by the robot's lift or tilt sensor ([LiftResume], opt-in): once the robot is level, has not been
-     * lifted again and has not moved for [LiftResume.SETTLE_MS], resume from the saved progress like "Resume". At most
-     * [LiftResume.MAX_PER_MISSION] times per mowing, never twice at the same spot; otherwise, or if the robot does not
-     * settle within [LiftResume.WINDOW_MS], the resume is left to the user with an alert.
+     * lifted again and has not moved for [LiftResume.SETTLE_MS], the lifted place is skipped like a blockage
+     * ([SmartResume.deferBlocked]: segment deferred to the end of the mowing, given up if lifted again during that
+     * retry) and the mowing resumes from there. At most [LiftResume.MAX_PER_MISSION] times per mowing; refused, or the
+     * robot not settled within [LiftResume.WINDOW_MS], the resume is left to the user with an alert.
      */
     internal fun planLiftResume(reason: String, at: Point?) {
         if (!SmartFeatures.liftResume || liftResumeJob?.isActive == true) return
         val engine = checkpointEngine ?: return
         val mission = routeCheckpoint?.startedAt ?: state.value.missionCheckpoint?.startedAt ?: return
         if (mission != liftResumeMission) { liftResumeMission = mission; liftResumeSpots.clear() }
-        when (val decision = LiftResume.decide(liftResumeSpots, at)) {
+        // Lifted while retrying a segment deferred at that place: that segment will be given up.
+        val retry = at != null && state.value.missionCheckpoint?.activeBlocked?.let { it.distance(at) < SmartResume.SAME_SPOT_M } == true
+        when (val decision = LiftResume.decide(liftResumeSpots, at, retry)) {
             is LiftResume.Decision.Refuse -> {
                 event("lift_resume_refused", tr("No automatic resume after the lift: ${decision.reason}", "Pas de reprise automatique après le soulèvement : ${decision.reason}"),
                     mapOf("x" to at?.x, "y" to at?.y, "resumes" to liftResumeSpots.size))
@@ -1966,10 +1969,25 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 if (stillAt == null || stillAt.distance(position) > LiftResume.STILL_M) { stillAt = position; stillSince = now; continue }
                 if (now - stillSince < LiftResume.SETTLE_MS) continue
                 liftResumeSpots += spot
-                if (startRoute(engine, checkpoint.cutting, checkpoint.heightMm, RouteIntent.FOLLOW, checkpoint)) {
+                // Lifted place skipped like a blockage: deferred to the end of the mowing, or given up on its retry.
+                val deferral = runCatching { SmartResume.deferBlocked(engine.edges, checkpoint, spot) }.getOrNull()
+                if (deferral == null) { lastRefusal = tr("nothing left to mow away from the lift", "plus rien à tondre loin du soulèvement"); break }
+                val next = deferral.checkpoint.copy(updatedAt = Clock.now())
+                persistCheckpoint(next, force = true)
+                event("lift_segment_skipped", if (deferral.abandonedM > 0.0) tr("Lifted again at the same place: %.1f m given up", "Soulevé de nouveau au même endroit : %.1f m abandonnés").format(deferral.abandonedM)
+                    else tr("Lift: %.1f m deferred to the end of the mowing", "Soulèvement : %.1f m reportés en fin de tonte").format(deferral.deferredM),
+                    mapOf("x" to spot.x, "y" to spot.y, "deferredM" to deferral.deferredM, "abandonedM" to deferral.abandonedM,
+                        "targetX" to deferral.target.x, "targetY" to deferral.target.y, "portions" to 1 + next.deferred.size))
+                if (SmartResume.mowingDone(engine.edges, next)) {
+                    event("lift_resume_done", tr("Nothing left to mow after the lifted place", "Plus rien à tondre après l'endroit soulevé"))
+                    done(tr("Mowing finished: the lifted place was given up", "Tonte terminée : l'endroit soulevé a été abandonné"))
+                    return@launch
+                }
+                if (startRoute(engine, next.cutting, next.heightMm, RouteIntent.FOLLOW, next)) {
                     event("lift_resume_resumed", tr("Mowing resumed on its own after a brief lift", "Tonte reprise seule après un bref soulèvement"),
-                        mapOf("afterMs" to now - since, "edge" to checkpoint.edge, "progress" to checkpoint.progress, "resumes" to liftResumeSpots.size))
-                    done(tr("Mowing resumed after a brief lift", "Tonte reprise après un bref soulèvement"))
+                        mapOf("afterMs" to now - since, "edge" to next.edge, "progress" to next.progress, "resumes" to liftResumeSpots.size))
+                    done(if (deferral.abandonedM > 0.0) tr("Mowing resumed: %.1f m given up where it was lifted again", "Tonte reprise : %.1f m abandonnés là où il a été soulevé de nouveau").format(deferral.abandonedM)
+                        else tr("Mowing resumed: %.1f m around the lift deferred to the end", "Tonte reprise : %.1f m autour du soulèvement reportés en fin de tonte").format(deferral.deferredM))
                     return@launch
                 }
                 lastRefusal = state.value.robotRoute.status.removePrefix(tr("Start refused: ", "Départ refusé : "))
