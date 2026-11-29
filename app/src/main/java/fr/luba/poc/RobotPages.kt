@@ -226,6 +226,7 @@ private fun DevicePages(
             },
             onStop = robot::stop,
             startDemo = nav.demoMap,
+            onPause = robot::pause,
         )
             // Border types editor, opened from the Map sheet (kept outside MapScreen, at its register limit).
             BorderTypeEditorHost(panels.robotMap)

@@ -34,6 +34,7 @@ object InterruptionSummary {
             has("Perte BLE", "BLE interrompu", "timeout GATT", "GATT", "télémétrie", "périmé", "BLE lost", "BLE interrupted",
                 "telemetry", "stale") -> tr("Link lost with the robot", "Liaison perdue avec le robot")
             has("STOP manuel", "Manual STOP") -> tr("Stopped with the STOP button", "Arrêtée avec le bouton STOP")
+            has("Mise en pause", "Paused by the user") -> tr("Paused", "En pause")
             has("Écart au trajet", "Enveloppe robot", "Sortie de trajectoire", "Dérive", "Route deviation", "Robot envelope",
                 "Trajectory exit", "Route exit", "Drift") -> tr("Robot left its route", "Robot sorti de sa trajectoire")
             has("Batterie", "batterie", "Battery", "battery") -> tr("Battery too low", "Batterie trop faible")

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +45,7 @@ import fr.luba.poc.ui.theme.MammotionColors
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MowingLiveBar(state: RobotUi, onStop: () -> Unit, onDetails: () -> Unit) {
+fun MowingLiveBar(state: RobotUi, onStop: () -> Unit, onPause: () -> Unit, onDetails: () -> Unit) {
     val colors = MammotionColors
     val route = state.robotRoute
     val record = state.mowingRecord?.takeIf { route.cutProgress != null }
@@ -79,6 +80,8 @@ fun MowingLiveBar(state: RobotUi, onStop: () -> Unit, onDetails: () -> Unit) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Text(route.status, style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // Pause keeps the link and the progress (resume panel); STOP is the full safety stop and disconnects.
+                if (route.running) IconButton(onClick = onPause) { Icon(Icons.Rounded.Pause, contentDescription = tr("Pause the mowing", "Mettre la tonte en pause"), tint = colors.TextPrimary) }
                 if (route.running) StopAction(onStop)
                 IconButton(onClick = onDetails) { Icon(Icons.Rounded.MoreHoriz, contentDescription = tr("Route and local mowing details", "Détails du trajet et de la tonte locale")) }
             }

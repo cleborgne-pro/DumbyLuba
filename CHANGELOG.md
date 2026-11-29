@@ -1689,3 +1689,8 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+Unreleased: **Pause button on the mowing bar**. The only way to stop a mowing from the map was STOP, the full safety
+stop, which also closes the robot link (and the gateway connection). The mowing bar now has a **Pause** button next to
+STOP: the robot and blades stop as with any stop, without an alarm, but the link stays up and the progress is kept, so
+the resume panel ("Paused") continues the mowing where it stopped. Test: `InterruptionSummaryTest`.

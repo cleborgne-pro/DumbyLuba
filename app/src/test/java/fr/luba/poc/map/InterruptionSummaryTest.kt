@@ -23,6 +23,7 @@ class InterruptionSummaryTest {
         assertEquals("Positionnement du robot perdu (signal satellite ou RTK faible)", InterruptionSummary.of("Trajet interrompu : Protection / " +
             "état robot changé (état 20, protection 41) : protection toujours active après 300 s (état 20, protection 41), arrêt maintenu").label)
         assertEquals("Arrêtée avec le bouton STOP", InterruptionSummary.of("STOP manuel").label)
+        assertEquals("En pause", InterruptionSummary.of("Mise en pause par l'utilisateur").label)
         assertEquals("Liaison perdue avec le robot", InterruptionSummary.of("FAILED — timeout GATT, STOP potentiellement indisponible").label)
         assertEquals("Liaison perdue avec le robot", InterruptionSummary.of("FAILED — timeout GATT (sync(2) sans confirmation en 5,0 s), STOP potentiellement indisponible").label)
     }
