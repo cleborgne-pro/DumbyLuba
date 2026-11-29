@@ -1689,3 +1689,9 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+Unreleased: **Map camera window reaches the left edge**. Once enlarged, the camera window on the map could be dragged to
+the top and right edges but stopped about 56 dp short of the left one: its original margins (left of the camera button,
+below the top bar) squeezed the drawn window while its bounds were computed at its full width. The window is now
+measured at its own width and overflows those margins on the side opposite its anchor corner, so it can be moved and
+enlarged up to every edge of the screen.

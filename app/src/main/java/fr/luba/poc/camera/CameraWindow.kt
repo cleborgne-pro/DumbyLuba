@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,12 +20,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -180,6 +181,15 @@ fun BoxScope.CameraWindow(state: CameraWindowState, anchor: Alignment, modifier:
             applied[0] = x; applied[1] = y
             with(density) { IntOffset(x.dp.roundToPx(), y.dp.roundToPx()) }
         }
+        // Window measured at its own width, whatever the room left by the original margins ([modifier] padding): it
+        // overflows on the side opposite the anchor corner. With `width()`, a wide window was squeezed by the margins
+        // while bounded at its full width: on the map it stopped ~56 dp before the left edge.
+        .layout { measurable, constraints ->
+            val window = measurable.measure(Constraints.fixedWidth(shownWidth.dp.roundToPx()))
+            val w = window.width.coerceIn(constraints.minWidth, constraints.maxWidth)
+            val h = window.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(w, h) { window.place(if (growX < 0) w - window.width else 0, if (growY < 0) h - window.height else 0) }
+        }
         .onPlaced { coordinates ->
             val parent = coordinates.parentLayoutCoordinates ?: return@onPlaced
             val position = coordinates.positionInParent()
@@ -194,7 +204,6 @@ fun BoxScope.CameraWindow(state: CameraWindowState, anchor: Alignment, modifier:
                 if (next != placement) placement = next
             }
         }
-        .width(shownWidth.dp)
         .semantics { contentDescription = tr("Camera window: drag to move, pull the corner to resize", "Fenêtre caméra : glisser pour déplacer, tirer le coin pour redimensionner") }
         .pointerInput(state, anchor) {
             var lastHandleTap = 0L
