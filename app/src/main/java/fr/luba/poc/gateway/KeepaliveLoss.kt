@@ -13,6 +13,11 @@ object KeepaliveLoss {
      * 2 s after its start and link closed; the same task restarted 8 s later without trouble).
      */
     val LABELS = setOf("sync(2)", "RPT_KEEP", "RPT_START", "ROUTE_REPORTS")
+    /**
+     * Commands of the multimedia module (headlamp): no motion, no blades, so not a safety write. Treated like a
+     * keepalive: Wi-Fi delay of the gateway tolerated, dropped if lost in an outage, never a mission stop.
+     */
+    val MEDIA_LABELS = setOf("HEADLAMP_ON", "HEADLAMP_OFF", "HEADLAMP_READ")
     /** Time allowed for the confirmation after the reconnection (frame resent by the pilot on resume). */
     const val AFTER_RESUME_MS = 3000L
     /** Strict operation timeout: bound on the delay of a setpoint or of the STOP when this phone drives the motion. */
@@ -26,7 +31,7 @@ object KeepaliveLoss {
      */
     const val GATEWAY_KEEPALIVE_MS = 5000L
 
-    fun keepalive(rssi: Boolean, label: String?): Boolean = rssi || label in LABELS
+    fun keepalive(rssi: Boolean, label: String?): Boolean = rssi || label in LABELS || label in MEDIA_LABELS
 
     /**
      * GATT operation timeout before a failure. Direct link or activity driven from the screen (joystick, tests): strict

@@ -1689,3 +1689,15 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+Unreleased: **Headlamp button on the map**. A headlamp switch in the map's right side bar (under the layers
+button), for the models with a headlamp (Yuka Mini request): a tap switches the light, the button turns green once the
+robot reports it on; the state is read when the map opens. It goes through the robot link (Bluetooth or gateway), not
+the Mammotion account, so it also works in local mode. Commands of PyMammotion `set_car_manual_light` (`SetHeadlamp`,
+ids 1125 on / 1127 off, `lamp_power_ctrl` 2) and `get_car_light(1126)`; the robot's answers (`set_lamp_rsp`,
+`get_lamp_rsp`) and the raw `headlamp_status` of the device report are kept. The read-only policy accepts only this
+manual switch (no automatic night mode, no brightness); these writes never stop a mission through the gateway. The
+button is always enabled for a model with a headlamp (the Yuka family, or any robot that has already answered a
+headlamp read), even before the robot link is up; a tap without the link says "Headlamp: robot not connected". Other
+models get it once the link is ready. A Yuka mini 600 answers the state read.
+Tests: `HeadlampTest`.

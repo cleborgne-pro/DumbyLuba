@@ -113,6 +113,8 @@ fun MapScreen(
     onSaveCorrections: (List<MapCorrection>) -> Boolean = { false },
     /** Opened from the first-launch assistant ("Explore without a robot"): the demo map is shown at once. */
     startDemo: Boolean = false,
+    /** Headlamp switch of the side bar (true = on), through the robot link. */
+    onHeadlamp: (Boolean) -> Unit = {},
 ) {
     // One parameter object for the body: see [MapScreenArgs] (Dalvik register limit).
     MapScreenContent(state, simulation, MapScreenArgs(
@@ -121,7 +123,7 @@ fun MapScreen(
         onBackOffBeforeResume, onStopBackOff, onDiscardMissionCheckpoint, onStopMammotionTask, cloudReturn,
         onCloudReturn, onCancelCloudReturn, cloudRobotName, onTrajectorySpeed, onStartPointNavigation,
         onStopPointNavigation, onDiscardPointResume, onUnlockRobot, onStop, onBack, onOpenManual, onOpenDrivenRecord,
-        onOpenTask, onOpenAllTasks, onSaveCorrections, startDemo))
+        onOpenTask, onOpenAllTasks, onSaveCorrections, startDemo, onHeadlamp))
 }
 
 /** Map screen body: a single parameter object ([MapScreenArgs]) keeps its Dalvik registers low (see [MapScreenArgs]). */
@@ -584,7 +586,8 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
                 MapSideBar({ frame.camera }, { frame.camera = it }, follow, scope, sheets, layers, actions, pointMove, pointTarget,
                     stationEnabled = !mapView.demo && (cloudStation || (mapBase != null && !args.cloud)), followEnabled = !mapView.demo && marker != null,
                     moveEnabled = pointIdle && !state.navTest.running && map.complete, layersEnabled = !mapView.demo || signals.simulatedSurvey,
-                    layersShown = signals.displayedSignalSamples.isNotEmpty())
+                    layersShown = signals.displayedSignalSamples.isNotEmpty(),
+                    headlampOn = state.camera.headlampOn, headlampEnabled = headlampEnabled(state, mapView.demo), onHeadlamp = args.onHeadlamp)
             }, panels = {
                 // Robot STOP button, collision, forbidden time range or beyond the mapped zones ([RobotProtectionPanel]).
                 val protection = RobotProtection(state, mapView.demo, args.cloud)
@@ -716,3 +719,11 @@ internal fun realEstimate(state: RobotUi, demo: Boolean, meters: Double, speed: 
  */
 @Composable
 private fun BoxScope.IsolatedBox(content: @Composable BoxScope.() -> Unit) = content()
+
+/**
+ * Headlamp button of the side bar: always enabled for a model with a headlamp ([fr.luba.poc.ui.RobotModel.headlamp], or
+ * the robot already answered a headlamp read), even before the link is up or on the account map (a tap without the robot
+ * link says so); other models only once the robot link is ready. Off on the demo map.
+ */
+internal fun headlampEnabled(state: RobotUi, demo: Boolean): Boolean = !demo &&
+    (fr.luba.poc.ui.RobotModel.detect(state.selected?.name).headlamp || state.camera.headlampOn != null || state.ready)
