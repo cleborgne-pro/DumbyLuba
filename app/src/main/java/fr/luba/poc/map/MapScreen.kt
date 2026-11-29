@@ -113,6 +113,8 @@ fun MapScreen(
     onSaveCorrections: (List<MapCorrection>) -> Boolean = { false },
     /** Opened from the first-launch assistant ("Explore without a robot"): the demo map is shown at once. */
     startDemo: Boolean = false,
+    /** Pause of the mowing: robot and blades stopped, link and progress kept; the resume panel continues it. */
+    onPause: () -> Unit = {},
 ) {
     // One parameter object for the body: see [MapScreenArgs] (Dalvik register limit).
     MapScreenContent(state, simulation, MapScreenArgs(
@@ -121,7 +123,7 @@ fun MapScreen(
         onBackOffBeforeResume, onStopBackOff, onDiscardMissionCheckpoint, onStopMammotionTask, cloudReturn,
         onCloudReturn, onCancelCloudReturn, cloudRobotName, onTrajectorySpeed, onStartPointNavigation,
         onStopPointNavigation, onDiscardPointResume, onUnlockRobot, onStop, onBack, onOpenManual, onOpenDrivenRecord,
-        onOpenTask, onOpenAllTasks, onSaveCorrections, startDemo))
+        onOpenTask, onOpenAllTasks, onSaveCorrections, startDemo, onPause))
 }
 
 /** Map screen body: a single parameter object ([MapScreenArgs]) keeps its Dalvik registers low (see [MapScreenArgs]). */
@@ -628,7 +630,7 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
                     onSettings = { if (heat) sheets.signalPanel = true else { simulation.pause(); sheets.signalHistoryOpen = true } },
                     source = signals.pinnedSurvey?.takeIf { !signals.simulatedSurvey && it === signals.overlaySurvey }?.let { surveyShortLabel(it) },
                     onClearSource = { SignalOverlay.clear() })
-                if (state.robotRoute.showSupervision && (state.robotRoute.running || !problemShown)) MowingLiveBar(state, args.onStop) { sheets.signalPanel = true }
+                if (state.robotRoute.showSupervision && (state.robotRoute.running || !problemShown)) MowingLiveBar(state, args.onStop, args.onPause) { sheets.signalPanel = true }
                 else if (sim.engine != null && !mapView.demo && !args.cloud && !heat) SimulatedRouteBar(sheets)
                 sim.state?.takeIf { !showingRobotRoute }?.let { s ->
                     val total = sim.engine?.total ?: return@let
