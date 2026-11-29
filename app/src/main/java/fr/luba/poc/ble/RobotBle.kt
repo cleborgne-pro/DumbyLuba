@@ -69,6 +69,7 @@ import fr.luba.poc.simulation.*
 import fr.luba.poc.ui.RobotModel
 import java.util.Base64
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -995,6 +996,14 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
     }
     /** Robot error or bumper contact: routed to every activity that reacts to it (route, moves, tests, mowing). */
     private fun onRobotError(error: RobotError) {
+        // Lift dated before this route started, robot not lifted now: it happened while stopped (handled, unlocked).
+        if (LiftGuard.liftCode(error.code) && state.value.robotRoute.running && LiftResume.stale(error.timestamp, routes.routeStartedAt, state.value.telemetry.selfCheck)) {
+            event("lift_stale", tr("Lift dated before the start ignored: ${LiftGuard.liftLabel(error.code)} (${error.code})", "Soulèvement antérieur au départ ignoré : ${LiftGuard.liftLabel(error.code)} (${error.code})"),
+                mapOf("code" to error.code, "robotErrorTime" to error.timestamp, "routeStartedAt" to routes.routeStartedAt, "selfCheck" to state.value.telemetry.selfCheck))
+            return
+        }
+        // STOP button pressed on the robot: no automatic resume after a lift.
+        if (abs(error.code) == 2800) routes.cancelLiftResume(tr("STOP button on the robot", "bouton STOP du robot"))
         if (LiftGuard.liftCode(error.code)) {
             val reason = tr("Lift reported by the robot: ${LiftGuard.liftLabel(error.code)} (${error.code})", "Soulèvement signalé par le robot : ${LiftGuard.liftLabel(error.code)} (${error.code})")
             if (liftGuard.moving(SystemClock.elapsedRealtime()) || autonomousRunning() || needsScreen()) liftDetected(reason, "error_code")
@@ -1289,6 +1298,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         }
     }
     fun stop() {
+        routes.cancelLiftResume(tr("Manual STOP", "STOP manuel"))
         wantLink = false; reconnectTimer?.cancel(); reconnectTimer = null
         alerts.intentionalAlertStop()
         campaign.abortCampaign(tr("Manual STOP", "STOP manuel"))
@@ -1433,6 +1443,8 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         requestStop(true, reason)
     }
 
+    /** Last lift detected (elapsed realtime): an automatic resume waits for the robot to settle after it ([LiftResume]). */
+    @Volatile internal var lastLiftAt = 0L
     /** Immediate stop on lift: critical alert, zero-speed STOP and end of any activity in progress. */
     private fun liftDetected(reason: String, source: String) {
         val t = state.value.telemetry
@@ -1442,8 +1454,12 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         event("lift_detected", reason, mapOf("source" to source, "sensorStatus" to t.sensorStatus, "x" to t.x, "y" to t.y,
             "robotState" to t.robotState, "selfCheck" to t.selfCheck))
         liftGuard.reset()
+        lastLiftAt = SystemClock.elapsedRealtime()
+        val routeRunning = state.value.robotRoute.running
         alerts.alert(AlertKind.LIFTED, Severity.CRITICAL, reason)
         requestStop(false, reason)
+        // Lift reported by the robot itself during a mowing: optional automatic resume ([LiftResume]).
+        if (routeRunning && source == "error_code") routes.planLiftResume(reason, if (t.x != null && t.y != null) Point(t.x, t.y) else null)
         if (manualStall) {
             manualContactUntil = SystemClock.elapsedRealtime() + ManualContact.GRACE_MS
             if (state.value.ready && !closing) send(commands.errorQuery(), "MANUAL_STALL_ERRORS")
