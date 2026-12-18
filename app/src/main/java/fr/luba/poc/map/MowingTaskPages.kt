@@ -152,7 +152,8 @@ internal fun MowingTaskPages(
                 onPickStart = if (sheets.pickingStart && !prep.computing) { p ->
                     if (ZoneStart.zoneAt(planningMap, selected, p) == null) prep.error = tr("Start: tap a point in a chosen zone, outside no-go zones", "Départ : touchez un point d'une zone choisie, hors zone interdite")
                     else { start.startOverride = StartOverride.Chosen(p); onCompute() }
-                } else null)
+                } else null,
+                range = form.range())
             StartPointGroup(planningMap, start.previewStart, selected.firstOrNull(), zoneStarts.starts, sheets.pickingStart,
                 enabled = !prep.computing && !prep.simBuilding,
                 onPick = { sheets.pickingStart = !sheets.pickingStart; if (prep.error.startsWith(tr("Start", "Départ"))) prep.error = "" },
@@ -268,6 +269,7 @@ private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planni
         // Turn refused by the robot ([fr.luba.poc.autonomy.TurnStart]): back-off before the gentle restart.
         TurnBackOffSetting.Slider()
     }
+    RouteRangeGroup(form)
     WorkWindowGroup()
     SmartFeaturesGroup()
     SettingsGroup {
@@ -482,5 +484,31 @@ private fun PreviewFooterNotes(warnings: List<String>, status: String?, busy: Bo
     if (status != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
         if (busy) CircularProgressIndicator(Modifier.size(14.dp), color = MammotionColors.Green, strokeWidth = 2.dp)
         Text(status, style = MaterialTheme.typography.labelMedium, color = MammotionColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Part of the route of a new mowing ([MowRange]): start at x % and stop at y % of the cutting distance. Kept only while
+ * the app is open ([MowingTaskForm.rangeStart]); a resume keeps the part it started with.
+ */
+@Composable
+private fun RouteRangeGroup(form: MowingTaskForm) {
+    val colors = MammotionColors
+    val start = form.rangeStart.roundToInt(); val stop = form.rangeStop.roundToInt()
+    val whole = start <= 0 && stop >= 100
+    SettingsGroup(title = tr("Part of the route", "Partie du trajet")) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(tr("Start at / stop at", "Départ à / arrêt à"), style = MaterialTheme.typography.bodyMedium, color = colors.TextSecondary, modifier = Modifier.weight(1f))
+            Text(if (whole) tr("Whole route", "Trajet entier") else "$start % – $stop %", style = MaterialTheme.typography.titleSmall, color = colors.Value)
+        }
+        LubaRangeSlider(value = form.rangeStart..form.rangeStop, onValueChange = { range ->
+            val s = range.start.roundToInt(); val e = range.endInclusive.roundToInt()
+            if (e - s >= MowRange.MIN_PERCENT) { form.rangeStart = s.toFloat(); form.rangeStop = e.toFloat() }
+        }, valueRange = 0f..100f, steps = 99)
+        InfoNote(if (whole) tr("The whole route is mowed. Move the ends to mow only part of it, in % of the cutting distance (for example the rest of a mowing planned again).",
+                "Tout le trajet est tondu. Déplacez les bornes pour n'en tondre qu'une partie, en % de la distance de coupe (par exemple la suite d'une tonte replanifiée).")
+            else tr("Blades OFF up to $start % of the route, mowing up to $stop %, then return to the base. The duration estimate covers the whole route; this mowing is not used for estimates. Back to the whole route when the app restarts.",
+                "Lames arrêtées jusqu'à $start % du trajet, tonte jusqu'à $stop %, puis retour à la base. L'estimation de durée couvre tout le trajet ; cette tonte ne sert pas aux estimations. Retour au trajet entier au redémarrage de l'app."))
+        if (!whole) TextAction(tr("Mow the whole route", "Tondre tout le trajet"), { form.rangeStart = 0f; form.rangeStop = 100f }, Modifier.fillMaxWidth())
     }
 }

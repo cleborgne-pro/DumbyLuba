@@ -201,7 +201,7 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
     SaveMapLayers(context, layers.choice())
     LaunchedEffect(form.mode) { if (!form.mode.isSurvey) form.mowingMode = form.mode }
     // Saved in its own composable: a 12-key effect here counted against the MapScreen Dalvik register limit.
-    SaveMowingTask(mowingTaskStore, form.settings())
+    SaveMowingTask(mowingTaskStore, form, frame.selected, state.robotRoute.running)
     // Robot following: view centered on it, zoom and rotation kept; a one-finger drag stops it.
     val follow = rememberRobotFollow()
     // Without Bluetooth, account signed in: "Charging station" offers the native return through the account.
@@ -251,7 +251,9 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
     fun simulationConfig(base: MapBase) = SimConfig(form.initialProgress.toDouble(), form.initialBattery.toDouble(), form.autonomy.toDouble(),
         speedMps=form.mowingSpeed.toDouble(),chargeMinutes=form.chargeTime.toDouble(),instantCharging=true,
         returnPercent=form.chargeLow.toDouble(),resumePercent=form.chargeHigh.toDouble(),returnReservePercent=form.returnReserve.toDouble(),
-        baseEntryHeadingDegrees=base.entryHeadingDegrees,baseApproachMeters=base.approachDistanceM)
+        baseEntryHeadingDegrees=base.entryHeadingDegrees,baseApproachMeters=base.approachDistanceM,
+        // Part of the route: mowing only (a survey covers its whole grid).
+        rangeStartPercent=if (form.mode.isSurvey) 0.0 else form.rangeStart.toDouble(),rangeStopPercent=if (form.mode.isSurvey) 100.0 else form.rangeStop.toDouble())
 
     // A preparation belongs exactly to this preview and its accesses/obstacles.
     var preparedSimulation by remember(preview,planningMap,mapBase,accesses,localObstacles,transitAvoid,mapView.demo) { mutableStateOf<MowingSimulation?>(null) }
@@ -547,7 +549,7 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
             MapRouteCanvas(map, frame.selected, { frame.camera }, follow, bounds, viewportTop, viewportBottom, state, sim, preview, mapBase,
                 form.cutWidth, extraLayers, layers.showSignalHeat && signals.surveyMatches, signals.signalView, accesses, actions.draftAccess,
                 showingRobotRoute, simWheels, resumeSkip, pointMove, pointTarget, mapView.demo, recoveryPoints, zoneNameLabels, routeGeometry,
-                coverageLayer, paint.takeIf { sheets.selectingZones && it.active })
+                coverageLayer, paint.takeIf { sheets.selectingZones && it.active }, form.range())
             // Animated effects (separate layer, the only one redrawn on each frame): robot glided between two readings,
             // halo, comet on the planned route, wave at the start, flash of the chosen zone.
             val fxRoute = (sim.engine?.preview ?: preview)?.takeIf { sim.state == null && !showingRobotRoute }?.cuttingPaths.orEmpty()
@@ -671,10 +673,22 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
         onStopMammotionTask = args.onStopMammotionTask, onDiscardMissionCheckpoint = args.onDiscardMissionCheckpoint)
 }
 
-/** Mowing task settings written whenever one of them changes (kept from one task to the next, [MowingTaskStore]). */
+/**
+ * Mowing task settings written whenever one of them changes (kept from one task to the next, [MowingTaskStore]), and
+ * per area: selecting the zones [selected] brings back the settings last used on them (not while a route [running]);
+ * a new area starts from the last task. Written for the area only once its own settings are loaded.
+ */
 @Composable
-private fun SaveMowingTask(store: MowingTaskStore, settings: MowingTaskSettings) {
-    LaunchedEffect(settings) { store.write(settings) }
+private fun SaveMowingTask(store: MowingTaskStore, form: MowingTaskForm, selected: Set<Long>, running: Boolean) {
+    val area = MowingTaskStore.areaKey(selected)
+    var loaded by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(area) {
+        if (area != null && !running) store.readArea(area)?.let(form::applyArea)
+        loaded = area
+    }
+    val settings = form.settings()
+    val target = loaded.takeIf { it == area }
+    LaunchedEffect(settings, target) { store.write(settings); target?.let { store.writeArea(it, settings) } }
 }
 
 /** Layer choice written whenever it changes (kept until the next change, [MapLayerSettings]). */

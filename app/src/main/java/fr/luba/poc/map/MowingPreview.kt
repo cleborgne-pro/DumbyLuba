@@ -34,7 +34,9 @@ fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>,
     /** Metres of the prepared route driven slower ([AdaptiveSpeed]), by reason. */
     slowed: Map<SpeedReason, Double> = emptyMap(),
     /** Start choice in progress: a tap on the map designates it. */
-    onPickStart: ((Point) -> Unit)? = null) {
+    onPickStart: ((Point) -> Unit)? = null,
+    /** Part of the route of the mowing ([fr.luba.poc.simulation.MowRange]), null for the whole route: the rest greyed ([RangePreview]). */
+    range: fr.luba.poc.simulation.MowRange? = null) {
     val colors = MammotionColors
     // Camera handed to the map and read only when drawing: zooming neither recomposes the map nor rebuilds its
     // thousands of passes; stroke widths, comet and markers keep their on-screen size.
@@ -58,6 +60,7 @@ fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>,
     val order = remember(zoneIds) { zoneIds.toList() }
     val overlays = remember(requestedStart) { listOfNotNull(requestedStart?.let { MapOverlay(listOf(it), colors.Info, widthDp = 3f, dots = true) }) }
     val firstPass = remember(plan) { plan?.cuttingPaths?.firstOrNull { it.size >= 2 } }
+    val part = remember(plan, range) { if (plan == null || range == null) null else RangePreview.of(plan.cuttingPaths, range) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
         PreviewMetric(Icons.Rounded.Schedule, tr("Total time", "Temps total"), estimate?.let { "≈ ${durationLabel(it.totalSeconds)}" } ?: simplified?.let { "≈ ${durationLabel(it.totalSeconds)}" } ?: "…",
             Modifier.weight(1f), loading = computing)
@@ -92,8 +95,12 @@ fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>,
         MapLive(map = map, cuttingZoneIds = zoneIds, zoneOrder = order, cuttingPasses = reveal?.runs ?: plan?.passes.orEmpty(), plannedBands = reveal?.runs ?: plan?.runs.orEmpty(),
             plannedBorders = reveal?.borders ?: plan?.borders.orEmpty(), obstacles = obstacles,
             start = reveal?.tip,
-            routeStart = firstPass?.first(),
-            routeStartAhead = routeStartAhead(firstPass),
+            routeStart = part?.start ?: firstPass?.first(),
+            routeStartAhead = if (part == null) routeStartAhead(firstPass) else null,
+            routeStartLabel = part?.let { tr("Start ${it.startPercent} %", "Départ ${it.startPercent} %") },
+            routeStop = part?.takeIf { it.stopPercent < 100 }?.stop,
+            routeStopLabel = part?.let { tr("Stop ${it.stopPercent} %", "Arrêt ${it.stopPercent} %") },
+            leftOut = if (reveal == null && part != null) part.before + part.after else emptyList(),
             overlays = overlays,
             onTap = onPickStart,
             // Drag, pinch, rotate; compass at the top left (a tap brings north back to the top).

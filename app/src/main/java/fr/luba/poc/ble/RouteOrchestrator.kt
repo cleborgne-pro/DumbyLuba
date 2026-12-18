@@ -525,6 +525,9 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 SmartResume.afterRecharge(engine.edges, savedResume, engine.baseApproach, dockHeading, engine.baseApproach, dockHeading, SmartResume.linkMeters(engine.routes))
             }.getOrNull() else null
             val resume = smartResume?.checkpoint ?: savedResume
+            // New mowing limited to a part of the route ([MowRange]): linked blades OFF to its start, return after its stop.
+            val range = if (intent == RouteIntent.FOLLOW && saved == null) MowRange.of(engine.config).takeUnless { it.whole } else null
+            val rangeStart = range?.resume(engine.edges)
             smartResume?.let { choice -> event("route_smart_resume", tr("Resume from the base reordered: shortest transit", "Reprise depuis la base réordonnée : transit le plus court"),
                 mapOf("defaultTransitM" to choice.defaultTransitM, "transitM" to choice.transitM, "entryX" to choice.entry.x, "entryY" to choice.entry.y,
                     "portions" to 1 + choice.checkpoint.deferred.size)) }
@@ -537,7 +540,7 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     "radiusM" to o.radiusM, "marginM" to o.marginM, "savedMarginM" to state.value.obstacles.firstOrNull { it.id == o.id }?.marginM))
             }
             val missionPlan = if (intent == RouteIntent.FOLLOW) RobotRoute.missionEdges(engine,routeStart,requireNotNull(t.heading),physicalRoutes,
-                resume?.let { MissionResume.of(it,overlap = skipTo == null) },returnLanes) else null
+                resume?.let { MissionResume.of(it,overlap = skipTo == null) } ?: rangeStart,returnLanes) else null
             val edges = missionPlan?.edges ?: RobotRoute.actionEdges(engine,routeStart,requireNotNull(t.heading),intent,physicalRoutes,returnLanes)
             // Resume during a second pass, for example: the first remaining mowing edge gives the starting height.
             if (cutting) edges.firstNotNullOfOrNull { it.heightMm }?.let { heightMm = it }
@@ -586,7 +589,11 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     ?: MissionCheckpoint(robotId, MissionProgress.mapKey(engine.map), engineFingerprint, engine.edges.size, engine.preview,
                         cutting, heightMm, recharge.low, recharge.high, totalMeters = MissionProgress.totalCuttingMeters(engine.edges), startedAt = now,
                         avoidance = planningAvoidance ?: MissionAvoidance.of(state.value.difficulties), bladeZones = engine.bladeZones,
-                        base = missionBase(engine))
+                        base = missionBase(engine)).let { fresh -> range?.checkpoint(engine.edges, fresh) ?: fresh }
+                range?.let { r -> event("mission_range", tr("Part of the route: ${Math.round(r.startPercent)} % to ${Math.round(r.stopPercent)} %",
+                    "Partie du trajet : ${Math.round(r.startPercent)} % à ${Math.round(r.stopPercent)} %"),
+                    mapOf("startPercent" to r.startPercent, "stopPercent" to r.stopPercent, "edge" to checkpoint.edge,
+                        "endEdge" to checkpoint.activeEnd?.edge, "skippedMeters" to checkpoint.skippedMeters, "totalMeters" to checkpoint.totalMeters)) }
                 routeCheckpoint = checkpoint; routePlan = missionPlan; routeEngineEdges = engine.edges
                 checkpointEngine = engine
                 routeTrailMission = checkpoint.startedAt

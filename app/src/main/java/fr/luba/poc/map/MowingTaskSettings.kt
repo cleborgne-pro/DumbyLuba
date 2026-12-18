@@ -2,6 +2,7 @@ package fr.luba.poc.map
 
 import android.content.Context
 import androidx.core.content.edit
+import org.json.JSONObject
 import fr.luba.poc.protocol.CutHeightRange
 import fr.luba.poc.simulation.ReturnReserve
 import kotlin.math.roundToInt
@@ -85,9 +86,57 @@ data class MowingTaskSettings(
     }
 }
 
-/** Storage of the last mowing settings ("mowing_task" preferences). */
+/**
+ * Storage of the last mowing settings ("mowing_task" preferences), and of the settings last used on each area
+ * ("mowing_task_areas": one entry per set of zones mowed together, [areaKey]). The recharge thresholds and return
+ * reserve concern the robot's battery, not the area: they stay shared ([readArea]).
+ */
 class MowingTaskStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("mowing_task", Context.MODE_PRIVATE)
+    private val areas = context.applicationContext.getSharedPreferences("mowing_task_areas", Context.MODE_PRIVATE)
+
+    /** Settings last used on the area [key], null when it was never mowed or prepared. */
+    fun readArea(key: String): MowingTaskSettings? = areas.getString(key, null)?.let { json ->
+        runCatching {
+            val o = JSONObject(json)
+            val d = read()
+            fun <E : Enum<E>> enum(name: String, values: Array<E>, fallback: E) = values.firstOrNull { it.name == o.optString(name) } ?: fallback
+            d.copy(
+                heightMm = o.optDouble("height_mm", d.heightMm.toDouble()).toFloat(),
+                speedMps = o.optDouble("speed_mps", d.speedMps.toDouble()).toFloat(),
+                mode = enum("mode", CoverageMode.entries.toTypedArray(), d.mode),
+                spacingM = o.optDouble("spacing_m", d.spacingM.toDouble()).toFloat(),
+                borderPasses = o.optInt("border_passes", d.borderPasses),
+                noGoPasses = o.optInt("no_go_passes", d.noGoPasses),
+                bordersFirst = o.optBoolean("borders_first", d.bordersFirst),
+                nearbyNoGo = o.optBoolean("nearby_no_go", d.nearbyNoGo),
+                heightPasses = o.optInt("height_passes", d.heightPasses),
+                firstPassHeightMm = o.optDouble("first_pass_height_mm", d.firstPassHeightMm.toDouble()).toFloat(),
+                turnStyle = enum("turn_style", TurnStyle.entries.toTypedArray(), d.turnStyle),
+                orientation = enum("orientation_mode", OrientationMode.entries.toTypedArray(), d.orientation),
+                manualAngleDeg = o.optInt("manual_angle_deg", d.manualAngleDeg),
+                spiralDirection = enum("spiral_direction", SpiralDirection.entries.toTypedArray(), d.spiralDirection),
+                zamboniBlocks = enum("zamboni_blocks", ZamboniBlocks.entries.toTypedArray(), d.zamboniBlocks),
+            ).sanitized()
+        }.getOrNull()
+    }
+
+    fun writeArea(key: String, settings: MowingTaskSettings) {
+        val s = settings.sanitized()
+        val json = JSONObject()
+            .put("height_mm", s.heightMm.toDouble()).put("speed_mps", s.speedMps.toDouble()).put("mode", s.mode.name)
+            .put("spacing_m", s.spacingM.toDouble()).put("border_passes", s.borderPasses).put("no_go_passes", s.noGoPasses)
+            .put("borders_first", s.bordersFirst).put("nearby_no_go", s.nearbyNoGo).put("height_passes", s.heightPasses)
+            .put("first_pass_height_mm", s.firstPassHeightMm.toDouble()).put("turn_style", s.turnStyle.name)
+            .put("orientation_mode", s.orientation.name).put("manual_angle_deg", s.manualAngleDeg)
+            .put("spiral_direction", s.spiralDirection.name).put("zamboni_blocks", s.zamboniBlocks.name)
+        areas.edit { putString(key, json.toString()) }
+    }
+
+    companion object {
+        /** Key of the area made of the zones [zones] (order of selection ignored), null without a zone. */
+        fun areaKey(zones: Collection<Long>): String? = zones.takeIf { it.isNotEmpty() }?.sorted()?.joinToString(",", prefix = "zones:")
+    }
 
     fun read(): MowingTaskSettings {
         val d = MowingTaskSettings()

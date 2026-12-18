@@ -16,7 +16,9 @@ data class SimConfig(val initialProgress: Double=0.0, val initialBattery: Double
                      val speedMps: Double=0.3, val returnPercent: Double=20.0, val resumePercent: Double=90.0, val chargeMinutes: Double=30.0, val turnDegreesPerSecond: Double=45.0,
                      val baseEntryHeadingDegrees: Double?=null, val baseApproachMeters: Double=1.5, val dockingSpeedMps: Double=0.1, val instantCharging: Boolean=false,
                      /** Battery aimed for on arrival by the dynamic return ([ReturnReserve]). */
-                     val returnReservePercent: Double=ReturnReserve.DEFAULT_PERCENT.toDouble())
+                     val returnReservePercent: Double=ReturnReserve.DEFAULT_PERCENT.toDouble(),
+                     /** Part of a new mowing to cover ([MowRange]): percentages of the cutting distance, 0–100 for the whole route. */
+                     val rangeStartPercent: Double=0.0, val rangeStopPercent: Double=100.0)
 enum class SimPhase(private val labelEn: String, private val labelFr: String) {
     LEAVING_DOCK("Leaving the base · slow forward", "Sortie de base · marche avant lente"), DEPARTING("Start / resume", "Départ / reprise"),
     MOWING("Mowing", "Tonte"), RETURNING("Return to base", "Retour à la base"), ALIGNING("Alignment before recharge", "Alignement avant recharge"),

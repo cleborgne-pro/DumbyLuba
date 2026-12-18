@@ -1780,3 +1780,16 @@ notifications are removed (`LocalNotifications.resolve`), and the robot's group 
 shown, instead of posting one more "Link restored" notification per reconnection; FIX back: the RTK loss notification is
 removed. The panel keeps the entries, and an outage returning within the 15 min cooldown is posted silently.
 Tests: `LocalNotificationsTest`, `RobotBleDiversTest`.
+
+**Task settings remembered per area, and a new mowing limited to part of the route**. Selecting zones brings back the
+settings last used on them (mode, spacing, direction, borders, U-turns, speed, height, passes), instead of those of the
+last task on any area; a set of zones never mowed starts from the last task. One entry per set of zones mowed together,
+order ignored ("mowing_task_areas" preferences); the recharge thresholds and return reserve concern the battery and stay
+shared. Mowing settings → "Part of the route": a range in % of the cutting distance of the prepared route (`MowRange`).
+The robot links blades OFF to the x % point, mows up to the y % point, then returns to the base. The part is a single
+portion of the plan (the smart resume `MissionSpan`), so an interrupted partial mowing resumes within it and still stops
+at y %; the parts left out are counted as skipped. Not saved in the task settings (back to the whole route when the app
+restarts), and a partial mowing is left out of the estimates by default ("Use for estimates" in its history). The
+preview greys the cutting left out (dashed centre line), with "Start x %" and "Stop y %" markers (`RangePreview`,
+measured along the preview's paths in their order, the same as the mowing). Tests: `MowingTaskAreaTest`, `MowRangeTest`,
+`RangePreviewTest`.

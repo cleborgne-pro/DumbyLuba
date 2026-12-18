@@ -40,6 +40,8 @@ internal fun MapRouteCanvas(
     coverageLayer: Pair<CoverageMap, ImageBitmap>?,
     /** Zone being painted during the zone choice ([ZonePaintState]), null otherwise. */
     paint: ZonePaintState? = null,
+    /** "Part of the route" of the next mowing ([RangePreview]), null for the whole route. */
+    range: fr.luba.poc.simulation.MowRange? = null,
 ) {
     val colors = MammotionColors
 Canvas(
@@ -174,7 +176,14 @@ Canvas(
         drawPath(path(state.robotRoute.trail, false), completedColor, style = screenStroke(2f))
     }
     (sim.engine?.preview ?: preview)?.let { route ->
-        route.cuttingPaths.firstOrNull { it.size >= 2 }?.let { first ->
+        // Part of the route only ([RangePreview]): the cutting left out greyed, start and stop marked there.
+        val part = range?.takeIf { sim.state == null && !showingRobotRoute }?.let { RangePreview.of(route.cuttingPaths, it) }
+        if (part != null) {
+            (part.before + part.after).forEach { piece -> drawLeftOut(path(piece, false), bandStroke, screenUnit, colors) }
+            drawRouteStart(screen(part.start), camera.zoom.toFloat(), camera.rotation.toFloat(), label = tr("Start ${part.startPercent} %", "Départ ${part.startPercent} %"))
+            if (part.stopPercent < 100) drawRouteStart(screen(part.stop), camera.zoom.toFloat(), camera.rotation.toFloat(),
+                label = tr("Stop ${part.stopPercent} %", "Arrêt ${part.stopPercent} %"), purple = colors.Danger)
+        } else route.cuttingPaths.firstOrNull { it.size >= 2 }?.let { first ->
             drawRouteStart(screen(first.first()), camera.zoom.toFloat(), camera.rotation.toFloat(),
                 toward = routeStartAhead(first)?.let(::screen))
         }

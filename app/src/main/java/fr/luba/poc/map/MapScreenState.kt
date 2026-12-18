@@ -119,6 +119,16 @@ internal class MowingTaskForm(saved: MowingTaskSettings) {
     /** Zamboni mode: blocks ordered in Zamboni ([ZamboniBlocks]). */
     var zamboniBlocks by mutableStateOf(saved.zamboniBlocks)
 
+    /**
+     * Part of the route of the next new mowing ([fr.luba.poc.simulation.MowRange]), in % of the cutting distance. Kept
+     * while the app is open, never written to the saved settings: a forgotten part must not shorten later mowings.
+     */
+    var rangeStart by mutableFloatStateOf(0f)
+    var rangeStop by mutableFloatStateOf(100f)
+    /** Part of the route set, null for the whole route. */
+    fun range(): fr.luba.poc.simulation.MowRange? =
+        runCatching { fr.luba.poc.simulation.MowRange(rangeStart.toDouble(), rangeStop.toDouble()) }.getOrNull()?.takeUnless { it.whole }
+
     // Not saved across a configuration change (as before).
     var margin by mutableFloatStateOf(0.6f)
     var mode by mutableStateOf(saved.mode)
@@ -126,6 +136,16 @@ internal class MowingTaskForm(saved: MowingTaskSettings) {
     var mowingMode by mutableStateOf(saved.mode)
     var borders by mutableStateOf(true)
     var cutWidth by mutableFloatStateOf(Geometry.CUT_WIDTH_M.toFloat())
+
+    /** Settings of the area just selected ([MowingTaskStore.readArea]); the recharge thresholds and return reserve stay. */
+    fun applyArea(s: MowingTaskSettings) {
+        spacing = s.spacingM; mowingHeight = s.heightMm; heightPasses = s.heightPasses; firstPassHeight = s.firstPassHeightMm
+        mowingSpeed = s.speedMps; borderPasses = s.borderPasses; noGoPasses = s.noGoPasses; bordersFirst = s.bordersFirst
+        nearbyNoGo = s.nearbyNoGo; turnStyle = s.turnStyle; orientation = s.orientation; manualAngle = s.manualAngleDeg
+        spiralDirection = s.spiralDirection; zamboniBlocks = s.zamboniBlocks
+        if (!mode.isSurvey) mode = s.mode
+        mowingMode = s.mode
+    }
 
     /** Settings written for the next task ([MowingTaskStore]). */
     fun settings(): MowingTaskSettings = MowingTaskSettings(heightMm = mowingHeight, speedMps = mowingSpeed, mode = mowingMode,
