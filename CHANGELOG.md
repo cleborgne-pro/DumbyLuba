@@ -1717,3 +1717,10 @@ and each time the mowing ended. Such a congested link (`LinkStall`), with the ro
 resumed like a tracking lost by the gateway: 5 s pause for the queue to drain, then resume from the robot's real position
 with the blades switched off first (`route_link_stall_recovery`), up to 8 times per mission. A closed link, a write
 refused by the robot or an unconfirmed stop still end the mission. Tests: `LinkStallTest`.
+
+**Gateway commands carry the pilot's time**. Every gateway leg stalled (robot error -2804 "control delayed", turns
+refused, back-offs from nothing) while the joystick and the pilot-driven moves worked, with every write confirmed in
+~85 ms: the gateway phone's clock was 1.4 s behind the pilot's (no SIM; Android leaves a drift under 2 s alone), and the
+robot keeps the pilot's time. The pilot now puts its clock in its pings (8 bytes; an empty ping from an older pilot still
+works, and the ESP32 gateway ignores the payload), and the phone gateway stamps the commands it builds with it
+(`PilotClock`, `Clock.commandNow`, the fastest ping of the last 10 s). Tests: `PilotClockTest`.

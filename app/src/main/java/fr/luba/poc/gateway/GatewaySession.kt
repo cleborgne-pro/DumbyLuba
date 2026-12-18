@@ -108,7 +108,7 @@ class GatewaySession(
                     report(tr("Pilot silent for ${silenceMs / 1000.0} s", "Pilote muet depuis ${silenceMs / 1000.0} s")); break
                 }
                 when (frame.type) {
-                    GatewayProtocol.PING -> Unit
+                    GatewayProtocol.PING -> GatewayProtocol.pingTime(frame)?.let { PilotClock.sample(it) }
                     GatewayProtocol.SCAN -> scan()
                     GatewayProtocol.OPEN -> {
                         val (address, name) = GatewayProtocol.parseOpen(frame)
