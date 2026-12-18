@@ -70,6 +70,8 @@ class SimulatedRobotEnv(
     var onTick: (SimulatedRobotEnv) -> Unit = {}
 
     val sent = mutableListOf<String>()
+    /** Labels sent with the simulated instant of each send. */
+    val sentAt = mutableListOf<Pair<Long, String>>()
     val progresses = mutableListOf<LegProgress>()
     val samples = mutableListOf<SignalSample>()
     val events = mutableListOf<String>()
@@ -118,6 +120,7 @@ class SimulatedRobotEnv(
 
     override fun send(payload: ByteArray, label: String) {
         sent += label
+        sentAt += clock to label
         val setpoint = MotionSetpoints.of(payload)
         if (setpoint != null) {
             maxLinearSeen = max(maxLinearSeen, abs(setpoint.linear))

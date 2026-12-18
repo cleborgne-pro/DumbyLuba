@@ -442,7 +442,8 @@ internal class SafetyTestRunner(private val host: RobotBle) {
                 val lateral = abs((position.x-from.x)*uy - (position.y-from.y)*ux)
                 if (lateral > 0.12) throw BackOffDeviation(tr("Back-off deviation >12 cm (%.0f cm)", "Écart au recul >12 cm (%.0f cm)").format(lateral*100))
                 if (along >= length-0.03) break
-                check(now-began-pivotMs < BACK_OFF_TIMEOUT_MS) { tr("Back-off timed out: clearance point not reached", "Recul expiré : point de dégagement non atteint") }
+                // Longer back-offs ([fr.luba.poc.map.TurnBackOffSetting], up to 2 m): at least 15 s per meter.
+                check(now-began-pivotMs < maxOf(BACK_OFF_TIMEOUT_MS,(length*15_000).toLong())) { tr("Back-off timed out: clearance point not reached", "Recul expiré : point de dégagement non atteint") }
                 val reported = live.heading?.takeIf { it.isFinite() }
                 val bodyHeading = if (reportedAtStart != null && reported != null) BackOffSteering.current(heading,reportedAtStart,reported) else heading
                 val headingError = BackOffSteering.error(BackOffSteering.wanted(heading,from,target,position),bodyHeading)

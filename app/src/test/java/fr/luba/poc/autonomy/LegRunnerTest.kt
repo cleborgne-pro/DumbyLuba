@@ -53,6 +53,25 @@ class LegRunnerTest {
         assertTrue("progress reported", env.progresses.isNotEmpty() && env.progresses.last().index >= 2)
     }
 
+    @Test fun aSpinFromStandstillStartsProgressivelyAndGentlyAfterARefusal() {
+        fun angulars(env: SimulatedRobotEnv) = env.sentAt.filter { it.second.startsWith("ROUTE_MOVE") }.map { (at, label) ->
+            at to kotlin.math.abs(label.split(" ")[3].toInt()) }
+        // Robot facing 90° away from the first stripe: the range starts with a pivot.
+        val env = SimulatedRobotEnv(Point(0.0, 0.0), 90.0)
+        run(env, spec()).let { assertEquals(it.text, LegOutcome.DONE, it.outcome) }
+        val moves = angulars(env)
+        val start = moves.first().first
+        assertTrue("first spin command ${moves.first().second}", moves.first().second <= TurnStart.FIRST_ANGULAR)
+        assertTrue("full rate reached after the ramp", moves.filter { it.first - start >= TurnStart.RAMP_MS }.any { it.second > TurnStart.GENTLE_ANGULAR })
+        val gentle = SimulatedRobotEnv(Point(0.0, 0.0), 90.0)
+        run(gentle, spec().copy(gentleStart = true)).let { assertEquals(it.text, LegOutcome.DONE, it.outcome) }
+        val gentleMoves = angulars(gentle)
+        val gentleStart = gentleMoves.first().first
+        assertTrue("gentle for the first seconds", gentleMoves.filter { it.first - gentleStart < TurnStart.GENTLE_MS }.all { it.second <= TurnStart.GENTLE_ANGULAR })
+        assertTrue("flag carried to the gateway", LegSpec.decode(spec().copy(gentleStart = true).encode()).gentleStart)
+        assertTrue("absent by default", !LegSpec.decode(spec().encode()).gentleStart)
+    }
+
     @Test fun slowedStretchesAndAFloatRtkLowerTheSetSpeed() {
         val fast = robotAtStart()
         assertEquals(LegOutcome.DONE, run(fast, spec().copy(speedPercent = 80)).outcome)

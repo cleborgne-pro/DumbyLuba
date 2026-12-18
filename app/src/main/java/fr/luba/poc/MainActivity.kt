@@ -31,6 +31,7 @@ import fr.luba.poc.maintenance.BladeMaintenanceSettings
 import fr.luba.poc.map.BorderTypeRepository
 import fr.luba.poc.map.DifficultyAction
 import fr.luba.poc.map.MapDisplaySettings
+import fr.luba.poc.map.TurnBackOffSetting
 import fr.luba.poc.map.MapExtraLayers
 import fr.luba.poc.map.OuterOffsetSetting
 import fr.luba.poc.map.SurveyOffsetSetting
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         OuterOffsetSetting.init(applicationContext)
+        TurnBackOffSetting.init(applicationContext)
         BladeMaintenanceSettings.init(applicationContext)
         AccountMode.init(applicationContext)
         WorkWindowSetting.init(applicationContext)

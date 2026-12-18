@@ -264,6 +264,9 @@ class LegRunner(
         // Long range (full border): proportional budget, at least 5 cm/s on average.
         val budgetMs = 120_000L + (meters / 0.05 * 1000).toLong()
         val motionProgress = MotionProgressGuard()
+        // First motion command of the range: rotation started progressively from standstill ([TurnStart]).
+        var motionStart = -1L
+        val pivotStall = PivotStall()
         val follower = PathFollower(path, from, to, finalArrivalM).also { it.slide = slideVelocity }
         val returnFrom = ReturnDrift.returnFrom(path, spec.baseApproach)
         // End of range confirmed by a position measured after the stop (except the base approach, followed by docking).
@@ -422,7 +425,21 @@ class LegRunner(
                 }
                 val distance = position.distance(edge.b)
                 if (follower.index > bestIndex || distance < best - 0.03) { bestIndex = follower.index; best = distance; progressAt = now }
-                val (linear, angular) = command.linear to command.angular
+                val linear = command.linear
+                if (motionStart < 0 && (linear != 0 || command.angular != 0)) motionStart = now
+                val angular = TurnStart.limit(command.angular, now - motionStart, spec.gentleStart)
+                when (pivotStall.update(now, linear, angular, reportedHeading)) {
+                    PivotStall.Verdict.BLOCKED -> error(TurnStart.blocked(follower.index + 1))
+                    PivotStall.Verdict.RETRY -> {
+                        // Spin ignored for 3 s: stopped, then asked again from standstill (ramp restarted).
+                        env.event("route_turn_retry", tr("No rotation for ${TurnStart.STALL_MS / 1000} s: spin asked again (${pivotStall.retried}/${TurnStart.STALL_RETRIES})",
+                            "Aucune rotation depuis ${TurnStart.STALL_MS / 1000} s : pivot redemandé (${pivotStall.retried}/${TurnStart.STALL_RETRIES})"),
+                            mapOf("edge" to follower.index + 1, "x" to position.x, "y" to position.y, "heading" to reportedHeading))
+                        env.send(commands.movement(0, 0), "ROUTE_TURN_RETRY"); reckoning.sent(now, 0, 0); env.delay(TurnStart.STALL_PAUSE_MS)
+                        motionStart = -1L; progressAt = env.now(); continue
+                    }
+                    PivotStall.Verdict.TURNING -> {}
+                }
                 if (linear == 0) progressAt = now
                 check(now - progressAt < 15000) { tr("No progress for 15 s (edge ${follower.index + 1})", "Absence de progression depuis 15 s (arête ${follower.index + 1})") }
                 check(now - begin < budgetMs) { tr("Range too long: %.0f m not covered in %d s", "Plage trop longue : %.0f m non parcourus en %d s").format(meters, budgetMs / 1000) }

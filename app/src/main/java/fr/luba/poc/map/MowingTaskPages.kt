@@ -265,6 +265,8 @@ private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planni
             valueLabel = "${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
         // Perimeter offset (5 cm to 1 m) with the height and the speed; settings kept.
         OuterOffsetSetting.Slider(form.borderPasses > 0)
+        // Turn refused by the robot ([fr.luba.poc.autonomy.TurnStart]): back-off before the gentle restart.
+        TurnBackOffSetting.Slider()
     }
     WorkWindowGroup()
     SmartFeaturesGroup()

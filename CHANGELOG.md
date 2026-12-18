@@ -1724,3 +1724,20 @@ refused, back-offs from nothing) while the joystick and the pilot-driven moves w
 robot keeps the pilot's time. The pilot now puts its clock in its pings (8 bytes; an empty ping from an older pilot still
 works, and the ESP32 gateway ignores the payload), and the phone gateway stamps the commands it builds with it
 (`PilotClock`, `Clock.commandNow`, the fastest ping of the last 10 s). Tests: `PilotClockTest`.
+
+**A turn the robot refuses (-2804) no longer ends the mowing**. The firmware reports -2804 as "robot control is delayed
+due to poor Bluetooth connection", but gateway traces show every write confirmed in 35 to 64 ms and the error dated at
+the very instant of a full-speed spin on the spot, always within about 1 m of a mapped post and facing it: most likely
+the robot refusing to turn towards an obstacle it sees close ahead.
+- Every range starts its rotation progressively (150 at the first command, full rate after 0.8 s, `TurnStart`), on the
+  gateway and on the pilot.
+- After a refusal the pilot switches the blades off, backs off ("Back-off after a refused turn", mowing task, default
+  1.0 m, 0.2–2 m, shortened to what the map allows behind the robot), then resumes like after a trajectory exit with a
+  gentle turn (capped at 200 for 4 s, LegSpec flag 128; an older gateway ignores it). During gateway tracking the -2804
+  itself no longer stops the mission before the gateway's result arrives.
+- A spin on the spot that turns less than 10° in 3 s is stopped and asked again, twice, then handled like a refused turn
+  ("Turn blocked", `PivotStall`), on the gateway and on the pilot.
+- A second refusal at the same place (within 50 cm, remembered 30 min across resumes), or a fifth in one mowing, stops
+  the mowing with a message naming the mapped obstacle ahead, if any; a mowing resumed by hand from such a place
+  restarts gently.
+Tests: `TurnStartTest`, `LegRunnerTest.aSpinFromStandstillStartsProgressivelyAndGentlyAfterARefusal`.

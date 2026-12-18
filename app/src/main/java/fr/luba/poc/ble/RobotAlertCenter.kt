@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import fr.luba.poc.Clock
 import fr.luba.poc.alerts.*
 import fr.luba.poc.autonomy.GatewayDetachment
+import fr.luba.poc.autonomy.TurnStart
 import fr.luba.poc.camera.ObstaclePhotoRequest
 import fr.luba.poc.diagnostics.*
 import fr.luba.poc.difficulty.DifficultyClassifier
@@ -154,6 +155,14 @@ internal class RobotAlertCenter(private val host: RobotBle) {
                 alert(AlertKind.ROBOT_ERROR, Severity.WARNING, "${info.summary} — ${info.advice}")
             }
             RobotErrorResponse.STOP -> {
+                // Turn refused during gateway tracking ([TurnStart]): the gateway has already stopped the robot and its
+                // result drives the back-off and gentle restart. Stopping the mission here cancelled the route before
+                // that result arrived.
+                if (host.remoteLegActive && error.code == TurnStart.CODE) {
+                    host.status(tr("Robot refused to turn (${info.summary}): the gateway stopped it, recovery follows",
+                        "Le robot a refusé de tourner (${info.summary}) : la passerelle l'a arrêté, la reprise suit"))
+                    return false
+                }
                 val active = motionActive()
                 // Route, navigation and manual control already get the "Unexpected stop" alert from requestStop.
                 val alerted = active && (state.value.robotRoute.running || state.value.navTest.running || state.value.manualActive)
