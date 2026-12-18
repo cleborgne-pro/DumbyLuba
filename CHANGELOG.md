@@ -1755,3 +1755,16 @@ start of each leg; the pilot now sends the return cost model with the leg (`Retu
 Docking: the final pivot to the docking heading can slide the robot 20 cm off the approach point, and the hand-off to the
 Mammotion return (20 cm limit) was refused although the official return then docked from that very spot; the limit is
 now 40 cm, pilot and gateway (`OrphanDock.APPROACH_M`). Tests: `ReturnReserveTest`, `LegRunnerTest`.
+
+**Docking retried after "Recharge has failed", and the station exit falls back on the Mammotion leave-dock while the
+robot charges**. The robot's own docking, asked from the approach point in front of the base, can wiggle on the spot
+for 9 s and give up with -1203 "Recharge has failed", which interrupted the mowing, while the same request from the same
+spot docked at once a few minutes later. The app now asks again, up to 3 attempts 3 s apart, while the robot is within
+1 m of the approach point (`NativeDocking.retry`); a 5 min timeout is not retried. A -1203 no longer stops the route
+while it is docking (the docking watch decides), nor when it is dated before the route started (a -1203 read five minutes
+late had stopped a resumed mowing; event `recharge_error_handled`). On its station and charging, a Yuka mini ignored the
+exit commands, while fully charged or not charging it drove off: after 3 s without the robot starting to move, still on
+its charging contact, the gateway now sends the firmware's one-touch leave-dock once, writes nothing while the firmware
+drives it off (20 s and 1.5 m at most), then carries on with the straight exit once the robot is off the contact and
+still (`dock_leave_pile` events). The pilot still never sends a native base exit (`ExternalNavigationPolicy`).
+Tests: `NativeDockingTest`, `PileLeaveTest`.

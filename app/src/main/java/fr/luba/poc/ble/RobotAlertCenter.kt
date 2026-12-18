@@ -163,6 +163,12 @@ internal class RobotAlertCenter(private val host: RobotBle) {
                         "Le robot a refusé de tourner (${info.summary}) : la passerelle l'a arrêté, la reprise suit"))
                     return false
                 }
+                // "Recharge has failed" while docking (the docking watch asks again) or dated before this route: not a stop.
+                if (state.value.robotRoute.running && NativeDocking.ignoredRouteError(error.code, error.timestamp, host.routes.routeStartedAt,
+                        state.value.robotRoute.phase == RoutePhase.DOCKING)) {
+                    host.status(tr("Robot: ${info.summary} (left to the docking)", "Robot : ${info.summary} (laissé à l'accostage)"))
+                    return false
+                }
                 val active = motionActive()
                 // Route, navigation and manual control already get the "Unexpected stop" alert from requestStop.
                 val alerted = active && (state.value.robotRoute.running || state.value.navTest.running || state.value.manualActive)

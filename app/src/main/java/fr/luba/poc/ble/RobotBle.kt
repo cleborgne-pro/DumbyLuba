@@ -1012,7 +1012,11 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         }
         if(BumperEvents.confirmsContact(error) || BumperEvents.latchedFault(error)) alertMonitor.bumper(SystemClock.elapsedRealtime(), BumperEvents.latchedFault(error)) { kind, severity -> alerts.alert(kind, severity, tr("Collision / robot fault ${error.code}", "Collision / défaut robot ${error.code}")) }
 
-        if (state.value.robotRoute.running && !remoteLegActive) {
+        val dockError = state.value.robotRoute.running && NativeDocking.ignoredRouteError(error.code, error.timestamp, routes.routeStartedAt,
+            state.value.robotRoute.phase == RoutePhase.DOCKING)
+        if (dockError) event("recharge_error_handled", tr("Robot error ${error.code} left to the docking (retried) or older than this route", "Erreur robot ${error.code} laissée à l'accostage (nouvel essai) ou antérieure à ce trajet"),
+            mapOf("code" to error.code, "robotErrorTime" to error.timestamp, "routeStartedAt" to routes.routeStartedAt, "phase" to state.value.robotRoute.phase.name))
+        if (state.value.robotRoute.running && !remoteLegActive && !dockError) {
             val contact = BumperEvents.confirmsContact(error)
             // Proposal first: it uses the route's fused heading, cleared by the STOP.
             if (contact) safetyTests.proposeRouteCollision()

@@ -312,6 +312,8 @@ internal class RouteOrchestrator(private val host: RobotBle) {
         }
     }
     private var routeJob: Job? = null
+    /** Start of the current route (Unix ms): robot errors dated earlier belong to an earlier attempt ([NativeDocking.ignoredRouteError]). */
+    @Volatile internal var routeStartedAt = 0L
     /**
      * Places where the robot refused to turn ([TurnStart]) with their instant (elapsed ms), kept across resumes for
      * [TURN_REFUSAL_MEMORY_MS]: a mowing resumed by hand from such a place restarts gently, and a new refusal there stops it.
@@ -566,6 +568,7 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             val initialTrail = resume?.let { r -> state.value.robotRoute.trail.takeIf { routeTrailMission == r.startedAt && it.isNotEmpty() }
                 ?: trailStore.read(robotId, r.startedAt) }.orEmpty()
             routeTrailMission = null
+            routeStartedAt = Clock.now()
             if (resume != null) event("mission_trail_restored", tr("Trail of the interrupted mowing kept", "Trace de la tonte interrompue conservée"), mapOf("points" to initialTrail.size))
             update { it.copy(robotRoute=RobotRouteUi(trail=initialTrail,running=true,started=true,phase=RoutePhase.FOLLOWING,heightMm=heightMm,cutHeights=if (cutting) engine.preview.cutHeights else emptyList(),returnPercent=recharge.low,resumePercent=recharge.high,count=edges.size,planned=listOf(Point(requireNotNull(t.x),requireNotNull(t.y)))+edges.map { edge -> edge.b },status=tr("DumbyLuba BLE control", "Pilotage DumbyLuba BLE"))) }
             event("robot_route_start",tr("Simulated route applied through manual commands", "Trajet simulé appliqué par commandes manuelles"),mapOf("cutting" to cutting,"intent" to intent.name,"linearSpeedRaw" to PathFollower.linearFor(state.value.trajectorySpeedPercent),"returnPercent" to recharge.low,"resumePercent" to recharge.high,"heightMm" to heightMm,"edges" to edges.map { edge -> mapOf("fromX" to edge.a.x,"fromY" to edge.a.y,"toX" to edge.b.x,"toY" to edge.b.y,"cutting" to edge.cutting) }))
@@ -1145,13 +1148,14 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 host.send(commands.stop(),"ROUTE_DOCK_ZERO")
                 host.send(commands.returnToDock(),"ROUTE_NATIVE_DOCK",nativeReturn=true)
             }
-            val requestedAt=SystemClock.elapsedRealtime()
+            var attempt=1
+            var requestedAt=SystemClock.elapsedRealtime()
             update { it.copy(nativeReturnStatus=tr("Docking through the Mammotion return requested", "Accostage par le retour Mammotion demandé")) }
             if (!alreadyDocking) event("native_return_request",tr("Docking through the official Mammotion return from the approach point", "Accostage par le retour officiel Mammotion depuis le point d'approche"),
                 mapOf("robotState" to live.robotState,"battery" to live.battery,"x" to position.x,"y" to position.y,
                     "approachDistanceM" to position.distance(engine.baseApproach)))
             // Already in progress: NativeDocking requires a later report, so the request is dated just before.
-            val watch=NativeDocking(if (alreadyDocking) requestedAt-1 else requestedAt)
+            var watch=NativeDocking(if (alreadyDocking) requestedAt-1 else requestedAt)
             while (true) {
                 check(state.value.ready && !closing && log.healthy) { tr("Link lost during Mammotion docking: check the robot", "Liaison perdue pendant l'accostage Mammotion : vérifier le robot") }
                 val now=SystemClock.elapsedRealtime()
@@ -1164,8 +1168,22 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     NativeDocking.Step.Returning -> update { it.copy(nativeReturnStatus=tr("Mammotion docking in progress", "Accostage Mammotion en cours")) }
                     NativeDocking.Step.Waiting -> Unit
                     is NativeDocking.Step.Failed -> {
-                        event("native_return_failed",step.reason,mapOf("robotState" to current.robotState,"chargeState" to current.chargeState))
-                        error(step.reason)
+                        val away=current.x?.let { x -> current.y?.let { y -> Point(x,y).distance(engine.baseApproach) } }
+                        event("native_return_failed",step.reason,mapOf("robotState" to current.robotState,"chargeState" to current.chargeState,
+                            "attempt" to attempt,"approachDistanceM" to away))
+                        if (!NativeDocking.retry(step,attempt,away)) error(step.reason)
+                        // The robot gave up (-1203) but is still in front of the base: ask again.
+                        attempt++
+                        routeStatus(RoutePhase.DOCKING,tr("Docking failed · trying again ($attempt/${NativeDocking.MAX_ATTEMPTS})", "Accostage échoué · nouvel essai ($attempt/${NativeDocking.MAX_ATTEMPTS})"))
+                        delay(NativeDocking.RETRY_PAUSE_MS)
+                        check(state.value.ready && !closing && log.healthy) { tr("Link lost during Mammotion docking: check the robot", "Liaison perdue pendant l'accostage Mammotion : vérifier le robot") }
+                        host.purgeQueuedCommands()
+                        host.send(commands.stop(),"ROUTE_DOCK_ZERO")
+                        host.send(commands.returnToDock(),"ROUTE_NATIVE_DOCK",nativeReturn=true)
+                        requestedAt=SystemClock.elapsedRealtime()
+                        watch=NativeDocking(requestedAt)
+                        event("native_return_retry",tr("Docking through the official Mammotion return asked again", "Accostage par le retour officiel Mammotion redemandé"),
+                            mapOf("attempt" to attempt,"approachDistanceM" to away))
                     }
                 }
                 delay(300)

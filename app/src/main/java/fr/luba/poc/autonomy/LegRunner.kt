@@ -142,6 +142,9 @@ class LegRunner(
         val exit = DockExit(path[0].a, path[0].b)
         val begin = env.now()
         val motionProgress = MotionProgressGuard()
+        // Robot still where the exit started, and since when ([PileLeave]).
+        var exitOrigin: Point? = null; var exitSince = begin
+        val pileLeave = PileLeave()
         var exitOverlapLogged = false
         var nextSync = begin; var nextReports = begin
         var seq = 0L
@@ -155,11 +158,32 @@ class LegRunner(
             if (now >= nextReports) { env.send(commands.reports(true, periodMs = 200), "ROUTE_REPORTS_KEEP"); nextReports = now + 8000 }
             val live = view.telemetry
             NavSafety.tickFailure(now - view.devicePrevious, live.battery, live.sensorStatus, false, -1)?.let { error(it) }
-            check(SelfCheck.nominal(live.selfCheck)) { tr("Robot protection active (${live.selfCheck})", "Protection robot active (${live.selfCheck})") }
-            check(live.robotState in listOf(11, 15, 20, 39)) { tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})") }
             NavSafety.automaticPositionFailure(now - view.positionPrevious, live.x, live.y)?.let { error(it) }
             val position = Point(requireNotNull(live.x), requireNotNull(live.y))
             val reported = requireNotNull(live.heading).also { check(it.isFinite()) }
+            // Robot ignoring the exit while it charges: the firmware's own leave-dock, then the exit carries on ([PileLeave]).
+            val standing = exitOrigin ?: position.also { exitOrigin = it }
+            when (pileLeave.step(now, position, standing, exitSince, live.chargeState != null && live.chargeState != 0)) {
+                PileLeave.Step.SEND -> {
+                    env.purge(); env.send(commands.stop(), "ROUTE_DOCK_EXIT_HOLD")
+                    env.send(commands.leaveDock(), "ROUTE_DOCK_LEAVE_PILE")
+                    env.event(PileLeave.EVENT, tr("Robot not moving off its station while charging: Mammotion leave-dock requested",
+                        "Robot immobile sur sa station en charge : sortie de station Mammotion demandée"),
+                        mapOf("x" to position.x, "y" to position.y, "battery" to live.battery, "chargeState" to live.chargeState, "waitedMs" to now - exitSince))
+                    env.delay(200); continue
+                }
+                PileLeave.Step.WAIT -> { env.delay(200); continue }
+                PileLeave.Step.TIMEOUT -> error(tr("Mammotion leave-dock not finished in ${PileLeave.TIMEOUT_MS / 1000} s", "Sortie de station Mammotion non terminée en ${PileLeave.TIMEOUT_MS / 1000} s"))
+                PileLeave.Step.TOO_FAR -> error(tr("Mammotion leave-dock went further than %.1f m", "Sortie de station Mammotion allée au-delà de %.1f m").format(PileLeave.MAX_M))
+                PileLeave.Step.DONE -> {
+                    env.event(PileLeave.EVENT + "_done", tr("Off the station by the Mammotion leave-dock: straight exit carried on", "Hors de la station par la sortie Mammotion : sortie rectiligne poursuivie"),
+                        mapOf("x" to position.x, "y" to position.y, "distanceM" to position.distance(standing), "robotState" to live.robotState))
+                    motionProgress.reset(); exitOrigin = position; exitSince = now
+                }
+                PileLeave.Step.APP -> Unit
+            }
+            check(SelfCheck.nominal(live.selfCheck)) { tr("Robot protection active (${live.selfCheck})", "Protection robot active (${live.selfCheck})") }
+            check(live.robotState in listOf(11, 15, 20, 39)) { tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})") }
             if (trail.lastOrNull()?.distance(position)?.let { it > 0.03 } != false) {
                 trail.addLast(position); while (trail.size > TRAIL_POINTS) trail.removeFirst()
             }
