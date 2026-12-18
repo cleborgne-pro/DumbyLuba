@@ -17,6 +17,29 @@ class ReturnReserveTest {
         assertEquals(20, ReturnReserve.threshold(20, 90, Double.NaN, 10))
     }
 
+    @Test fun costModelMatchesTheRuleAtEveryDistance() {
+        val cost = requireNotNull(ReturnCost.of(15, 90, 10, autonomyMinutes = 56.0, speedMps = 0.3, detour = 1.07, approachM = 0.6))
+        listOf(0.0, 5.0, 21.5, 30.0, 120.0).forEach { d ->
+            val rule = FinishPolicy.neededPercent(FinishPolicy.restSeconds(ReturnReserve.returnMeters(d, 1.07, 0.6), 0.3, ReturnReserve.RETURN_TIME_FACTOR),
+                56.0 * ReturnReserve.TRANSIT_AUTONOMY_FACTOR)
+            assertEquals("at $d m", rule, cost.needPercent(d), 1e-9)
+        }
+        assertNull(ReturnCost.of(15, 90, 10, autonomyMinutes = 0.0, speedMps = 0.3, detour = 1.07, approachM = 0.6))
+    }
+
+    /**
+     * A leg handed to the gateway started about 30 m from the approach point; its threshold, frozen there, was kept until
+     * the battery reached it about 21 m out. With the cost model the threshold follows where the robot is.
+     */
+    @Test fun thresholdDependsOnWhereTheRobotIs() {
+        val approach = Point(0.0, 0.0)
+        val cost = requireNotNull(ReturnCost.of(15, 90, 10, autonomyMinutes = 10.0, speedMps = 0.3, detour = 1.066, approachM = 0.5))
+        val far = cost.threshold(Point(30.16, 0.0), approach)
+        val nearer = cost.threshold(Point(21.43, 0.0), approach)
+        assertTrue("far $far, nearer $nearer", far > nearer && nearer > 15)
+        assertEquals(15, cost.threshold(approach, approach))
+    }
+
     @Test fun reserveBoundsFollowTheThresholds() {
         assertEquals(5..20, ReturnReserve.range(20))
         assertEquals(5..30, ReturnReserve.range(60))
@@ -101,5 +124,18 @@ class ReturnReserveTest {
         // The reserve really decides some returns (far ends of the zones), not only the low threshold.
         assertTrue("reserve returns $reserveReturns", reserveReturns > 0)
         println("RESERVE reference scenarios: $completed completed of ${zones.size * 2}, $reserveReturns with a reserve return")
+    }
+
+    /** A return of 22.8 m straight, detour 1.07, 0.3 m/s estimate, runtime 73 min, mowing factor 3.93. */
+    @Test fun aShortReturnIsPricedAtADriveNotAtTheMowingPace() {
+        val meters = ReturnReserve.returnMeters(22.84, 1.066, 1.0)
+        val drive = FinishPolicy.neededPercent(FinishPolicy.restSeconds(meters, 0.3, ReturnReserve.RETURN_TIME_FACTOR), 73.19)
+        val mowingPace = FinishPolicy.neededPercent(FinishPolicy.restSeconds(meters, 0.3, 3.93), 73.19)
+        // Measured: about 60 s of driving plus 93 s of docking, under 1 point of battery.
+        assertTrue("drive $drive", drive < 5)
+        assertTrue("mowing pace $mowingPace", mowingPace > 10)
+        // With the default reserve of 10 the 15 % low threshold decides; at the mowing pace the robot left at 22 %.
+        assertEquals(15, ReturnReserve.threshold(15, 90, drive, 10))
+        assertEquals(22, ReturnReserve.threshold(15, 90, mowingPace, 10))
     }
 }

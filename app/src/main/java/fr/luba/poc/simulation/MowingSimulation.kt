@@ -471,7 +471,7 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
             // plus the reserve, even above the low threshold; same choice as at the low threshold (finish or recharge).
             if(!s.finishing) {
                 val low=config.returnPercent.roundToInt(); val high=config.resumePercent.roundToInt()
-                val watch=ReturnReserve.threshold(low,high,FinishPolicy.neededPercent(backSeconds,config.autonomyMinutes),
+                val watch=ReturnReserve.threshold(low,high,FinishPolicy.neededPercent(backSeconds,config.autonomyMinutes*ReturnReserve.TRANSIT_AUTONOMY_FACTOR),
                     ReturnReserve.sanitize(config.returnReservePercent.roundToInt(),low))
                 if(watch>low && s.battery<=watch) {
                     if(!FinishPolicy.finishWithoutRecharge(s.battery,FinishPolicy.neededPercent(restSeconds(s.edge,s.offset),config.autonomyMinutes)))

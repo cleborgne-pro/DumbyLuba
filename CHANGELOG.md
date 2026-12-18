@@ -1741,3 +1741,17 @@ the robot refusing to turn towards an obstacle it sees close ahead.
   the mowing with a message naming the mapped obstacle ahead, if any; a mowing resumed by hand from such a place
   restarts gently.
 Tests: `TurnStartTest`, `LegRunnerTest.aSpinFromStandstillStartsProgressivelyAndGentlyAfterARefusal`.
+
+**The robot no longer heads home far above its low-battery threshold, and the threshold follows the robot**. The return
+reserve ("Never Die Outside") priced the drive back at the mowing duration factor (about 4 with 10 cm rows) and the
+mowing autonomy with the blades running, so a short return looked several times dearer than it is: with a 15 % low
+threshold the robot went back at 27 to 30 %, and a 23 m return driven in 60 s plus 93 s of docking (under 1 point of
+battery) was decided at 18 %. The return is now priced as a drive (`ReturnReserve.RETURN_TIME_FACTOR` = 1, the path's
+shape is in the detour) at the transit autonomy with the blades stopped (`TRANSIT_AUTONOMY_FACTOR` = 4, measured more
+than ten times higher); the 25 % energy margin, the docking allowance and the reserve are unchanged, and the
+finish-without-recharge estimate still uses the mowing pace. The threshold handed to the gateway was computed once at the
+start of each leg; the pilot now sends the return cost model with the leg (`ReturnCost`, optional trailing field of
+`LegSpec`) and the gateway re-evaluates it from the robot's position (an older gateway keeps the frozen value).
+Docking: the final pivot to the docking heading can slide the robot 20 cm off the approach point, and the hand-off to the
+Mammotion return (20 cm limit) was refused although the official return then docked from that very spot; the limit is
+now 40 cm, pilot and gateway (`OrphanDock.APPROACH_M`). Tests: `ReturnReserveTest`, `LegRunnerTest`.

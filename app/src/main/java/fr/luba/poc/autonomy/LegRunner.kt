@@ -57,6 +57,14 @@ class LegRunner(
     private val reckoning = DeadReckoning(commandDelayMs = DeadReckoning.ROUTE_COMMAND_DELAY_MS, calibration = spec.calibration,
         publishedBehindM = DeadReckoning.PUBLISHED_POINT_BEHIND_M)
     private val recharge = RouteRecharge(maxOf(spec.returnPercent, 10), maxOf(spec.returnPercent + 5, 15))
+    /** Return threshold last watched: from the robot's position with [LegSpec.returnCost], otherwise the frozen one. */
+    private var watched = recharge.low
+
+    private fun returnRequired(battery: Int, x: Double?, y: Double?): Boolean {
+        val cost = spec.returnCost; val approach = spec.baseApproach
+        watched = if (cost != null && approach != null && x != null && y != null) cost.threshold(Point(x, y), approach) else recharge.low
+        return battery <= watched
+    }
     private val trail = ArrayDeque<Point>()
     /** Pivot slide on a slope, tracked from one range of the route tracking to the next. */
     private val slide = PivotSlide()
@@ -107,7 +115,7 @@ class LegRunner(
             if (spec.dockExit) return exitDock()
             val reached = followAll(spec.from)
             if (reached >= path.size) LegResult(spec.legId, LegOutcome.DONE, path.size, calibration = calibration())
-            else LegResult(spec.legId, LegOutcome.LOW_BATTERY, reached, tr("Low battery threshold ${recharge.low} %", "Seuil bas de batterie ${recharge.low} %"), calibration = calibration())
+            else LegResult(spec.legId, LegOutcome.LOW_BATTERY, reached, tr("Low battery threshold $watched %", "Seuil bas de batterie $watched %"), calibration = calibration())
         } catch (encounter: LegEncounter) {
             if (encounter.contact != null)
                 LegResult(spec.legId, LegOutcome.CONTACT, encounter.index, encounter.message.orEmpty(), encounter.contact, calibration = calibration(), trail = recentTrail())
@@ -229,7 +237,7 @@ class LegRunner(
             val start = env.view(); val startAt = env.now()
             val live = start.telemetry
             NavSafety.tickFailure(startAt - start.devicePrevious, live.battery, live.sensorStatus, true, RouteRecharge.RESERVE_PERCENT)?.let { error(it) }
-            if (recharge.returnRequired(requireNotNull(live.battery))) return from
+            if (returnRequired(requireNotNull(live.battery), live.x, live.y)) return from
         }
         val blades = spec.cutting && path[from].bladesOn
         check((from until to).all { (spec.cutting && path[it].bladesOn) == blades }) { tr("Inconsistent blade range", "Plage de lames incohérente") }
@@ -354,7 +362,7 @@ class LegRunner(
                         env.delay(200); continue
                     }
                 }
-                if (spec.watchBattery && recharge.returnRequired(requireNotNull(live.battery))) {
+                if (spec.watchBattery && returnRequired(requireNotNull(live.battery), published.x, published.y)) {
                     env.purge(); env.send(commands.stop(), "ROUTE_LOW_BATTERY_STOP")
                     return follower.index
                 }

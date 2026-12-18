@@ -2051,7 +2051,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         val NOTIFY: UUID = UUID.fromString("0000ff02-0000-1000-8000-00805f9b34fb")
         val CCC: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         /** Maximum distance to the approach point for handing docking over to the Mammotion return. */
-        const val NATIVE_HANDOFF_APPROACH_M = 0.20
+        const val NATIVE_HANDOFF_APPROACH_M = fr.luba.poc.autonomy.OrphanDock.APPROACH_M
         /** Outside working hours, the robot is brought back only if it is farther than this from the base (m). */
         const val WORK_WINDOW_OUTSIDE_M = 1.0
         /** After a stop requested during autonomous tracking, how long a dropped Wi-Fi link is still re-established to deliver the order. */
