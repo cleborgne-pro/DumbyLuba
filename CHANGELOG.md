@@ -1689,3 +1689,18 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+Unreleased:
+
+**Gateway reachable after a Wi-Fi access point switch, and its own Wi-Fi log**. After a roam to another access point,
+no pilot could find the gateway phone: its mDNS announcement was only made when the gateway started. The gateway now
+watches its Wi-Fi networks and addresses (`GatewayRelisten`): after a switch or a return of the Wi-Fi it reopens the
+pilot listener and announces itself again, and a listener that keeps failing is reopened instead of retried forever.
+The Wi-Fi lock is held as long as the gateway runs (it was released when the pilot left, and the gateway once stayed
+unreachable for 7 minutes with the screen off), plus a multicast lock so the mDNS announcement is still answered with
+the screen off. `GatewayLog` keeps the gateway's own journal (`gateway-log.jsonl`, capped at 2 MB plus one previous
+part); `GatewayWifiWatch` samples Wi-Fi, address, signal, channel, screen, Doze, listener, pilot and a router probe every
+10 s and logs changes, router outages and their length, and roams between access points (BSSID, signal and frequency
+before and after). The access point needs precise location allowed all the time, asked from a new "Access point
+logging" group on the gateway screen; without it nothing else changes. Tests: `GatewayRelistenTest`,
+`GatewayWifiWatchTest`, `GatewayServiceTest`.
