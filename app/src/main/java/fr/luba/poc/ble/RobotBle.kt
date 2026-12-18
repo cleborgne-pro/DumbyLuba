@@ -255,6 +255,9 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
     private var reconnectMark = 0L
     private var reconnectAttempts = 0
     private var reconnectTimer: Job? = null
+    /** The automatic reconnection is still trying: alerts about the lost link wait for it ([RobotAlertCenter]). */
+    internal fun linkRetryPending(): Boolean = wantLink && !closing && !state.value.ready &&
+        (reconnectTimer?.isActive == true || gatt != null || gatewayFailures > 0) && reconnectAttempts <= MAX_RECONNECTS
     private var watchdog = TelemetryWatchdog()
     private var started = 0L
     internal var lastTelemetry = 0L
@@ -972,7 +975,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
             watchdog.recordValidReport(lastTelemetry)
             alertMonitor.report()
             alertLastTelemetryAt = lastTelemetry
-            if (alertLinkFault && !alertMonitor.communicationLost) alerts.alert(AlertKind.RECOVERY, Severity.INFO)
+            if (alertLinkFault && !alertMonitor.communicationLost || alertMonitor.severity(AlertKind.GATEWAY_LOST) != null) alerts.linkRestored()
             alertMonitor.condition(AlertKind.GATEWAY_LOST, null) { _, _ -> }
             alertLinkFault = false
             alertCommunicationExpected = true

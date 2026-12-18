@@ -1768,3 +1768,15 @@ its charging contact, the gateway now sends the firmware's one-touch leave-dock 
 drives it off (20 s and 1.5 m at most), then carries on with the straight exit once the robot is off the contact and
 still (`dock_leave_pile` events). The pilot still never sends a native base exit (`ExternalNavigationPolicy`).
 Tests: `NativeDockingTest`, `PileLeaveTest`.
+
+**Notifications wait for the app's own retries, outage notifications can be turned off and clear themselves**.
+Notifications are held until the app's retries are finished (mowing recovery, automatic resume, link reconnection), at
+least 20 s and at most 3 min more, and are dropped if the incident clears by itself (event `alert_dropped`). Only alerts
+no retry can clear (phone fallen off, critical battery, failed return or resume, gateway battery, rain, blade wear,
+mowing report, test) are posted at once. Notifications → Outages: "Notify prolonged outages" (on by default) covers
+Prolonged BLE loss, Robot offline, Gateway disconnected and Prolonged RTK loss; off, they are neither notified nor listed
+in the panel, and an `alert_muted` event is still written to the log. Telemetry back: the Bluetooth, offline and gateway
+notifications are removed (`LocalNotifications.resolve`), and the robot's group summary with them when nothing else is
+shown, instead of posting one more "Link restored" notification per reconnection; FIX back: the RTK loss notification is
+removed. The panel keeps the entries, and an outage returning within the 15 min cooldown is posted silently.
+Tests: `LocalNotificationsTest`, `RobotBleDiversTest`.
