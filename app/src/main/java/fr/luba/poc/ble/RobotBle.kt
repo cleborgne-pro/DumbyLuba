@@ -802,6 +802,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
                 // Reception resumed at a message start: the BluFi assembler from before the cut is discarded.
                 blufi = Blufi(); watchdog.recordValidReport(SystemClock.elapsedRealtime())
                 update { it.copy(gatewayOutage = false) }
+                legs.linkResumed()
             }
         }
         override fun onLegFrame(link: RobotLink, type: Int, payload: ByteArray) = dispatch(link) { legs.onFrame(type, payload) }

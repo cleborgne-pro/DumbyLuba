@@ -37,6 +37,20 @@ class RemoteLegsUploadTest {
 
     private fun gateway(refusals: Int = 0) = Gateway(refusals).also { it.legs = RemoteLegs(it.transport) }
 
+    /** Wi-Fi cut during the upload: receipt lost with the old connection, the robot stood idle 25 s. */
+    @Test fun anUploadCutByTheWifiFailsAtTheReconnectionAndIsSentAgain() = runBlocking {
+        val gateway = gateway()
+        val cut = async { runCatching { gateway.legs.ensureRoute(route) } }
+        yield()
+        gateway.pending.clear()          // receipt lost with the old connection
+        gateway.legs.linkResumed()
+        assertTrue(cut.await().exceptionOrNull() is RemoteLegs.UploadCut)
+        val again = async { gateway.legs.ensureRoute(route) }
+        yield(); gateway.answer()
+        assertTrue(again.await() > 0)
+        assertEquals(2, gateway.begun)
+    }
+
     @Test fun aSubListOfTheSameEdgesIsNotSentAgain() = runBlocking {
         val gateway = gateway()
         val first = async { gateway.legs.ensureRoute(route.subList(0, 20)) }

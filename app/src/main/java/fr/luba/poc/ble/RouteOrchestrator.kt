@@ -300,6 +300,8 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 if (ProtectionPause.pausable(result.text)) { mergeTrail(); throw RouteProtection(result.index, result.text) }
                 // Wheels turning without moving: the mission can defer the segment ([SmartResume]).
                 if (SmartResume.blockage(result.text)) { mergeTrail(); throw RouteBlocked(result.index, result.text) }
+                // Congested Bluetooth link on the gateway, robot stop confirmed (checked above): resumed like a lost tracking.
+                if (LinkStall.transient(result.text)) { mergeTrail(); throw RouteLegLost(result.index, result.text, stall = true) }
                 error(result.text)
             }
             LegOutcome.ABORTED -> error(tr("Autonomous tracking interrupted: ${result.text}", "Suivi autonome interrompu : ${result.text}"))
@@ -980,6 +982,10 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     }
                     return runRemoteLeg(link, spec, path, obstacles = { dockFitted(state.value.obstacles + discovered) },
                         planned = { plannedObstacles }, originOf = { index -> routeOrigins?.get(index) ?: index })
+                } catch (cut: RemoteLegs.UploadCut) {
+                    // Wi-Fi cut during the upload: sent again on the new connection.
+                    if (attempt >= 4) throw cut
+                    event("gateway_upload_resend", tr("Gateway link cut during the upload: route sent again", "Liaison passerelle coupée pendant l'envoi : trajet renvoyé"))
                 } catch (refused: RemoteLegs.RefusedLeg) {
                     // Route forgotten by the gateway (restarted): a single new send.
                     if (attempt >= 2) throw refused
@@ -1651,16 +1657,28 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             return recoverDrift(RouteDrift(pause.index,pause.message ?: tr("Protection cleared", "Protection levée")),protection=true)
         }
         var lostLegRecoveries=0
+        var linkStallRecoveries=0
         /**
          * Tracking lost by the gateway ([RouteLegLost]): start order lost in a Wi-Fi outage (return at the low
          * threshold on 10-15, 16:15:10) or gateway restarted; robot stopped by it. Same resume as after a trajectory
          * exit, from the real pose and without skipped cutting. Returns the resume edge.
          */
         suspend fun recoverLostLeg(lost: RouteLegLost): Int {
-            check(lostLegRecoveries < MAX_LOST_LEG_RECOVERIES) { tr("${lost.message}: $MAX_LOST_LEG_RECOVERIES resumes already done, link too unstable", "${lost.message} : $MAX_LOST_LEG_RECOVERIES reprises déjà faites, liaison trop instable") }
-            lostLegRecoveries++
-            event("route_lost_leg_recovery",tr("Tracking lost by the gateway: resuming from the robot's real position", "Suivi perdu par la passerelle : reprise depuis la position réelle du robot"),
-                mapOf("edge" to lost.index,"count" to lostLegRecoveries))
+            if (lost.stall) {
+                // Congested gateway Bluetooth with the robot stop confirmed: its own budget, and a pause for the queue to drain.
+                check(linkStallRecoveries < LinkStall.MAX_RESUMES) { tr("${lost.message}: ${LinkStall.MAX_RESUMES} resumes already done, link too unstable", "${lost.message} : ${LinkStall.MAX_RESUMES} reprises déjà faites, liaison trop instable") }
+                linkStallRecoveries++
+                event("route_link_stall_recovery",tr("Gateway Bluetooth congested, robot stopped: resuming from the robot's real position", "Bluetooth de la passerelle saturé, robot arrêté : reprise depuis la position réelle du robot"),
+                    mapOf("edge" to lost.index,"count" to linkStallRecoveries,"reason" to lost.message,"settleMs" to LinkStall.SETTLE_MS))
+                routeStatus(RoutePhase.FOLLOWING,tr("${lost.message} · robot stopped, resuming in ${LinkStall.SETTLE_MS / 1000} s", "${lost.message} · robot arrêté, reprise dans ${LinkStall.SETTLE_MS / 1000} s"))
+                // The gateway's write queue drains first: resuming at once would hit the same congestion.
+                delay(LinkStall.SETTLE_MS)
+            } else {
+                check(lostLegRecoveries < MAX_LOST_LEG_RECOVERIES) { tr("${lost.message}: $MAX_LOST_LEG_RECOVERIES resumes already done, link too unstable", "${lost.message} : $MAX_LOST_LEG_RECOVERIES reprises déjà faites, liaison trop instable") }
+                lostLegRecoveries++
+                event("route_lost_leg_recovery",tr("Tracking lost by the gateway: resuming from the robot's real position", "Suivi perdu par la passerelle : reprise depuis la position réelle du robot"),
+                    mapOf("edge" to lost.index,"count" to lostLegRecoveries))
+            }
             // Robot reports resumed after reconnection: waited for (10 s at most) before the confirmed stop and the link.
             val deadline=SystemClock.elapsedRealtime()+10_000
             while (gatewayOutageSince!=0L || runCatching { freshState() }.isFailure) {

@@ -1704,3 +1704,16 @@ part); `GatewayWifiWatch` samples Wi-Fi, address, signal, channel, screen, Doze,
 before and after). The access point needs precise location allowed all the time, asked from a new "Access point
 logging" group on the gateway screen; without it nothing else changes. Tests: `GatewayRelistenTest`,
 `GatewayWifiWatchTest`, `GatewayServiceTest`.
+
+**A Wi-Fi cut during a route upload no longer leaves the robot standing**. When the gateway link was cut in the middle
+of a route upload, its receipt was lost with the old connection and the pilot waited for it up to 60 s, robot idle. On
+the gateway reconnection, an upload still waiting for its receipt now fails at once (`RemoteLegs.linkResumed`,
+`UploadCut`) and the route is sent again on the new connection (`gateway_upload_resend`, up to 3 times).
+Tests: `RemoteLegsUploadTest.anUploadCutByTheWifiFailsAtTheReconnectionAndIsSentAgain`.
+
+**Mowing resumes by itself after the gateway's Bluetooth queue saturates**. On weak Bluetooth the gateway phone can stop
+its tracking with "BLE interrupted: write queue saturated (5–6 frames pending)" or a write left unconfirmed for a moment,
+and each time the mowing ended. Such a congested link (`LinkStall`), with the robot stop confirmed by the gateway, is now
+resumed like a tracking lost by the gateway: 5 s pause for the queue to drain, then resume from the robot's real position
+with the blades switched off first (`route_link_stall_recovery`), up to 8 times per mission. A closed link, a write
+refused by the robot or an unconfirmed stop still end the mission. Tests: `LinkStallTest`.
