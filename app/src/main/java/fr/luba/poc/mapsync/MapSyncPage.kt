@@ -71,6 +71,7 @@ import fr.luba.poc.map.ShapeKind
 import fr.luba.poc.map.drawLuba
 import fr.luba.poc.map.kind
 import fr.luba.poc.simulation.PathFollower
+import fr.luba.poc.ui.components.DangerPillButton
 import fr.luba.poc.ui.components.LubaCard
 import fr.luba.poc.ui.components.LubaDialog
 import fr.luba.poc.ui.components.NoteTone
@@ -80,6 +81,7 @@ import fr.luba.poc.ui.components.StatusNote
 import fr.luba.poc.ui.components.TextAction
 import fr.luba.poc.ui.theme.LubaColors
 import fr.luba.poc.ui.theme.MammotionColors
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -89,6 +91,8 @@ object MapSyncScreen {
     var open by mutableStateOf(false)
     var excluded by mutableStateOf(emptySet<String>())
     var focused by mutableStateOf<String?>(null)
+    /** Robot element picked in the "Delete from the robot" list, outlined on the map. */
+    var focusedShape by mutableStateOf<Long?>(null)
 }
 
 /** Full-screen sync page, opened from the Map sheet (kept outside MapScreen, at its register limit). */
@@ -123,7 +127,8 @@ fun MapSyncPage(robot: RobotBle, state: RobotUi, onClose: () -> Unit) {
     MapSyncContent(state.mammotionMap, items, error, run, robot.mapSyncRefusal(),
         minOf(PathFollower.linearFor(state.trajectorySpeedPercent), MapSyncPlanner.TRACE_LINEAR) * MM_PER_UNIT / 1000.0, robotPoint, state.telemetry.heading,
         state.navTest.trail.map { Point(it.x, it.y) }.takeIf { run.phase == SyncPhase.RECORDING }.orEmpty(),
-        onClose, onStart = { robot.mapSync.start(it) }, onStop = { robot.mapSync.stop() }, onReset = { robot.mapSync.reset() })
+        onClose, onStart = { robot.mapSync.start(it) }, onStop = { robot.mapSync.stop() }, onReset = { robot.mapSync.reset() },
+        onDelete = { robot.mapSync.delete(it) })
 }
 
 /**
@@ -134,9 +139,10 @@ fun MapSyncPage(robot: RobotBle, state: RobotUi, onClose: () -> Unit) {
 @Composable
 fun MapSyncContent(map: RobotMap, items: List<SyncItem>?, error: String?, run: MapSyncRun, refusal: String?, speedMps: Double,
                    robotPoint: Point?, heading: Double?, trail: List<Point>, onClose: () -> Unit, onStart: (Set<String>) -> Unit,
-                   onStop: () -> Unit, onReset: () -> Unit) {
+                   onStop: () -> Unit, onReset: () -> Unit, onDelete: (MapShape) -> Unit = {}) {
     val colors = MammotionColors
     var confirm by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<MapShape?>(null) }
     val shown: List<SyncItem> = if (run.items.isNotEmpty()) run.items.map { it.item } else items.orEmpty()
     val chosen = items.orEmpty().filter { it.possible && it.key !in MapSyncScreen.excluded }
 
@@ -179,7 +185,26 @@ fun MapSyncContent(map: RobotMap, items: List<SyncItem>?, error: String?, run: M
                         "Lancer la synchronisation · ${chosen.size} élément(s) · ${MapCorrections.meters(meters)} m · ≈ $minutes min"),
                     { confirm = true }, Modifier.fillMaxWidth().testTag("sync-start"), enabled = chosen.isNotEmpty() && refusal == null, icon = Icons.Rounded.Sync)
             }
+            if (run.phase == SyncPhase.IDLE && map.complete) RobotElementList(map, refusal) { deleting = it }
         }
+    }
+
+    deleting?.let { shape ->
+        val inside = MapSyncPlanner.inside(map, shape)
+        LubaDialog(onDismissRequest = { deleting = null }, title = tr("Delete ${MapSyncPlanner.title(shape)} from the robot?", "Supprimer ${MapSyncPlanner.title(shape)} du robot ?"), content = {
+            Text(tr("The ${SyncKind.of(shape)?.label?.lowercase()} is removed from the map stored in the robot. The robot does not move.",
+                "L'élément (${SyncKind.of(shape)?.label?.lowercase()}) est retiré de la carte enregistrée dans le robot. Le robot ne bouge pas."),
+                style = MaterialTheme.typography.bodyMedium)
+            if (inside.isNotEmpty()) Text(tr("Inside it, which the robot may delete with it: ", "À l'intérieur, que le robot peut supprimer avec : ") +
+                inside.joinToString(", ") { MapSyncPlanner.title(it) }, style = MaterialTheme.typography.bodyMedium, color = colors.Danger)
+            Text(tr("This cannot be undone from here: back up the map in the Mammotion app first. Mammotion schedules using it stop working, and the phone corrections made on it are removed.",
+                "Impossible à annuler d'ici : sauvegardez d'abord la carte dans l'app Mammotion. Les plannings Mammotion qui l'utilisent ne fonctionnent plus, et les corrections du téléphone faites dessus sont retirées."),
+                style = MaterialTheme.typography.bodySmall, color = colors.TextSecondary)
+        }, footer = {
+            DangerPillButton(tr("Delete from the robot", "Supprimer du robot"), { deleting = null; MapSyncScreen.focusedShape = shape.id; onDelete(shape) },
+                Modifier.fillMaxWidth().testTag("delete-confirm"))
+            TextAction(tr("Cancel", "Annuler"), { deleting = null }, Modifier.fillMaxWidth())
+        })
     }
 
     if (confirm) LubaDialog(onDismissRequest = { confirm = false }, title = tr("The robot will move on its own", "Le robot va se déplacer seul"), content = {
@@ -194,6 +219,43 @@ fun MapSyncContent(map: RobotMap, items: List<SyncItem>?, error: String?, run: M
         TextAction(tr("Cancel", "Annuler"), { confirm = false }, Modifier.fillMaxWidth())
     })
 }
+
+/** Elements stored in the robot (zones, no-go zones, passages), each with a Delete action; folded by default. */
+@Composable
+private fun RobotElementList(map: RobotMap, refusal: String?, onDelete: (MapShape) -> Unit) {
+    val colors = MammotionColors
+    val elements = MapSyncPlanner.deletable(map)
+    var open by remember { mutableStateOf(false) }
+    if (elements.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextAction(if (open) tr("Hide the robot's elements", "Masquer les éléments du robot")
+            else tr("Delete from the robot · ${elements.size} element(s)", "Supprimer du robot · ${elements.size} élément(s)"),
+            { open = !open; if (!open) MapSyncScreen.focusedShape = null }, Modifier.testTag("delete-list"))
+        if (!open) return@Column
+        refusal?.let { StatusNote(it, tone = NoteTone.WARNING) }
+        elements.forEach { shape ->
+            val kind = SyncKind.of(shape) ?: return@forEach
+            val focused = MapSyncScreen.focusedShape == shape.id
+            Surface(shape = RoundedCornerShape(14.dp), color = if (focused) colors.SurfaceMuted else colors.Surface,
+                modifier = Modifier.fillMaxWidth().clickable { MapSyncScreen.focusedShape = if (focused) null else shape.id }.testTag("robot-element-${shape.id}")) {
+                Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(kindIcon(kind), null, Modifier.size(16.dp), tint = kindColor(kind))
+                    Column(Modifier.weight(1f)) {
+                        Text(MapSyncPlanner.title(shape), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (kind.closed) "${kind.label} · ${MapCorrections.squareMeters(areaM2(shape.points))}"
+                            else "${kind.label} · ${MapCorrections.meters(shape.points.zipWithNext().sumOf { (a, b) -> a.distance(b) })} m",
+                            style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
+                    }
+                    TextAction(tr("Delete", "Supprimer"), { MapSyncScreen.focusedShape = shape.id; onDelete(shape) }, enabled = refusal == null, danger = true)
+                }
+            }
+        }
+    }
+}
+
+private fun areaM2(points: List<Point>): Double =
+    abs((points + points.first()).zipWithNext().sumOf { (a, b) -> a.x * b.y - b.x * a.y }) / 2
 
 /** What the sync does to the robot, shown before it starts. */
 @Composable
@@ -353,6 +415,9 @@ private fun SyncMap(map: RobotMap, items: List<SyncItem>, run: MapSyncRun, focus
                     cap = StrokeCap.Round, join = StrokeJoin.Round))
                 if (item.key == active && item.trace.size >= 2) drawPath(path(item.trace, false), colors.Info,
                     style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f))))
+            }
+            MapSyncScreen.focusedShape?.let { id -> map.shapes.firstOrNull { it.id == id } }?.takeIf { it.points.size >= 2 }?.let { s ->
+                drawPath(path(s.points, SyncKind.of(s)?.closed ?: true), colors.Danger, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
             if (trail.size >= 2) drawPath(path(trail, false), colors.Danger, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             robot?.let { drawLuba(at(it), unit.toDouble(), heading ?: 90.0) }

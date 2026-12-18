@@ -170,4 +170,55 @@ class MapSyncRunnerTest {
         }
         assertTrue(robot.calls.isEmpty())
     }
+
+    private fun deleteToEnd(robot: FakeRobot, shape: MapShape): MapSyncRun = runBlocking {
+        val runner = MapSyncRunner(robot, this)
+        runner.delete(shape)
+        withTimeout(5000) { while (runner.state.value.running) delay(5) }
+        runner.state.value
+    }
+
+    @Test fun deletingAZoneChecksItIsGoneAndRemovesItsPhoneCorrections() {
+        val offset = ShapeOffset(5, 0L, "Lawn wider", lawn.id, null, 0.3)
+        val robot = FakeRobot(RobotMap(listOf(lawn, bed), true, "BLE"), listOf(offset)).apply { dropWith = mapOf(lawn.id to listOf(bed.id)) }
+        val run = deleteToEnd(robot, lawn)
+        assertEquals(SyncPhase.DONE, run.phase)
+        assertEquals(listOf("read", "delete:101", "read", "save:0"), robot.calls)
+        assertTrue(robot.map.shapes.isEmpty())
+        assertTrue("reports what the robot removed with it", run.message.contains("Bed"))
+        assertTrue(robot.corrections.isEmpty())
+    }
+
+    @Test fun aDeletionTheRobotIgnoresFailsAndNothingIsRemovedFromThePhone() {
+        val offset = ShapeOffset(5, 0L, "Lawn wider", lawn.id, null, 0.3)
+        val robot = object : MapSyncPort by FakeRobot(RobotMap(listOf(lawn), true, "BLE"), listOf(offset)) {
+            override suspend fun deleteElement(kind: SyncKind, hash: Long): String? = null
+            override suspend fun readMap() = RobotMap(listOf(lawn), true, "BLE")
+            override fun saveCorrections(corrections: List<MapCorrection>): Boolean = error("must not save")
+        }
+        val run = runBlocking {
+            val runner = MapSyncRunner(robot, this)
+            runner.delete(lawn)
+            withTimeout(5000) { while (runner.state.value.running) delay(5) }
+            runner.state.value
+        }
+        assertEquals(SyncPhase.FAILED, run.phase)
+        assertTrue(run.message, run.message.contains("Lawn"))
+    }
+
+    @Test fun refusedWhenTheRobotCannotWriteItsMap() {
+        val robot = FakeRobot(RobotMap(listOf(lawn), true, "BLE"), emptyList()).apply { refuse = "Connect the robot" }
+        val ok = runBlocking { MapSyncRunner(robot, this).let { r -> r.delete(lawn).also { assertEquals(SyncPhase.FAILED, r.state.value.phase) } } }
+        assertFalse(ok)
+        assertTrue(robot.calls.isEmpty())
+    }
+
+    @Test fun theConfirmationListsWhatLiesInsideAZone() {
+        val path = MapShape(301L, 2, listOf(Point(1.0, 1.0), Point(5.0, 1.0)), "Path")
+        val outside = MapShape(202L, 1, rect(30.0, 0.0, 2.0, 2.0), "Far bed")
+        val map = RobotMap(listOf(lawn, bed, path, outside), true, "BLE")
+        assertEquals(listOf(201L, 301L), MapSyncPlanner.inside(map, lawn).map { it.id }.sorted())
+        assertEquals(listOf(101L, 201L, 202L, 301L).toSet(), MapSyncPlanner.deletable(map).map { it.id }.toSet())
+        assertEquals(0L + 101, MapSyncPlanner.deletable(map).first().id)
+    }
 }

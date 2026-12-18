@@ -1793,3 +1793,15 @@ restarts), and a partial mowing is left out of the estimates by default ("Use fo
 preview greys the cutting left out (dashed centre line), with "Start x %" and "Stop y %" markers (`RangePreview`,
 measured along the preview's paths in their order, the same as the mowing). Tests: `MowingTaskAreaTest`, `MowRangeTest`,
 `RangePreviewTest`.
+
+**Delete a zone, no-go zone or passage from the robot, and rename any area in the app**. Map sheet → Sync with the
+Mammotion app → "Delete from the robot" lists the elements stored in the robot (tap one to outline it in red on the map).
+Delete asks for confirmation, naming the no-go zones and passages inside a zone (the robot may remove them with it), then
+deletes it by its hash without moving the robot, reads the robot map again to check it is gone, removes the phone
+corrections made on it, and reports anything else the robot removed (`MapSyncRunner.delete`). The sync row is no longer
+greyed out when there is no correction. The robot only lets an app read its area names (no command sets one), so names
+chosen in the app are kept on the phone (`AreaNames`, `area-names.json`) and shown and used in place of the robot's: Map →
+Local corrections → Area names lists every area (robot, driven, drawn) with a Rename button. Every area of a complete map
+is remembered with its outline; a new area whose outline overlaps one that has disappeared (intersection over union at
+least 0.5: re-recorded in the Mammotion app, or replaced by the sync) takes its name and keeps it as an app name. Areas
+never renamed in the app follow the robot's name. Tests: `MapSyncRunnerTest` (4 new), `AreaNamesTest`.

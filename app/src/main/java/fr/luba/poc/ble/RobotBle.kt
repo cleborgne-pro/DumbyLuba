@@ -147,7 +147,15 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
     private val productPreferences = app.getSharedPreferences("robot_product_type", 0)
     private fun storedProductType(id: String?): String? = id?.let { productPreferences.getString(it, null) }
     /** Local map corrections: phone overlay, never sent to the robot nor written to the Mammotion cache. */
-    private val correctionStore = MapCorrectionStore(app.filesDir)
+    /** Area renamed in the app ([AreaNames]), whatever its source; the maps take the name at once. */
+    fun renameArea(id: Long, name: String, outline: List<Point>): Boolean {
+        val ok = AreaNames.rename(id, name, outline)
+        event("area_renamed", if (ok) tr("Area renamed in the app", "Zone renommée dans l'app") else tr("Area name could not be saved", "Le nom de la zone n'a pas pu être enregistré"),
+            mapOf("id" to id, "ok" to ok))
+        if (ok) update { it.withMammotionMap(it.mammotionMap) }
+        return ok
+    }
+    private val correctionStore = MapCorrectionStore(app.filesDir).also { AreaNames.load(app.filesDir) }
     private val mutable = MutableStateFlow(RobotUi(signalSurvey = restoredId?.let(signalSurveys::stored) ?: SignalSurvey(), lastKnown = restoredPosition,
         missionCheckpoint = restoredId?.let(checkpointStore::read), pointResume = restoredId?.let(pointResumeStore::read),
         motorWatchdog = watchdogResult(restoredId), productType = storedProductType(restoredId),
