@@ -1733,3 +1733,10 @@ is kept. The LUBA 2 is unchanged. Tests: `RobotCutWidthTest`.
 not measured. `RobotEnvelope.active`, set with `Geometry.useRobot` on the pilot and on the gateway when the robot
 connects, is now the default envelope of every check, plan and outline; the robot drawings keep their size. Until a
 robot connects, and for every other model, it is the LUBA 2. Tests: `RobotEnvelopeActiveTest`.
+
+**Wider tracking limits for robots with front casters**. The Yuka mini's driven rear wheels and front casters do not hold
+a line as tightly as the LUBA 2 AWD: it left the dock 9° off the axis and was stopped at 11 cm from the 10 cm exit
+corridor. For a Yuka mini (`ModelSupport.casterFront`) the dock exit corridor is now 15 cm and the route deviation 45 cm
+(`TrackingTolerance`, set on connection on the pilot and on the gateway, which runs the tracking). The chassis envelope,
+obstacle reserves and base safety zone are unchanged, so the robot is still stopped as soon as its body leaves the safe
+surface; the LUBA 2 keeps 10 cm and 30 cm. Tests: `TrackingToleranceTest`.

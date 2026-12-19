@@ -33,7 +33,8 @@ class DockExit(private val base: Point, private val approach: Point) {
         val origin = start ?: position.also { start = it }
         val along = (position.x - base.x) * ux + (position.y - base.y) * uy
         val lateral = abs((position.x - base.x) * uy - (position.y - base.y) * ux)
-        check(lateral <= LATERAL_M) { tr("Deviation from the exit corridor >10 cm (%.0f cm)", "Écart au couloir de sortie >10 cm (%.0f cm)").format(lateral * 100) }
+        val limit = TrackingTolerance.dockExitLateralM
+        check(lateral <= limit) { tr("Deviation from the exit corridor >%.0f cm (%.0f cm)", "Écart au couloir de sortie >%.0f cm (%.0f cm)").format(limit * 100, lateral * 100) }
         if (along >= length - 0.05) return Step(0, axis, true)
         val moved = position.distance(origin)
         val heading = when {

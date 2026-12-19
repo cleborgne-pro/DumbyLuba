@@ -40,7 +40,8 @@ object ReturnDrift {
     fun failure(deviationM: Double, edge: Int, returning: Boolean, position: Point, base: BaseZone?,
                 /** Pivot in progress or the reconvergence following it ([PivotSlide.active]): slide tolerated. */
                 slide: Boolean = false, bodySafe: (Point) -> Boolean): String? {
-        if (deviationM <= MapNavFollower.MAX_DEVIATION_M) return null
+        val limit = TrackingTolerance.routeDeviationM
+        if (deviationM <= limit) return null
         val cm = "%.0f cm".format(deviationM * 100)
         if (slide && !(returning && base != null)) {
             if (deviationM > PivotSlide.MAX_M) return tr("Pivot slide >${(PivotSlide.MAX_M * 100).toInt()} cm ($cm, edge ${edge + 1})",
@@ -50,7 +51,7 @@ object ReturnDrift {
             if (!bodySafe(position)) return tr("Slide of $cm outside the safe zone (edge ${edge + 1})", "Glissement de $cm hors de la zone sûre (arête ${edge + 1})")
             return null
         }
-        if (!returning || base == null) return tr("Route deviation >30 cm ($cm, edge ${edge + 1})", "Écart au trajet >30 cm ($cm, arête ${edge + 1})")
+        if (!returning || base == null) return tr("Route deviation >${Math.round(limit * 100)} cm ($cm, edge ${edge + 1})", "Écart au trajet >${Math.round(limit * 100)} cm ($cm, arête ${edge + 1})")
         if (deviationM > MAX_M) return tr("Route deviation >${(MAX_M * 100).toInt()} cm during the return ($cm, edge ${edge + 1})",
             "Écart au trajet >${(MAX_M * 100).toInt()} cm pendant le retour ($cm, arête ${edge + 1})")
         if (position.distance(base.station) < base.radiusM) return tr("Drift of $cm inside the base safety zone (edge ${edge + 1})",

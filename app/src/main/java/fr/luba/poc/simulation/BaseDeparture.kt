@@ -48,7 +48,7 @@ object BaseDeparture {
         val ux = (approach.x - base.point.x) / length; val uy = (approach.y - base.point.y) / length
         val along = (position.x - base.point.x) * ux + (position.y - base.point.y) * uy
         val lateral = abs((position.x - base.point.x) * uy - (position.y - base.point.y) * ux)
-        require(lateral <= DockExit.LATERAL_M && along >= -BEHIND_M && along < length) {
+        require(lateral <= TrackingTolerance.dockExitLateralM && along >= -BEHIND_M && along < length) {
             tr("Robot next to the base, outside its exit corridor: put it back on the base or move it away with the joystick",
                 "Robot près de la base, hors de son couloir de sortie : le remettre sur la base ou l’éloigner au joystick")
         }
