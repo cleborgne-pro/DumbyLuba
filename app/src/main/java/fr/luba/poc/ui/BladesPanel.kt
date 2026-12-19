@@ -23,6 +23,7 @@ import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.MapLive
 import fr.luba.poc.map.Point
 import fr.luba.poc.protocol.BumperRest
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.protocol.ModelTrial
 import fr.luba.poc.ui.components.*
 import fr.luba.poc.ui.theme.Dimens
@@ -110,15 +111,16 @@ internal fun BladesPage(robot: RobotBle, state: RobotUi, back: () -> Unit, expor
 private fun BladeLiveStatus(state: RobotUi) {
     val t = state.telemetry
     SettingsGroup(title = tr("Live status", "État en direct")) {
+        val fixedHeight = ModelSupport.fixedCutHeight(state.selected?.name)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-            LiveTile(Icons.Rounded.Height, t.bladeHeightMm?.let { "$it mm" } ?: "—", tr("Height", "Hauteur"),
+            if (!fixedHeight) LiveTile(Icons.Rounded.Height, t.bladeHeightMm?.let { "$it mm" } ?: "—", tr("Height", "Hauteur"),
                 if (t.heightMoving == true) MammotionColors.Warning else MammotionColors.GreenDeep)
             val bits = t.sensorStatus?.let { (it shr 9) and 7 }
             LiveTile(Icons.Rounded.ContentCut, bladeBitsLabel(t.sensorStatus), tr("Blades", "Lames"),
                 when (bits) { 0 -> MammotionColors.GreenDeep; 1 -> MammotionColors.Danger; else -> MammotionColors.Warning })
             LiveTile(Icons.Rounded.Speed, t.cutterRpm?.let { "$it" } ?: "—", tr("rpm", "tr/min"))
         }
-        KeyValueRow(tr("Height adjustment", "Réglage de hauteur"), t.heightMoving?.let { if (it) tr("in progress · target ${t.heightTargetMm ?: "—"} mm", "en cours · cible ${t.heightTargetMm ?: "—"} mm") else tr("done", "terminé") } ?: tr("no feedback", "aucun retour"),
+        if (!fixedHeight) KeyValueRow(tr("Height adjustment", "Réglage de hauteur"), t.heightMoving?.let { if (it) tr("in progress · target ${t.heightTargetMm ?: "—"} mm", "en cours · cible ${t.heightTargetMm ?: "—"} mm") else tr("done", "terminé") } ?: tr("no feedback", "aucun retour"),
             valueColor = if (t.heightMoving == true) MammotionColors.Warning else MammotionColors.TextPrimary)
         KeyValueRow(tr("Robot mode", "Mode robot"), robotStateLabel(t.robotState))
         KeyValueRow(tr("Battery", "Batterie"), t.battery?.let { "$it %" } ?: "—")

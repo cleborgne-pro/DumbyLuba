@@ -1710,3 +1710,12 @@ position again in the Mammotion app, and so does the refusal shown for a blocked
 **Error -1101 is a warning, no longer a stop**. "No channel between the charging area and a task area" is the firmware
 refusing its own return or task; it arrived seconds after the app's own drive back to the base had replaced the refused
 Mammotion return, and stopped that drive. It is now logged and shown only. Tests: `RobotErrorCatalogTest`.
+
+**Yuka mini: cutting height set by hand, no height to wait for or show**. The Yuka mini's cutting height is a knob on the
+robot, but every tracking that started with the blades waited for the robot to report the requested height: 4 to 67 s,
+and once never in 146 s (stopped by "Range too long"). For a `Yuka-MN…` robot (`ModelSupport.fixedCutHeight`) the
+pilot's tracking and the gateway's (`LegSpec.fixedHeight`, flag 64, ignored by an older gateway) start cutting without
+waiting, the cutting test sends no height, and a single pass is planned. The app shows no height for it: no cutting
+height or cutting passes in the task settings, none in the route summary, the running mowing, the live bar, the account
+status or the debug and blade test pages, and no "Cutting height" entry in Service. The LUBA 2 keeps them all. Tests:
+`LegRunnerTest.fixedHeightStartsCuttingWithoutAHeightReport`.

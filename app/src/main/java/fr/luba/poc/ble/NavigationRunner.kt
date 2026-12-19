@@ -415,7 +415,7 @@ internal class NavigationRunner(private val host: RobotBle) {
             // Manual mode (state 20) carries the height: in the READY state the setpoint alone is ignored.
             // Recorded outline: the manual mode would end the recording; the recording state is checked instead.
             if (config.tracing) confirmDrawState(config) else enterNavBumperMode(config)
-            if (config.tonte) navSetHeight(config.heightMm)
+            if (config.tonte && !ModelSupport.fixedCutHeight(state.value.selected?.name)) navSetHeight(config.heightMm)
             while (index < plan.points.size) {
                 // Blades running: no automatic bypass, the test stops and cuts the blades.
                 if (config.tonte && localIncidentPending) throw RobotBle.NavAbort(tr("Obstacle or contact during the cutting test: stopped, blades cut", "Obstacle ou contact pendant l'essai de coupe : arrêt, lames coupées"))

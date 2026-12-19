@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.luba.poc.Clock
 import fr.luba.poc.auth.CloudReturnUi
 import fr.luba.poc.ble.RobotUi
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.camera.LiveCameraButton
 import fr.luba.poc.camera.LiveCameraWindow
 import fr.luba.poc.history.MowingCalibration
@@ -192,7 +193,9 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
     // Cutting heights of the connected robot (higher on the H versions). The saved height is kept as chosen and
     // brought into the range where it is used: the model code may arrive a few seconds after the connection.
     val cutHeights = state.cutHeights
-    val passHeights = CutPasses.heights(form.mowingHeight.roundToInt(), form.firstPassHeight.roundToInt(), form.heightPasses, cutHeights)
+    // Yuka mini: height set by hand with a knob, a single pass ([ModelSupport.fixedCutHeight]).
+    val passHeights = CutPasses.heights(form.mowingHeight.roundToInt(), form.firstPassHeight.roundToInt(),
+        if (ModelSupport.fixedCutHeight(state.selected?.name)) 1 else form.heightPasses, cutHeights)
     val cuttingHeight = passHeights.last()
     val signalHistoryStore = remember { SignalSurveyStore(context.filesDir) }
     LaunchedEffect(simulation) { simulation.storeSurveys(signalHistoryStore) }

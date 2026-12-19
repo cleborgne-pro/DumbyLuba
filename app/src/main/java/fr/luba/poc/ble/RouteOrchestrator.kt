@@ -760,7 +760,7 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             var bladeObserved = !blades; var keepalive = 0L; var queryAt = 0L
             val heightSince = Clock.now()
             val heightBudgetMs = HeightSequence.timeoutMs(state.value.telemetry.bladeHeightMm, heightMm)
-            var heightReady = !blades
+            var heightReady = !blades || ModelSupport.fixedCutHeight(state.value.selected?.name)
             /** Protection raised while waiting for the contact code: time and stop reason if no contact follows. */
             var latch: Pair<Long,String>? = null
             // Bumper contact on the main edges: bypass rather than stopping the mission.
@@ -971,7 +971,8 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     val spec = LegSpec(legs.nextLegId(), routeId, from, cutting, shown, watchBattery, departure, lastArrivalM,
                         heightMm, state.value.trajectorySpeedPercent.coerceIn(10, 100), if (watchBattery) { calibrateReturn(); batteryWatch() } else lowWatch, engine.baseApproach, guardId, physicalId,
                         calibration.saved(), knownObstacles(), sampling = shown && signalSurveys.surveyContours.isNotEmpty(), baseZone = routeBaseZone,
-                        slideField = difficulties.slideFor(path), speedCaps = speedCaps.of(path).take(LegSpec.MAX_SPEED_CAPS)).fitted {
+                        slideField = difficulties.slideFor(path), speedCaps = speedCaps.of(path).take(LegSpec.MAX_SPEED_CAPS),
+                        fixedHeight = ModelSupport.fixedCutHeight(state.value.selected?.name)).fitted {
                         event("gateway_speed_caps_dropped", tr("Speed limits too large for the gateway: set speed everywhere", "Limites de vitesse trop volumineuses pour la passerelle : vitesse réglée partout")) }
                     // Obstacle list too long for one frame: tracked from here rather than a send that would cut the link.
                     if (spec.encode().size > LegFrames.MAX_PAYLOAD) {

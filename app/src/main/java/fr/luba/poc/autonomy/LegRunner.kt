@@ -277,7 +277,7 @@ class LegRunner(
         var nextSync = begin; var nextReports = begin
         val heightSince = env.wall()
         val heightBudgetMs = HeightSequence.timeoutMs(env.view().telemetry.bladeHeightMm, heightMm)
-        var heightReady = !blades
+        var heightReady = !blades || spec.fixedHeight
         /** Protection raised while waiting for the contact code: time and stop reason if no contact follows. */
         var latch: Pair<Long, String>? = null
         // Bumper contact on the main edges: bypass rather than stopping the mission.

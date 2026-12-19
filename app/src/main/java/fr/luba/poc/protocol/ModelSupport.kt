@@ -46,6 +46,13 @@ object ModelSupport {
      */
     fun casterFront(name: String?): Boolean = name?.trim()?.startsWith("Yuka-MN", ignoreCase = true) == true
 
+    /**
+     * Cutting height set by hand on the robot (Yuka mini: physical knob, no height motor): no height to wait for before
+     * cutting, none to send or show. Tracking with the blades waited for a height report the Yuka mini only repeats now
+     * and then (4 to 67 s, once never in 146 s).
+     */
+    fun fixedCutHeight(name: String?): Boolean = name?.trim()?.startsWith("Yuka-MN", ignoreCase = true) == true
+
     /** True when [name] is a validated model: motion and blade commands may be sent. */
     fun motionValidated(name: String?): Boolean =
         name?.trim()?.let { n -> VALIDATED_PREFIXES.any { n.startsWith(it, ignoreCase = true) } } == true

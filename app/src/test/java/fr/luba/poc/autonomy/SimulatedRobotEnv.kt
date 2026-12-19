@@ -36,6 +36,7 @@ class SimulatedRobotEnv(
     private var bladesOn = false
     private var heightMm = 60
     private var heightReportedAt = 0L
+    private var heightVisibleAt = 0L
     /** Like the LUBA 2: point published 8 cm behind the rotation centre, on the robot axis. */
     private val behindM = fr.luba.poc.simulation.DeadReckoning.PUBLISHED_POINT_BEHIND_M
     private var published = Point(start.x - behindM * cos(Math.toRadians(startHeading)), start.y - behindM * sin(Math.toRadians(startHeading)))
@@ -70,6 +71,10 @@ class SimulatedRobotEnv(
     var onTick: (SimulatedRobotEnv) -> Unit = {}
 
     val sent = mutableListOf<String>()
+    /** Delay before the robot reports the height asked by a blade command (real robot: up to several seconds). */
+    var heightReportDelayMs = 0L
+    /** Virtual time of each write, with its label. */
+    val sentAt = mutableListOf<Pair<Long, String>>()
     val progresses = mutableListOf<LegProgress>()
     val samples = mutableListOf<SignalSample>()
     val events = mutableListOf<String>()
@@ -90,7 +95,7 @@ class SimulatedRobotEnv(
             chargeState = if (dock?.let { it.distance(Point(x, y)) < 0.08 } == true) 1 else 0,
             sensorStatus = (if (bladesOn) 1 else 0) shl 9,
             x = published.x, y = published.y, heading = (((publishedHeading + headingBias) % 360 + 360) % 360).takeUnless { dropHeading },
-            bladeHeightMm = heightMm, driverHeightMm = heightMm, lastDriverHeightAt = heightReportedAt.takeIf { it > 0 }, heightMoving = false,
+            bladeHeightMm = heightMm, driverHeightMm = heightMm, lastDriverHeightAt = heightReportedAt.takeIf { it > 0 && clock >= heightVisibleAt }, heightMoving = false,
             lastPositionAt = positionWall, lastDeviceAt = wallBase + devicePrevious, lastReportAt = wallBase + devicePrevious,
             lastConnectAt = positionWall, wifiRssi = -60, bleRssi = -50, mobileRssi = -90, lastRtkAt = positionWall,
             rtkStatus = rtkStatus, positioningLevel = 1, gpsStars = 24,
@@ -118,6 +123,7 @@ class SimulatedRobotEnv(
 
     override fun send(payload: ByteArray, label: String) {
         sent += label
+        sentAt += clock to label
         val setpoint = MotionSetpoints.of(payload)
         if (setpoint != null) {
             maxLinearSeen = max(maxLinearSeen, abs(setpoint.linear))
@@ -128,7 +134,7 @@ class SimulatedRobotEnv(
                 val hand = message.driver.mowCtrlByHand
                 manual = hand.mainCtrl == 1
                 bladesOn = hand.cutKnifeCtrl == 1 && manual
-                if (hand.cutKnifeHeight in 25..70) { heightMm = hand.cutKnifeHeight; heightReportedAt = wall() + 1 }
+                if (hand.cutKnifeHeight in 25..70) { heightMm = hand.cutKnifeHeight; heightReportedAt = wall() + 1; heightVisibleAt = clock + heightReportDelayMs }
             }
         }
         // GATT write confirmed at once (fast local link).
