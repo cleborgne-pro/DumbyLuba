@@ -1579,7 +1579,9 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             val pathNow=routeEdges; val originsNow=routeOrigins; val routesNow=missionRoutes
             val plan=try { withContext(Dispatchers.Default) {
                 DriftRecovery.plan(routesNow,physical,pathNow,originsNow,drift.index.coerceIn(pathNow.indices),position,heading,trail,
-                    skipM=if (protection) 0.0 else driftStreak*DriftRecovery.SAME_SPOT_M) } }
+                    skipM=if (protection) 0.0 else driftStreak*DriftRecovery.SAME_SPOT_M,
+                    // Front casters: back off before turning, its front corners swing wide in a pivot.
+                    backOffFirst=ModelSupport.casterFront(state.value.selected?.name)) } }
                 catch (error: IllegalArgumentException) { throw IllegalStateException(tr("${drift.message}: ${error.message}", "${drift.message} : ${error.message}")) }
             event("route_drift_recovery",tr("Trajectory exit recovered: back-off then link to the route", "Sortie de trajectoire rattrapée : recul puis raccord au trajet"),mapOf("reason" to drift.message,
                 "edge" to drift.index,"x" to position.x,"y" to position.y,"heading" to heading,"count" to driftRecoveries,"streak" to driftStreak,

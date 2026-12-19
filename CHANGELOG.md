@@ -1745,3 +1745,10 @@ surface; the LUBA 2 keeps 10 cm and 30 cm. Tests: `TrackingToleranceTest`.
 drew it turned across its station. Charging within 0.4 m of a base whose entry axis is known, the robot is now drawn
 along that axis (`DockedHeading`); off the dock, or without an axis, the reported heading is kept. Tests:
 `DockedHeadingTest`.
+
+**Robots with front casters back off before turning after leaving the corridor**. A Yuka mini stopped with its nose
+against retaining blocks; its chassis was still inside the map, so the recovery rejoined the route from where it stood,
+starting with a pivot, and its front corners kept hitting the blocks. A robot with front casters now backs off along its
+trail first (`DriftRecovery.CASTER_BACK_OFF_M`, 30 cm when the trail allows; blades stopped as in every recovery), and
+only rejoins from where it stands when no back-off is possible. The LUBA 2 is unchanged. Tests:
+`DriftRecoveryTest.casterRobotBacksOffBeforeTurningEvenWhenInside`.
