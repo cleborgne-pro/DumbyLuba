@@ -145,6 +145,12 @@ object RobotErrorCatalog {
         add(11103); add(11137); addAll(1000003..1000009); add(1000012); add(1000013); addAll(1000016..1000018)
     }
     private val CONNECTIVITY_CODES = setOf(2806, 2807, 5001, 9008, 9021)
+    /**
+     * Firmware task refused, no channel between the charging area and a task area: a refusal of the robot's own return
+     * or mission, not a fault of the motion. It arrived seconds after the app's own drive back to the base had replaced
+     * the refused Mammotion return, and stopped that drive; logged and shown only.
+     */
+    private val NATIVE_REFUSALS = setOf(1101)
     private val POSITIONING_CODES = setOf(1010, 1194, 1308, 1312, 1423, 1555, 11109, 1000019, 1000020)
     private val WATER_CODES = setOf(5002, 5004, 11116, 2001101, 2001102)
     private val BATTERY_CODES = setOf(218, 1005, 1027, 2728, 2729, 2735, 2831, 2832, 8003, 8101, 8102, 1000011)
@@ -171,6 +177,7 @@ object RobotErrorCatalog {
         BumperEvents.confirmsContact(RobotError(code, "")) || BumperEvents.latchedFault(RobotError(code, "")) -> RobotErrorResponse.SAFETY
         category == RobotErrorCategory.LIFT -> RobotErrorResponse.SAFETY
         category in setOf(RobotErrorCategory.INFO, RobotErrorCategory.CONNECTIVITY, RobotErrorCategory.MAP_EDIT) -> RobotErrorResponse.LOG
+        code in NATIVE_REFUSALS -> RobotErrorResponse.LOG
         code in LOW_BATTERY || code in ADVISORY -> RobotErrorResponse.WARN
         else -> RobotErrorResponse.STOP
     }

@@ -1702,3 +1702,11 @@ shown for the Yuka family and for any robot that has answered a headlamp read. C
 switch alone left the lights dim) and `get_car_light(1126)`; the page shows the robot's answers (`set_lamp_rsp`,
 `get_lamp_rsp`) and the raw `headlamp_status` of the device report. The read-only policy accepts only this manual
 switch (no automatic night mode), so it works on models that are not validated for motion. Tests: `HeadlampTest`.
+
+**"Charging station moved" named on the map**. Self-check 29 (published by a Yuka mini on docking after its dock was
+moved) showed as the generic "Robot protection active": the panel now says the charging station moved and to set its
+position again in the Mammotion app, and so does the refusal shown for a blocked action (`SelfCheck.STATION_MOVED`).
+
+**Error -1101 is a warning, no longer a stop**. "No channel between the charging area and a task area" is the firmware
+refusing its own return or task; it arrived seconds after the app's own drive back to the base had replaced the refused
+Mammotion return, and stopped that drive. It is now logged and shown only. Tests: `RobotErrorCatalogTest`.

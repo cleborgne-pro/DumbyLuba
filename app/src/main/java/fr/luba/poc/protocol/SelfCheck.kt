@@ -34,6 +34,8 @@ object SelfCheck {
     const val LOCKED = 11L
     const val FORBIDDEN_TIME = 23L
     const val WEAK_SATELLITE = 41L
+    /** Published on docking when the robot finds its station elsewhere than where its map records it (seen on a Yuka mini). */
+    const val STATION_MOVED = 29L
 
     /** RTK station not ready (40), weak satellite signal (41), positioning failure (42), weak RTK signal (99). */
     val POSITIONING: Set<Long> = setOf(40L, WEAK_SATELLITE, 42L, 99L)
@@ -85,6 +87,10 @@ object SelfCheck {
             "Hors de la plage horaire réglée dans l'app Mammotion (self-check 23) : le robot refuse de travailler " +
             "jusqu'à la fin de cette plage ; la désactiver dans l'app Mammotion et utiliser celle de DumbyLuba")
         CollisionLatch.VALUE -> tr("Collision lock after a contact (self-check 25): tap \"Unlock\" on the map (30 cm back-off, blades OFF), or free the robot then STOP and Start", "Verrou de collision après un contact (self-check 25) : toucher « Déverrouiller » sur la carte (recul de 30 cm, lames OFF), ou dégager le robot puis STOP et Start")
+        STATION_MOVED -> tr("Charging station moved (self-check 29): the robot found its station somewhere other than where " +
+            "its map records it; set the station position again in the Mammotion app",
+            "Base de charge déplacée (self-check 29) : le robot a trouvé sa base ailleurs que là où sa carte l'enregistre ; " +
+            "redéfinir la position de la base dans l'app Mammotion")
         null -> tr("Protection / self-check unknown (no telemetry)", "Protection / self-check inconnu (télémétrie absente)")
         in POSITIONING -> tr("Positioning not available: ${name(value)} (self-check $value). Nothing to unlock: the robot " +
             "refuses to work until its positioning comes back; wait, or drive it under open sky with the joystick (blades OFF)",
