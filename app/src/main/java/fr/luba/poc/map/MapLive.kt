@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import fr.luba.poc.i18n.tr
 import fr.luba.poc.history.CoverageMap
 import fr.luba.poc.history.drawRealCoverage
 import fr.luba.poc.obstacles.LocalObstacle
@@ -60,6 +61,11 @@ fun MapLive(
     routeStart: Point? = null,
     /** Point along the initial direction of the route ([routeStartAhead]): arrow at [routeStart]. */
     routeStartAhead: Point? = null,
+    /** Part of the route only ([RangePreview]): label of [routeStart], stop point and its label, cutting left out (greyed). */
+    routeStartLabel: String? = null,
+    routeStop: Point? = null,
+    routeStopLabel: String? = null,
+    leftOut: List<List<Point>> = emptyList(),
     planned: List<Point> = emptyList(),
     plannedBands: List<List<Point>> = emptyList(),
     plannedBorders: List<List<Point>> = emptyList(),
@@ -149,6 +155,7 @@ fun MapLive(
             // Lighter border loops: margin along the boundaries and around no-go zones (Mammotion app).
             plannedBorders.forEach { drawPath(path(it,false), colors.BandBorder, style = cuttingStroke) }
             cuttingPasses.forEach { drawPath(path(it,false), colors.BandPass, style = cuttingStroke) }
+            leftOut.forEach { drawLeftOut(path(it, false), cuttingStroke, 1.dp.toPx() / lineScale, colors) }
             plannedBands.forEach { drawPath(path(it,false), colors.LinePass,
                 style = Stroke(0.75.dp.toPx() / lineScale,cap = StrokeCap.Round,join = StrokeJoin.Round)) }
         }
@@ -169,7 +176,9 @@ fun MapLive(
                 style = Stroke(3.dp.toPx() / lineScale, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         }
-        routeStart?.let { drawRouteStart(screen(it), lineScale, camera.rotation.toFloat(), toward = routeStartAhead?.let(::screen)) }
+        routeStart?.let { drawRouteStart(screen(it), lineScale, camera.rotation.toFloat(), label = routeStartLabel ?: tr("Start", "Départ"),
+            toward = routeStartAhead?.let(::screen)) }
+        routeStop?.let { drawRouteStart(screen(it), lineScale, camera.rotation.toFloat(), label = routeStopLabel ?: tr("Stop", "Arrêt"), purple = colors.Danger) }
         start?.let { drawCircle(colors.RobotMarker.copy(alpha = 0.6f), 4.dp.toPx() / lineScale, screen(it)) }
         signalCells.forEach { cell ->
             drawRect(signalColor(cell),screen(Point(cell.point.x-0.5,cell.point.y+0.5)),

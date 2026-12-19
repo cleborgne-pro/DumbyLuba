@@ -44,7 +44,9 @@ class RobotBleDiversTest {
         bench.awaitReal(5000, "photo saved") { bench.state.obstaclePhoto.status.startsWith("Photo de l'obstacle enregistrée (") }
         bench.until(5 * 60_000, "bypass") { bench.state.events.any { it.contains("Trajet restant réparé") } || bench.labelsAfter(mark).count { it.startsWith("move") && !it.startsWith("move -") && it != "move 0 0" } > 5 }
         assertTrue(bench.state.robotRoute.running)
-        bench.awaitReal(5000, "obstacle notification") { bench.alerted(AlertKind.OBSTACLE) }
+        // Obstacle bypassed and the mowing running on: no notification (none until all retries have failed).
+        bench.advance(25_000)
+        assertFalse(bench.alerted(AlertKind.OBSTACLE))
         assertEquals(1, bench.state.obstaclePhoto.photos.size)
         bench.ble.stop()
     }

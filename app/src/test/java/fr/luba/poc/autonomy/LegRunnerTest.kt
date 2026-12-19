@@ -3,6 +3,7 @@ package fr.luba.poc.autonomy
 import fr.luba.poc.map.Point
 import fr.luba.poc.map.TrajectoryEnvelope
 import fr.luba.poc.simulation.PathFollower
+import fr.luba.poc.simulation.ReturnCost
 import fr.luba.poc.simulation.SimEdge
 import fr.luba.poc.simulation.SpeedCap
 import fr.luba.poc.simulation.SpeedReason
@@ -51,6 +52,54 @@ class LegRunnerTest {
         assertTrue(env.sent.any { it.startsWith("ROUTE_BLADES_1_OFF") })
         assertTrue(env.sent.any { it.startsWith("ROUTE_BLADES_2_ON") })
         assertTrue("progress reported", env.progresses.isNotEmpty() && env.progresses.last().index >= 2)
+    }
+
+    /**
+     * The threshold handed to the gateway used to be frozen at the start of the leg: with the cost model, the gateway
+     * re-evaluates it from the robot's position: 20 to 26 m from the approach point here, 15 to 18 %.
+     */
+    @Test fun returnThresholdFollowsThePositionWithTheCostModel() {
+        val cost = ReturnCost(low = 15, high = 90, reserve = 5, fixedPercent = 2.0, percentPerMeter = 0.4)
+        val far = spec(watchBattery = true, returnPercent = 20).copy(baseApproach = Point(-20.0, 0.0), returnCost = cost)
+        val env = robotAtStart()
+        env.onTick = { if (it.elapsedMs > 12_000) it.battery = 19 }
+        val result = run(env, far)
+        assertEquals("19 % is above the threshold where the robot is: ${result.text}", LegOutcome.DONE, result.outcome)
+        // The frozen value alone (older pilot) still stops at 19 %.
+        val older = robotAtStart().also { e -> e.onTick = { if (it.elapsedMs > 12_000) it.battery = 19 } }
+        assertEquals(LegOutcome.LOW_BATTERY, run(older, far.copy(returnCost = null)).outcome)
+        // At the low threshold it returns, the threshold watched at that point in the outcome.
+        val low = robotAtStart().also { e -> e.onTick = { if (it.elapsedMs > 12_000) it.battery = 15 } }
+        val stopped = run(low, far)
+        assertEquals(LegOutcome.LOW_BATTERY, stopped.outcome)
+        assertTrue(stopped.text, Regex("1[5-8] %").containsMatchIn(stopped.text))
+    }
+
+    @Test fun returnCostTravelsWithTheLegAndAnOlderPilotSendsNone() {
+        val cost = ReturnCost(low = 15, high = 90, reserve = 10, fixedPercent = 2.3, percentPerMeter = 0.13)
+        assertEquals(cost, LegSpec.decode(spec().copy(returnCost = cost).encode()).returnCost)
+        val older = spec().encode()
+        assertNull(LegSpec.decode(older.copyOf(older.size - 1)).returnCost)
+        assertNull(LegSpec.decode(older).returnCost)
+    }
+
+    @Test fun aSpinFromStandstillStartsProgressivelyAndGentlyAfterARefusal() {
+        fun angulars(env: SimulatedRobotEnv) = env.sentAt.filter { it.second.startsWith("ROUTE_MOVE") }.map { (at, label) ->
+            at to kotlin.math.abs(label.split(" ")[3].toInt()) }
+        // Robot facing 90° away from the first stripe: the range starts with a pivot.
+        val env = SimulatedRobotEnv(Point(0.0, 0.0), 90.0)
+        run(env, spec()).let { assertEquals(it.text, LegOutcome.DONE, it.outcome) }
+        val moves = angulars(env)
+        val start = moves.first().first
+        assertTrue("first spin command ${moves.first().second}", moves.first().second <= TurnStart.FIRST_ANGULAR)
+        assertTrue("full rate reached after the ramp", moves.filter { it.first - start >= TurnStart.RAMP_MS }.any { it.second > TurnStart.GENTLE_ANGULAR })
+        val gentle = SimulatedRobotEnv(Point(0.0, 0.0), 90.0)
+        run(gentle, spec().copy(gentleStart = true)).let { assertEquals(it.text, LegOutcome.DONE, it.outcome) }
+        val gentleMoves = angulars(gentle)
+        val gentleStart = gentleMoves.first().first
+        assertTrue("gentle for the first seconds", gentleMoves.filter { it.first - gentleStart < TurnStart.GENTLE_MS }.all { it.second <= TurnStart.GENTLE_ANGULAR })
+        assertTrue("flag carried to the gateway", LegSpec.decode(spec().copy(gentleStart = true).encode()).gentleStart)
+        assertTrue("absent by default", !LegSpec.decode(spec().encode()).gentleStart)
     }
 
     @Test fun slowedStretchesAndAFloatRtkLowerTheSetSpeed() {

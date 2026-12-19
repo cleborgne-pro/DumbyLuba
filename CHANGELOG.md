@@ -1689,3 +1689,132 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+Unreleased:
+
+**Gateway reachable after a Wi-Fi access point switch, and its own Wi-Fi log**. After a roam to another access point,
+no pilot could find the gateway phone: its mDNS announcement was only made when the gateway started. The gateway now
+watches its Wi-Fi networks and addresses (`GatewayRelisten`): after a switch or a return of the Wi-Fi it reopens the
+pilot listener and announces itself again, and a listener that keeps failing is reopened instead of retried forever.
+The Wi-Fi lock is held as long as the gateway runs (it was released when the pilot left, and the gateway once stayed
+unreachable for 7 minutes with the screen off), plus a multicast lock so the mDNS announcement is still answered with
+the screen off. `GatewayLog` keeps the gateway's own journal (`gateway-log.jsonl`, capped at 2 MB plus one previous
+part); `GatewayWifiWatch` samples Wi-Fi, address, signal, channel, screen, Doze, listener, pilot and a router probe every
+10 s and logs changes, router outages and their length, and roams between access points (BSSID, signal and frequency
+before and after). The access point needs precise location allowed all the time, asked from a new "Access point
+logging" group on the gateway screen; without it nothing else changes. Tests: `GatewayRelistenTest`,
+`GatewayWifiWatchTest`, `GatewayServiceTest`.
+
+**A Wi-Fi cut during a route upload no longer leaves the robot standing**. When the gateway link was cut in the middle
+of a route upload, its receipt was lost with the old connection and the pilot waited for it up to 60 s, robot idle. On
+the gateway reconnection, an upload still waiting for its receipt now fails at once (`RemoteLegs.linkResumed`,
+`UploadCut`) and the route is sent again on the new connection (`gateway_upload_resend`, up to 3 times).
+Tests: `RemoteLegsUploadTest.anUploadCutByTheWifiFailsAtTheReconnectionAndIsSentAgain`.
+
+**Mowing resumes by itself after the gateway's Bluetooth queue saturates**. On weak Bluetooth the gateway phone can stop
+its tracking with "BLE interrupted: write queue saturated (5–6 frames pending)" or a write left unconfirmed for a moment,
+and each time the mowing ended. Such a congested link (`LinkStall`), with the robot stop confirmed by the gateway, is now
+resumed like a tracking lost by the gateway: 5 s pause for the queue to drain, then resume from the robot's real position
+with the blades switched off first (`route_link_stall_recovery`), up to 8 times per mission. A closed link, a write
+refused by the robot or an unconfirmed stop still end the mission. Tests: `LinkStallTest`.
+
+**Gateway commands carry the pilot's time**. Every gateway leg stalled (robot error -2804 "control delayed", turns
+refused, back-offs from nothing) while the joystick and the pilot-driven moves worked, with every write confirmed in
+~85 ms: the gateway phone's clock was 1.4 s behind the pilot's (no SIM; Android leaves a drift under 2 s alone), and the
+robot keeps the pilot's time. The pilot now puts its clock in its pings (8 bytes; an empty ping from an older pilot still
+works, and the ESP32 gateway ignores the payload), and the phone gateway stamps the commands it builds with it
+(`PilotClock`, `Clock.commandNow`, the fastest ping of the last 10 s). Tests: `PilotClockTest`.
+
+**A turn the robot refuses (-2804) no longer ends the mowing**. The firmware reports -2804 as "robot control is delayed
+due to poor Bluetooth connection", but gateway traces show every write confirmed in 35 to 64 ms and the error dated at
+the very instant of a full-speed spin on the spot, always within about 1 m of a mapped post and facing it: most likely
+the robot refusing to turn towards an obstacle it sees close ahead.
+- Every range starts its rotation progressively (150 at the first command, full rate after 0.8 s, `TurnStart`), on the
+  gateway and on the pilot.
+- After a refusal the pilot switches the blades off, backs off ("Back-off after a refused turn", mowing task, default
+  1.0 m, 0.2–2 m, shortened to what the map allows behind the robot), then resumes like after a trajectory exit with a
+  gentle turn (capped at 200 for 4 s, LegSpec flag 128; an older gateway ignores it). During gateway tracking the -2804
+  itself no longer stops the mission before the gateway's result arrives.
+- A spin on the spot that turns less than 10° in 3 s is stopped and asked again, twice, then handled like a refused turn
+  ("Turn blocked", `PivotStall`), on the gateway and on the pilot.
+- A second refusal at the same place (within 50 cm, remembered 30 min across resumes), or a fifth in one mowing, stops
+  the mowing with a message naming the mapped obstacle ahead, if any; a mowing resumed by hand from such a place
+  restarts gently.
+Tests: `TurnStartTest`, `LegRunnerTest.aSpinFromStandstillStartsProgressivelyAndGentlyAfterARefusal`.
+
+**The robot no longer heads home far above its low-battery threshold, and the threshold follows the robot**. The return
+reserve ("Never Die Outside") priced the drive back at the mowing duration factor (about 4 with 10 cm rows) and the
+mowing autonomy with the blades running, so a short return looked several times dearer than it is: with a 15 % low
+threshold the robot went back at 27 to 30 %, and a 23 m return driven in 60 s plus 93 s of docking (under 1 point of
+battery) was decided at 18 %. The return is now priced as a drive (`ReturnReserve.RETURN_TIME_FACTOR` = 1, the path's
+shape is in the detour) at the transit autonomy with the blades stopped (`TRANSIT_AUTONOMY_FACTOR` = 4, measured more
+than ten times higher); the 25 % energy margin, the docking allowance and the reserve are unchanged, and the
+finish-without-recharge estimate still uses the mowing pace. The threshold handed to the gateway was computed once at the
+start of each leg; the pilot now sends the return cost model with the leg (`ReturnCost`, optional trailing field of
+`LegSpec`) and the gateway re-evaluates it from the robot's position (an older gateway keeps the frozen value).
+Docking: the final pivot to the docking heading can slide the robot 20 cm off the approach point, and the hand-off to the
+Mammotion return (20 cm limit) was refused although the official return then docked from that very spot; the limit is
+now 40 cm, pilot and gateway (`OrphanDock.APPROACH_M`). Tests: `ReturnReserveTest`, `LegRunnerTest`.
+
+**Docking retried after "Recharge has failed", and the station exit falls back on the Mammotion leave-dock while the
+robot charges**. The robot's own docking, asked from the approach point in front of the base, can wiggle on the spot
+for 9 s and give up with -1203 "Recharge has failed", which interrupted the mowing, while the same request from the same
+spot docked at once a few minutes later. The app now asks again, up to 3 attempts 3 s apart, while the robot is within
+1 m of the approach point (`NativeDocking.retry`); a 5 min timeout is not retried. A -1203 no longer stops the route
+while it is docking (the docking watch decides), nor when it is dated before the route started (a -1203 read five minutes
+late had stopped a resumed mowing; event `recharge_error_handled`). On its station and charging, a Yuka mini ignored the
+exit commands, while fully charged or not charging it drove off: after 3 s without the robot starting to move, still on
+its charging contact, the gateway now sends the firmware's one-touch leave-dock once, writes nothing while the firmware
+drives it off (20 s and 1.5 m at most), then carries on with the straight exit once the robot is off the contact and
+still (`dock_leave_pile` events). The pilot still never sends a native base exit (`ExternalNavigationPolicy`).
+Tests: `NativeDockingTest`, `PileLeaveTest`.
+
+**Notifications wait for the app's own retries, outage notifications can be turned off and clear themselves**.
+Notifications are held until the app's retries are finished (mowing recovery, automatic resume, link reconnection), at
+least 20 s and at most 3 min more, and are dropped if the incident clears by itself (event `alert_dropped`). Only alerts
+no retry can clear (phone fallen off, critical battery, failed return or resume, gateway battery, rain, blade wear,
+mowing report, test) are posted at once. Notifications → Outages: "Notify prolonged outages" (on by default) covers
+Prolonged BLE loss, Robot offline, Gateway disconnected and Prolonged RTK loss; off, they are neither notified nor listed
+in the panel, and an `alert_muted` event is still written to the log. Telemetry back: the Bluetooth, offline and gateway
+notifications are removed (`LocalNotifications.resolve`), and the robot's group summary with them when nothing else is
+shown, instead of posting one more "Link restored" notification per reconnection; FIX back: the RTK loss notification is
+removed. The panel keeps the entries, and an outage returning within the 15 min cooldown is posted silently.
+Tests: `LocalNotificationsTest`, `RobotBleDiversTest`.
+
+**Task settings remembered per area, and a new mowing limited to part of the route**. Selecting zones brings back the
+settings last used on them (mode, spacing, direction, borders, U-turns, speed, height, passes), instead of those of the
+last task on any area; a set of zones never mowed starts from the last task. One entry per set of zones mowed together,
+order ignored ("mowing_task_areas" preferences); the recharge thresholds and return reserve concern the battery and stay
+shared. Mowing settings → "Part of the route": a range in % of the cutting distance of the prepared route (`MowRange`).
+The robot links blades OFF to the x % point, mows up to the y % point, then returns to the base. The part is a single
+portion of the plan (the smart resume `MissionSpan`), so an interrupted partial mowing resumes within it and still stops
+at y %; the parts left out are counted as skipped. Not saved in the task settings (back to the whole route when the app
+restarts), and a partial mowing is left out of the estimates by default ("Use for estimates" in its history). The
+preview greys the cutting left out (dashed centre line), with "Start x %" and "Stop y %" markers (`RangePreview`,
+measured along the preview's paths in their order, the same as the mowing). Tests: `MowingTaskAreaTest`, `MowRangeTest`,
+`RangePreviewTest`.
+
+**Delete a zone, no-go zone or passage from the robot, and rename any area in the app**. Map sheet → Sync with the
+Mammotion app → "Delete from the robot" lists the elements stored in the robot (tap one to outline it in red on the map).
+Delete asks for confirmation, naming the no-go zones and passages inside a zone (the robot may remove them with it), then
+deletes it by its hash without moving the robot, reads the robot map again to check it is gone, removes the phone
+corrections made on it, and reports anything else the robot removed (`MapSyncRunner.delete`). The sync row is no longer
+greyed out when there is no correction. The robot only lets an app read its area names (no command sets one), so names
+chosen in the app are kept on the phone (`AreaNames`, `area-names.json`) and shown and used in place of the robot's: Map →
+Local corrections → Area names lists every area (robot, driven, drawn) with a Rename button. Every area of a complete map
+is remembered with its outline; a new area whose outline overlaps one that has disappeared (intersection over union at
+least 0.5: re-recorded in the Mammotion app, or replaced by the sync) takes its name and keeps it as an app name. Areas
+never renamed in the app follow the robot's name. Tests: `MapSyncRunnerTest` (4 new), `AreaNamesTest`.
+
+**Sweep route mode: as few pivots in place as possible**. A new Route mode tile, Sweep, for robots whose pivots tear the
+lawn, and kinder to the battery: no stop-spin-start at every pass end. It is planned as Zigzag with `TurnStyle.SWEEP`:
+passes in racetrack order (`Racetrack`, every U-turn wide enough to roll), outer loops driven as one spiral without the
+pivots between rings (`SpiralLoops`), oblique U-turns along slanted borders, and pass ends lying in the band of the outer
+loops given up rather than pivoting (`TurnContext.covered`, `noPivots`). The orientation is the one with the fewest pivots
+(`PivotCount`, shown as "Pivots in place" in the route summary). Choosing Sweep turns the perimeter loops on, at least 8
+(the band its turns use); the loop slider now goes up to 10. Lawn friendly is always on with Sweep. The links between runs,
+the departure, the return and the joins of a reordered resume are driven as rolling curves when one fits (`RollingLink`,
+Dubins paths of 0.3–0.8 m radius, meeting a pass up to 1.5 m after its start if needed), and the passes are arranged so
+that every link rolls (`SweepJoins`: entered a little later, reversed, or left out), with pivots only as the last resort.
+The mowing log reports what was given up (`route_sweep_joins`). Other modes are unchanged. Tests: `SweepPatternTest`,
+`RollingLinkTest`, `SweepJoinsTest`, `MowingTaskSettingsTest`, `DriftRecoveryTest`.

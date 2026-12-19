@@ -2,6 +2,7 @@ package fr.luba.poc.mapsync
 
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.MapCorrection
+import fr.luba.poc.map.MapCorrections
 import fr.luba.poc.map.MapShape
 import fr.luba.poc.map.Point
 import fr.luba.poc.map.RobotMap
@@ -62,6 +63,7 @@ enum class SyncPhase(private val en: String, private val fr: String) {
     SAVING("The robot saves the element", "Le robot enregistre l'élément"),
     VERIFYING("Checking the robot map", "Vérification de la carte du robot"),
     DELETING("Deleting the former element", "Suppression de l'ancien élément"),
+    REMOVING("Deleting the element from the robot", "Suppression de l'élément dans le robot"),
     DONE("Finished", "Terminé"), STOPPED("Stopped", "Arrêté"), FAILED("Stopped on a failure", "Arrêté sur un échec");
     val label: String get() = tr(en, fr)
     val active: Boolean get() = this !in setOf(IDLE, DONE, STOPPED, FAILED)
@@ -123,6 +125,58 @@ class MapSyncRunner(private val port: MapSyncPort, private val scope: CoroutineS
 
     /** Clears a finished sync (back to the list). */
     fun reset() { if (!state.value.running) mutable.value = MapSyncRun() }
+
+    /**
+     * Deletes [shape] (zone, no-go zone or passage) from the map stored in the robot, without driving: fresh reading,
+     * deletion by its hash, reading again to check it is gone, phone corrections made on it removed. Elements the robot
+     * removed with it (those inside a zone) are reported, not recorded again. Returns false (with a message) if it
+     * cannot start.
+     */
+    fun delete(shape: MapShape): Boolean {
+        if (state.value.running) return false
+        val kind = SyncKind.of(shape) ?: run {
+            mutable.value = MapSyncRun(SyncPhase.FAILED, message = tr("Only zones, no-go zones and passages can be deleted", "Seules les zones, zones interdites et passages peuvent être supprimés"), finishedAtMs = now())
+            return false
+        }
+        port.refusal()?.let { reason -> mutable.value = MapSyncRun(SyncPhase.FAILED, message = reason, finishedAtMs = now()); return false }
+        mutable.value = MapSyncRun(SyncPhase.READING, message = SyncPhase.READING.label, startedAtMs = now())
+        port.log("map_delete_start", tr("Deletion of a robot map element started", "Suppression d'un élément de la carte du robot démarrée"),
+            mapOf("type" to kind.type, "hash" to shape.id, "name" to shape.name))
+        job = scope.launch { remove(shape, kind) }
+        return true
+    }
+
+    private suspend fun remove(shape: MapShape, kind: SyncKind) {
+        val title = MapSyncPlanner.title(shape)
+        try {
+            val before = port.readMap() ?: run { fail(null, tr("The robot map could not be read", "La carte du robot n'a pas pu être lue")); return }
+            if (before.shapes.none { it.id == shape.id }) return finish(SyncPhase.DONE, tr("$title is no longer in the robot map", "$title n'est plus dans la carte du robot"))
+            phase(SyncPhase.REMOVING, null)
+            port.deleteElement(kind, shape.id)?.let { reason -> fail(null, tr("$title not deleted: $reason", "$title non supprimé : $reason")); return }
+            phase(SyncPhase.VERIFYING, null)
+            val after = port.readMap() ?: run {
+                fail(null, tr("The robot map could not be read after the deletion: check it in the Mammotion app",
+                    "La carte du robot n'a pas pu être relue après la suppression : vérifiez-la dans l'app Mammotion")); return }
+            if (after.shapes.any { it.id == shape.id }) {
+                fail(null, tr("$title is still in the robot: the robot refused the deletion", "$title est toujours dans le robot : le robot a refusé la suppression")); return }
+            val lost = MapSyncPlanner.lost(before, after, setOf(shape.id))
+            val gone = lost.map { it.id }.toSet() + shape.id
+            val corrections = port.corrections()
+            val kept = corrections.filter { MapCorrections.target(it) !in gone }
+            val savedNote = if (kept.size == corrections.size || port.saveCorrections(kept)) null
+                else tr("its phone corrections could not be removed: delete them in Correct the map", "ses corrections du téléphone n'ont pas pu être retirées : supprimez-les dans Corriger la carte")
+            port.log("map_delete_done", tr("Element deleted from the robot map", "Élément supprimé de la carte du robot"),
+                mapOf("hash" to shape.id, "lost" to lost.map { it.id }, "corrections" to corrections.size - kept.size))
+            finish(SyncPhase.DONE, listOfNotNull(tr("$title deleted from the robot", "$title supprimé du robot"),
+                lost.takeIf { it.isNotEmpty() }?.let { l -> tr("also removed by the robot: ", "aussi supprimé(s) par le robot : ") + l.joinToString(", ") { MapSyncPlanner.title(it) } },
+                (corrections.size - kept.size).takeIf { it > 0 }?.let { tr("$it phone correction(s) on it removed", "$it correction(s) du téléphone sur lui retirée(s)") },
+                savedNote).joinToString(" · "))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(null, tr("Unexpected error: ${e.message ?: e.javaClass.simpleName}", "Erreur inattendue : ${e.message ?: e.javaClass.simpleName}"))
+        }
+    }
 
     private fun halt(reason: String) {
         port.stopMotion(reason)

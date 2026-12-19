@@ -159,7 +159,10 @@ data class Preview(val runs: List<List<Point>>, val meters: Double, val angle: I
      * within [outwardReachM] of its first point, as indices of [cuttingPaths] (each outward chain with the paths to mow before it), kept in the mission checkpoint so that a reordered resume never drives a chain
      * before its core or the chains inside it ([fr.luba.poc.simulation.SmartResume.afterRecharge]). Empty otherwise,
      * when unknown (older saves) and after a reordering of [cuttingPaths] that does not follow them. */
-    val outwardPaths: Map<Int, Set<Int>> = emptyMap()) {
+    val outwardPaths: Map<Int, Set<Int>> = emptyMap(),
+    /** Sweep pattern: links between runs driven as rolling curves when one fits ([fr.luba.poc.simulation.RollingLink]),
+     * pivots in place being the last resort. */
+    val rollingLinks: Boolean = false) {
     val cuttingPaths: List<List<Point>> get() = scheduledPaths ?: if (startWithBorders) borders + runs else runs + borders
     /** [pathZoneIds] when it gives the zone of every path of [cuttingPaths], otherwise null. */
     val cuttingPathZones: List<Long>? get() = pathZoneIds.takeIf { it.isNotEmpty() && it.size == cuttingPaths.size }

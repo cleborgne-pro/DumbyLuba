@@ -47,7 +47,7 @@ object RobotRoute {
                     physical: TrajectoryPlanner? = null, lanes: ReturnLaneHistory? = null): List<SimEdge> = when(intent) {
         RouteIntent.FOLLOW -> edges(engine,start,heading,physical)
         RouteIntent.LEAVE_BASE -> emptyList()
-        RouteIntent.RETURN_TO_BASE -> returning(engine,engine.routes,start,heading,lanes) { s,h,t,th -> departure(engine.routes,physical,s,h,t,th) }
+        RouteIntent.RETURN_TO_BASE -> returning(engine,engine.routes,start,heading,lanes) { s,h,t,th -> departure(engine.routes,physical,s,h,t,th,engine.preview.rollingLinks) }
             .also { requireOutsideBaseZone(engine.routes, it) }
     }
 
@@ -72,9 +72,14 @@ object RobotRoute {
         }
     }
 
+    /**
+     * [rolling]: sweep pattern ([Preview.rollingLinks]), a rolling curve from the robot's heading first ([rollingJoin]),
+     * pivots in place only when none fits.
+     */
     fun departure(routes: TrajectoryPlanner, physical: TrajectoryPlanner?, start: Point, heading: Double,
-                  target: Point, targetHeading: Double?): List<SimEdge> {
+                  target: Point, targetHeading: Double?, rolling: Boolean = false): List<SimEdge> {
         fun transit(points: List<Point>) = points.zipWithNext().filter { (a,b) -> a.distance(b)>1e-8 }.map { (a,b) -> SimEdge(a,b,false) }
+        if (rolling && targetHeading != null) rollingJoin(routes, start, heading, target, targetHeading)?.let { return transit(it) }
         // Joining a pass near the outline: aligned with it rather than nose first ([TrajectoryPlanner.alignedArrival]).
         val failure = try {
             val path = routes.alignedArrival(routes.directJoin(routes.between(start,target,heading,targetHeading),heading,targetHeading),heading,targetHeading)
@@ -86,6 +91,40 @@ object RobotRoute {
         val rest = routes.alignedArrival(routes.between(escape,target,direction,targetHeading),direction,targetHeading)
         routes.requirePath(rest,direction,targetHeading)
         return listOf(SimEdge(start,escape,false,escape=true)) + transit(rest)
+    }
+
+    /**
+     * Sweep pattern: link from [start] on [heading] to [target] on [targetHeading] driven as a rolling curve
+     * ([RollingLink]), safe for the chassis and outside the base zone, or null. A pivot is the last resort.
+     */
+    fun rollingJoin(routes: TrajectoryPlanner, start: Point, heading: Double, target: Point, targetHeading: Double): List<Point>? {
+        if (!heading.isFinite() || !targetHeading.isFinite() || start.distance(target) < 0.02) return null
+        return RollingLink.between(start, heading, target, targetHeading) { p -> routes.pathSafe(p, heading, targetHeading) && routes.baseZoneViolation(p) == null }
+    }
+
+    /**
+     * Distances along the first edge of a portion where a rolling join may meet it instead of its exact start (sweep
+     * pattern): an approximate start is preferred to a pivot.
+     */
+    val ROLLING_ENTRY_OFFSETS_M = listOf(0.0, 0.3, 0.6, 1.0, 1.5)
+
+    /**
+     * Sweep pattern: rolling join from [start] on [heading] to the first edge of [portion], at its start or up to
+     * [ROLLING_ENTRY_OFFSETS_M] along it; the link and the portion with its first edge shortened to the meeting point,
+     * or null when no rolling join fits.
+     */
+    fun rollingEntry(routes: TrajectoryPlanner, start: Point, heading: Double, portion: List<SimEdge>): Pair<List<Point>, List<SimEdge>>? {
+        val first = portion.firstOrNull() ?: return null
+        val length = first.a.distance(first.b)
+        if (length < 1e-6) return null
+        val h = Math.toDegrees(atan2(first.b.y-first.a.y,first.b.x-first.a.x))
+        for (d in ROLLING_ENTRY_OFFSETS_M) {
+            if (d > 0.0 && d > length - 0.1) break
+            val p = if (d == 0.0) first.a else Point(first.a.x+(first.b.x-first.a.x)*d/length, first.a.y+(first.b.y-first.a.y)*d/length)
+            val join = rollingJoin(routes, start, heading, p, h) ?: continue
+            return join to (if (d == 0.0) portion else listOf(first.copy(a = p)) + portion.drop(1))
+        }
+        return null
     }
 
     /** Nearest escape point: full pivot allowed with the margins, straight line clear for the chassis with the
@@ -154,12 +193,18 @@ object RobotRoute {
         val dockHeading=(engine.dockEntryHeading+180)%360
         // Reordered remainder ([SmartResume]): portions in their order, joined by blades-OFF links on the navigation.
         val reordered = resume?.takeUnless { it.linear }?.let { r -> spanRoute(engine, r) }
-        val mowing = reordered?.first ?: if (resume == null) engine.edges else MissionProgress.remaining(engine.edges,resume.edge,resume.point,resume.overlap)
-        require(mowing.any { it.cutting } || resume == null) { tr("No mowing left: use return to base", "Aucune tonte restante : utiliser le retour à la base") }
-        require(mowing.isNotEmpty()) { tr("Empty route", "Trajet vide") }
-        val engineFrom = if (resume == null) 0 else reordered?.second?.firstOrNull { it >= 0 } ?: (engine.edges.size - mowing.size)
-        val leaving = departure(engine.routes,physical,start,heading,mowing.first().a,headingOf(mowing.first()))
-        val back = returning(engine,engine.routes,mowing.last().b,headingOf(mowing.last()),lanes) { s,h,t,th -> transit(engine.routes.between(s,t,h,th)) }
+        val planned = reordered?.first ?: if (resume == null) engine.edges else MissionProgress.remaining(engine.edges,resume.edge,resume.point,resume.overlap)
+        require(planned.any { it.cutting } || resume == null) { tr("No mowing left: use return to base", "Aucune tonte restante : utiliser le retour à la base") }
+        require(planned.isNotEmpty()) { tr("Empty route", "Trajet vide") }
+        val engineFrom = if (resume == null) 0 else reordered?.second?.firstOrNull { it >= 0 } ?: (engine.edges.size - planned.size)
+        val rolling = engine.preview.rollingLinks
+        // Sweep pattern: a rolling join meeting the first pass at or a little after its start, before any pivot.
+        val rollingStart = if (rolling) rollingEntry(engine.routes,start,heading,planned) else null
+        val mowing = rollingStart?.second ?: planned
+        val leaving = rollingStart?.first?.let(::transit) ?: departure(engine.routes,physical,start,heading,mowing.first().a,headingOf(mowing.first()),rolling)
+        // Return: rolling joins first in the sweep pattern.
+        val back = returning(engine,engine.routes,mowing.last().b,headingOf(mowing.last()),lanes) { s,h,t,th ->
+            transit((if (rolling && th != null) rollingJoin(engine.routes,s,h,t,th) else null) ?: engine.routes.between(s,t,h,th)) }
         val rest = mowing + back
         // Link already validated (optional escape included); the rest with the margins, from the end of the link.
         val joined = leaving.filterNot { it.escape }
@@ -178,12 +223,15 @@ object RobotRoute {
         fun headingOf(edge: SimEdge) = Math.toDegrees(atan2(edge.b.y-edge.a.y,edge.b.x-edge.a.x))
         val edges = mutableListOf<SimEdge>(); val index = mutableListOf<Int>()
         resume.spans(engine.edges.size).forEachIndexed { k, span ->
-            val piece = SmartResume.spanEdges(engine.edges, span, overlap = resume.overlap || k > 0)
+            var piece = SmartResume.spanEdges(engine.edges, span, overlap = resume.overlap || k > 0)
             if (piece.isEmpty()) return@forEachIndexed
             edges.lastOrNull()?.let { last ->
-                val first = piece.first().second
-                engine.routes.between(last.b, first.a, headingOf(last), headingOf(first)).zipWithNext()
-                    .filter { (a,b) -> a.distance(b)>1e-8 }.forEach { (a,b) -> edges += SimEdge(a,b,false); index += -1 }
+                // Sweep pattern: the deferred portion joined by a rolling curve, meeting it a little after its start if
+                // needed, before any pivot.
+                val entry = if (engine.preview.rollingLinks) rollingEntry(engine.routes, last.b, headingOf(last), piece.map { it.second }) else null
+                val link = entry?.first ?: engine.routes.between(last.b, piece.first().second.a, headingOf(last), headingOf(piece.first().second))
+                if (entry != null) piece = listOf(piece.first().first to entry.second.first()) + piece.drop(1)
+                link.zipWithNext().filter { (a,b) -> a.distance(b)>1e-8 }.forEach { (a,b) -> edges += SimEdge(a,b,false); index += -1 }
             }
             piece.forEach { (i, e) -> edges += e; index += i }
         }

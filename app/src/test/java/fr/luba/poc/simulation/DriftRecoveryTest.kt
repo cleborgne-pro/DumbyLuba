@@ -155,4 +155,22 @@ class DriftRecoveryTest {
             DriftRecovery.plan(routes, routes, edges, null, 8, corner, 0.0, listOf(Point(0.45, 3.0), corner), afterContact = true)
         }
     }
+
+    private fun sharpest(points: List<Point>, heading: Double, finalHeading: Double): Double {
+        val headings = listOf(heading) + points.zipWithNext().filter { (a, b) -> a.distance(b) > 1e-6 }
+            .map { (a, b) -> Math.toDegrees(kotlin.math.atan2(b.y - a.y, b.x - a.x)) } + finalHeading
+        return headings.zipWithNext().maxOf { (a, b) -> kotlin.math.abs(((b - a) % 360 + 540) % 360 - 180) }
+    }
+
+    @Test fun sweepPatternMeetsAPortionAfterItsStartRatherThanPivot() {
+        // Robot 30 cm beside the start of the pass y = 1, already heading along it: no curve reaches the exact start
+        // without a loop, one meets the pass a little further on.
+        val portion = edges.take(3)
+        val (join, rest) = requireNotNull(RobotRoute.rollingEntry(routes, Point(1.5, 1.3), 0.0, portion))
+        assertEquals(portion.size, rest.size)
+        assertEquals(join.last(), rest.first().a)
+        assertEquals(1.0, rest.first().a.y, 1e-6)
+        assertTrue(sharpest(join, 0.0, 0.0) <= PathFollower.CORNER_DEGREES)
+        assertTrue("shorter loop than the start itself", RollingLink.length(join) < 3.0)
+    }
 }

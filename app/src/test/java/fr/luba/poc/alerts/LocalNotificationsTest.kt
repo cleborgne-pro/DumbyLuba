@@ -165,4 +165,27 @@ class LocalNotificationsTest {
         n.emit(alert(AlertKind.OBSTACLE, Severity.WARNING, robot = "r2").copy(photo = java.io.File(app.cacheDir, "absente.jpg").path))
         assertEquals(Notification.BigTextStyle::class.java.name, child("r2", AlertKind.OBSTACLE)!!.extras.getString(Notification.EXTRA_TEMPLATE))
     }
+
+    @Test fun `reconnection removes the outage notifications instead of posting a new one`() {
+        val n = notifications()
+        n.emit(alert(AlertKind.BLE_LOST)); n.emit(alert(AlertKind.GATEWAY_LOST)); n.emit(alert(AlertKind.BLOCKED, robot = "r2"))
+        val posted = shadow.allNotifications.size
+        n.resolve("r1", OutageAlertSettings.LINK_KINDS)
+        assertNull(child(kind = AlertKind.BLE_LOST)); assertNull(child(kind = AlertKind.GATEWAY_LOST))
+        assertNull("summary of r1 left without alert", shadow.getNotification("robot-alert:r1", 0))
+        assertNotNull("other robot untouched", child("r2"))
+        assertTrue(shadow.allNotifications.size < posted)
+        assertEquals("panel keeps the entries", 3, n.state.value.entries.size)
+        // Outage back within the cooldown: posted again, silently.
+        now += 60_000; n.emit(alert(AlertKind.BLE_LOST))
+        assertTrue(child(kind = AlertKind.BLE_LOST)!!.silent())
+    }
+
+    @Test fun `summary kept while another alert of the robot is shown`() {
+        val n = notifications()
+        n.emit(alert(AlertKind.RTK_LOST)); n.emit(alert(AlertKind.BLOCKED))
+        n.resolve("r1", setOf(AlertKind.RTK_LOST))
+        assertNull(child(kind = AlertKind.RTK_LOST)); assertNotNull(child())
+        assertNotNull(shadow.getNotification("robot-alert:r1", 0))
+    }
 }

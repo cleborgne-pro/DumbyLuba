@@ -4,6 +4,7 @@ import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.Point
 import fr.luba.poc.protocol.CutHeightRange
 import fr.luba.poc.simulation.DeadReckoning
+import fr.luba.poc.simulation.ReturnCost
 import fr.luba.poc.simulation.ReturnDrift
 import fr.luba.poc.simulation.SimEdge
 import fr.luba.poc.simulation.SlideField
@@ -88,6 +89,16 @@ data class LegSpec(
      * included. Optional trailing field, after [speedCaps]: read as on when absent (older pilot).
      */
     val adaptiveSpeed: Boolean = SmartFeatures.adaptiveSpeed,
+    /**
+     * Restart after the robot refused to turn ([TurnStart]): rotation capped at [TurnStart.GENTLE_ANGULAR] for the first
+     * seconds of each range. Flag 128: an older gateway ignores it (progressive start only, or none).
+     */
+    val gentleStart: Boolean = false,
+    /**
+     * Return threshold re-evaluated by the gateway from the robot's position ([ReturnCost]) instead of [returnPercent],
+     * frozen at the start of the leg. Optional trailing field, after [adaptiveSpeed]: an older gateway ignores it.
+     */
+    val returnCost: ReturnCost? = null,
 ) {
     init {
         // Decoded on the gateway: the messages go back to the pilot in the refusal, in the gateway phone's language.
@@ -116,7 +127,7 @@ data class LegSpec(
         DataOutputStream(bytes).use { out ->
             out.writeInt(legId); out.writeInt(routeId); out.writeInt(from)
             out.writeByte((if (cutting) 1 else 0) or (if (shown) 2 else 0) or (if (watchBattery) 4 else 0) or
-                (if (departure) 8 else 0) or (if (sampling) 16 else 0) or (if (dockExit) 32 else 0))
+                (if (departure) 8 else 0) or (if (sampling) 16 else 0) or (if (dockExit) 32 else 0) or (if (gentleStart) 128 else 0))
             out.writeBoolean(lastArrivalM != null); out.writeDouble(lastArrivalM ?: 0.0)
             out.writeShort(heightMm); out.writeShort(speedPercent); out.writeShort(returnPercent)
             out.writeBoolean(baseApproach != null); out.writeDouble(baseApproach?.x ?: 0.0); out.writeDouble(baseApproach?.y ?: 0.0)
@@ -138,6 +149,10 @@ data class LegSpec(
             if (speedCaps.isNotEmpty()) out.writeShort(speedCaps.size)
             speedCaps.forEach { out.writeDouble(it.from); out.writeDouble(it.to); out.writeByte(it.percent) }
             out.writeBoolean(adaptiveSpeed)
+            out.writeBoolean(returnCost != null)
+            returnCost?.let { c ->
+                out.writeShort(c.low); out.writeShort(c.high); out.writeShort(c.reserve); out.writeDouble(c.fixedPercent); out.writeDouble(c.percentPerMeter)
+            }
         }
     }.toByteArray()
 
@@ -161,12 +176,14 @@ data class LegSpec(
             val speedCaps = if (input.available() > 0 && input.readBoolean()) (0 until input.readUnsignedShort()).map {
                 SpeedCap(input.readDouble(), input.readDouble(), input.readUnsignedByte()) } else emptyList()
             val adaptiveSpeed = input.available() <= 0 || input.readBoolean()
+            val returnCost = if (input.available() > 0 && input.readBoolean()) ReturnCost(input.readUnsignedShort(), input.readUnsignedShort(),
+                input.readUnsignedShort(), input.readDouble(), input.readDouble()) else null
             LegSpec(legId, routeId, from, cutting = flags and 1 != 0, shown = flags and 2 != 0, watchBattery = flags and 4 != 0,
                 departure = flags and 8 != 0, lastArrivalM = arrival.takeIf { hasArrival }, heightMm = height, speedPercent = speed,
                 returnPercent = low, baseApproach = if (hasBase) Point(bx, by) else null, guardId = guard, physicalGuardId = physical,
                 calibration = if (hasCalibration) DeadReckoning.Calibration(mpu, dpu) else null, obstacles = obstacles,
                 sampling = flags and 16 != 0, dockExit = flags and 32 != 0, baseZone = baseZone, slideField = slideField,
-                offMapSections = offMap, speedCaps = speedCaps, adaptiveSpeed = adaptiveSpeed)
+                offMapSections = offMap, speedCaps = speedCaps, adaptiveSpeed = adaptiveSpeed, gentleStart = flags and 128 != 0, returnCost = returnCost)
         }
 
         const val MAX_OFF_MAP_SECTIONS = 8

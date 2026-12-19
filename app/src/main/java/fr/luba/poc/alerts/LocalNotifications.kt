@@ -82,6 +82,22 @@ class LocalNotifications(private val context: Context, scope: CoroutineScope, di
         deliver(key, combined)
         refreshState()
     }
+    /**
+     * Incident over (link back, FIX back): its Android notifications are removed instead of posting a "restored" one;
+     * the panel keeps the entry. The anti-repeat record is kept, so an outage coming back within the cooldown is silent.
+     */
+    fun resolve(robotId: String, kinds: Set<AlertKind>) { work.trySend {
+        kinds.forEach { kind ->
+            pending.remove("$robotId|${kind.name}")
+            runCatching { manager.cancel(tag(robotId, kind), 1) }
+        }
+        persist()
+        val group = group(robotId)
+        // Summary left alone would stay in the shade with no alert under it.
+        runCatching {
+            if (manager.activeNotifications.none { it.notification.group == group && it.id == 1 }) manager.cancel(group, 0)
+        }
+    } }
     fun refresh() { work.trySend { flush() } }
     /** Panel opened: the displayed notifications are seen, the bell badge goes off. */
     fun markSeen() { work.trySend {
@@ -104,8 +120,8 @@ class LocalNotifications(private val context: Context, scope: CoroutineScope, di
         val body = format(alert.copy(count = count, severity = level))
         val intent = Intent(context, MainActivity::class.java).putExtra("local_alerts", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val tag = "robot-alert:${alert.context.robotId}:${alert.kind.name}"
-        val group = "robot-alert:${alert.context.robotId}"
+        val tag = tag(alert.context.robotId, alert.kind)
+        val group = group(alert.context.robotId)
         // Attached photo (obstacle): thumbnail in the collapsed notification, large image once expanded.
         val picture = alert.photo?.let(::loadPicture)
         val notification = Notification.Builder(context, channel(level))
@@ -157,6 +173,8 @@ class LocalNotifications(private val context: Context, scope: CoroutineScope, di
     }
     private fun key(alert: RobotAlert) = AlertJournal.key(alert)
     private fun channel(level: Severity) = channelId(level)
+    private fun tag(robotId: String, kind: AlertKind) = "robot-alert:$robotId:${kind.name}"
+    private fun group(robotId: String) = "robot-alert:$robotId"
     companion object {
         /** Android channel of a level, opened from the panel settings. */
         fun channelId(level: Severity) = "robot_local_${level.name.lowercase()}_v1"

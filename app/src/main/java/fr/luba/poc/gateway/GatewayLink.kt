@@ -290,7 +290,7 @@ class GatewayLink private constructor(private val host: String, private val port
                     opened.send(frame.type, frame.payload); lastSent = now
                     inHand = null
                     if (frame.type == GatewayProtocol.CLOSE) { opened.close(); return }
-                } else if (now - lastSent >= GatewayProtocol.PING_MS) { opened.send(GatewayProtocol.PING); lastSent = now }
+                } else if (now - lastSent >= GatewayProtocol.PING_MS) { opened.send(GatewayProtocol.PING, GatewayProtocol.pilotPing(now)); lastSent = now }
             }
         } catch (_: Exception) {
             // Failed write on a dead channel: the stop order or the write in hand is resent when the link resumes.

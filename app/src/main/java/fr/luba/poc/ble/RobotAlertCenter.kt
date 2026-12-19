@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import fr.luba.poc.Clock
 import fr.luba.poc.alerts.*
 import fr.luba.poc.autonomy.GatewayDetachment
+import fr.luba.poc.autonomy.TurnStart
 import fr.luba.poc.camera.ObstaclePhotoRequest
 import fr.luba.poc.diagnostics.*
 import fr.luba.poc.difficulty.DifficultyClassifier
@@ -36,6 +37,7 @@ import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -109,16 +111,85 @@ internal class RobotAlertCenter(private val host: RobotBle) {
     internal fun stopReturnStatus(): String = if (rain.stopping) tr("Rain confirmed · BLE return · blades OFF", "Pluie confirmée · retour BLE · lames OFF")
         else tr("End of the working hours ${WorkWindowSetting.value.label} · BLE return · blades OFF", "Fin de la plage horaire ${WorkWindowSetting.value.label} · retour BLE · lames OFF")
 
+    /** Alerts held while the app is still retrying ([holdDuringRetries]). */
+    private val heldAlerts = mutableMapOf<AlertKind, Job>()
+
+    /**
+     * No notification until the app's own retries have failed. An alert raised while the app is still retrying (mowing
+     * running and recovering, automatic resume waiting, link reconnecting) is held [ALERT_HOLD_MS], then as long as a
+     * retry is still pending (at most [RETRY_HOLD_MAX_MS]); dropped if the incident is over by then, posted otherwise.
+     * Alerts no retry can clear ([IMMEDIATE_ALERTS]) are posted at once.
+     */
+    private fun holdDuringRetries(kind: AlertKind, severity: Severity, detail: String, photo: String?): Boolean {
+        // A lost link is retried by the reconnection even when nothing else is running: held the same way.
+        if (kind in IMMEDIATE_ALERTS || (!retrying() && kind !in OutageAlertSettings.LINK_KINDS)) return false
+        val mowing = state.value.robotRoute.running || state.value.autoResumeStatus.isNotBlank()
+        synchronized(heldAlerts) {
+            heldAlerts.remove(kind)?.cancel()
+            heldAlerts[kind] = host.viewModelScope.launch {
+                delay(ALERT_HOLD_MS)
+                val until = SystemClock.elapsedRealtime() + RETRY_HOLD_MAX_MS
+                while ((retrying() || kind in OutageAlertSettings.LINK_KINDS) && !over(kind, mowing) && SystemClock.elapsedRealtime() < until) {
+                    // A link not back after the first hold with no retry pending any more: the reconnection gave up.
+                    if (kind in OutageAlertSettings.LINK_KINDS && !retrying()) break
+                    delay(1_000)
+                }
+                synchronized(heldAlerts) { heldAlerts.remove(kind) }
+                if (over(kind, mowing)) event("alert_dropped", tr("Alert not notified: recovered by itself (${kind.title})",
+                    "Alerte non notifiée : rétablie seule (${kind.title})"), mapOf("kind" to kind.name, "detail" to detail))
+                else post(kind, severity, detail, photo)
+            }
+        }
+        return true
+    }
+    /** The app is still retrying by itself: mowing running (its own recoveries), automatic resume waiting, link coming back. */
+    private fun retrying(): Boolean {
+        val s = state.value
+        return s.robotRoute.running || s.autoResumeStatus.isNotBlank() || host.linkRetryPending()
+    }
+    /** Incident of [kind] over: link back for a link alert, condition cleared for an outage, the mowing running again. */
+    private fun over(kind: AlertKind, mowing: Boolean): Boolean {
+        val s = state.value
+        if (kind in OutageAlertSettings.LINK_KINDS) return s.ready
+        if (kind in OutageAlertSettings.KINDS) return alertMonitor.severity(kind) == null && (!mowing || s.robotRoute.running)
+        return mowing && s.robotRoute.running
+    }
+
     internal fun alert(kind: AlertKind, severity: Severity, detail: String = kind.title, photo: String? = null) {
+        if (holdDuringRetries(kind, severity, detail, photo)) return
+        post(kind, severity, detail, photo)
+    }
+
+    private fun post(kind: AlertKind, severity: Severity, detail: String, photo: String?) {
+        if (kind in OutageAlertSettings.KINDS && !OutageAlertSettings.enabled(host.getApplication())) {
+            event("alert_muted", tr("Outage alert not notified (turned off): ${kind.title}", "Alerte de coupure non notifiée (désactivée) : ${kind.title}"),
+                mapOf("kind" to kind.name, "severity" to severity.name, "detail" to detail))
+            return
+        }
         val ui = state.value
         val known = ui.lastKnown?.takeIf { ui.selected == null || it.robotId == ui.selected.address }
         val point = known?.last
         val position = point?.let { tr("x=%.2f m, y=%.2f m · %s (last FIX)", "x=%.2f m, y=%.2f m · %s (dernier FIX)").format(I18n.locale, it.x, it.y,
             SimpleDateFormat("dd/MM HH:mm:ss", I18n.locale).format(Date(it.at))) }
         notifications.emit(RobotAlert(kind, severity, Clock.now(), AlertContext(
-            ui.selected?.address ?: known?.robotId ?: tr("unknown", "inconnu"), ui.selected?.name ?: known?.robotName ?: "Robot",
+            alertRobotId(), ui.selected?.name ?: known?.robotName ?: "Robot",
             tr("${ui.connection.label} · state ${ui.telemetry.robotState ?: known?.robotState ?: "unknown"} · ${ui.robotRoute.phase}", "${ui.connection.label} · état ${ui.telemetry.robotState ?: known?.robotState ?: "inconnu"} · ${ui.robotRoute.phase}"),
             ui.telemetry.battery ?: known?.battery, position), detail, photo = photo))
+    }
+    /** Robot identifier of the alerts (notification tag), as in [post]. */
+    private fun alertRobotId(): String {
+        val ui = state.value
+        val known = ui.lastKnown?.takeIf { ui.selected == null || it.robotId == ui.selected.address }
+        return ui.selected?.address ?: known?.robotId ?: tr("unknown", "inconnu")
+    }
+    /**
+     * Telemetry back after a link outage: the Bluetooth, offline and gateway notifications are removed, no "Link restored"
+     * notification (one more notification per reconnection was tiresome).
+     */
+    internal fun linkRestored() {
+        synchronized(heldAlerts) { OutageAlertSettings.LINK_KINDS.forEach { heldAlerts.remove(it)?.cancel() } }
+        event("alert_resolved", tr("Link back: outage notifications removed", "Liaison revenue : notifications de coupure retirées"))
+        notifications.resolve(alertRobotId(), OutageAlertSettings.LINK_KINDS)
     }
     /**
      * "Obstacle encountered" notification for a bumper contact followed by a back-off (local route, move to a point),
@@ -154,6 +225,20 @@ internal class RobotAlertCenter(private val host: RobotBle) {
                 alert(AlertKind.ROBOT_ERROR, Severity.WARNING, "${info.summary} — ${info.advice}")
             }
             RobotErrorResponse.STOP -> {
+                // Turn refused during gateway tracking ([TurnStart]): the gateway has already stopped the robot and its
+                // result drives the back-off and gentle restart. Stopping the mission here cancelled the route before
+                // that result arrived.
+                if (host.remoteLegActive && error.code == TurnStart.CODE) {
+                    host.status(tr("Robot refused to turn (${info.summary}): the gateway stopped it, recovery follows",
+                        "Le robot a refusé de tourner (${info.summary}) : la passerelle l'a arrêté, la reprise suit"))
+                    return false
+                }
+                // "Recharge has failed" while docking (the docking watch asks again) or dated before this route: not a stop.
+                if (state.value.robotRoute.running && NativeDocking.ignoredRouteError(error.code, error.timestamp, host.routes.routeStartedAt,
+                        state.value.robotRoute.phase == RoutePhase.DOCKING)) {
+                    host.status(tr("Robot: ${info.summary} (left to the docking)", "Robot : ${info.summary} (laissé à l'accostage)"))
+                    return false
+                }
                 val active = motionActive()
                 // Route, navigation and manual control already get the "Unexpected stop" alert from requestStop.
                 val alerted = active && (state.value.robotRoute.running || state.value.navTest.running || state.value.manualActive)
@@ -167,12 +252,17 @@ internal class RobotAlertCenter(private val host: RobotBle) {
         val ui = state.value
         val now = SystemClock.elapsedRealtime()
         val t = ui.telemetry
+        val rtkLost = alertMonitor.severity(AlertKind.RTK_LOST) != null
         alertMonitor.tick(now, if(alertCommunicationExpected) alertLastTelemetryAt else now, t.battery,
             ui.ready && alertDeviceAt?.let { now-it in 0..5000 } == true,
             // RTK loss: watched only during movement (route, mowing, manual control, test), never with the robot idle at the base.
             RtkAlertPolicy.watched(ui.ready, motionActive(), alertLinkFault),
-            RtkAlertPolicy.freshFix(t, alertRtkAt, now),
-            ::alert)
+            RtkAlertPolicy.freshFix(t, alertRtkAt, now)) { kind, severity -> if (kind == AlertKind.RECOVERY) linkRestored() else alert(kind, severity) }
+        // FIX back: the "Prolonged RTK loss" notification is removed rather than left in the shade.
+        if (rtkLost && alertMonitor.severity(AlertKind.RTK_LOST) == null) {
+            synchronized(heldAlerts) { heldAlerts.remove(AlertKind.RTK_LOST)?.cancel() }
+            notifications.resolve(alertRobotId(), setOf(AlertKind.RTK_LOST))
+        }
         // Rain observed or forecast within 30 min during a mowing: alert only, no command to the robot.
         val weather = WeatherService.flow.value
         val rain = if (weather.monitoring && weather.location != null && (ui.mowing.running || ui.robotRoute.running))
@@ -313,3 +403,15 @@ internal class RobotAlertCenter(private val host: RobotBle) {
     /** Automatic return of a robot left outside already attempted for this out-of-hours period. */
     private var workWindowReturnTried = false
 }
+
+/**
+ * Alerts no retry can clear, posted at once: phone fallen off, critical battery, failed return or resume, gateway battery,
+ * reports and reminders. A move beyond the map (OFF_MAP) is held like the others: the automatic drive back inside after a
+ * trajectory exit raised it while the mowing was about to resume by itself.
+ */
+private val IMMEDIATE_ALERTS = setOf(AlertKind.GATEWAY_DETACHED, AlertKind.BATTERY, AlertKind.RETURN_FAILED, AlertKind.RESUME_FAILED,
+    AlertKind.GATEWAY_BATTERY, AlertKind.MOWING_REPORT, AlertKind.RAIN, AlertKind.BLADE_WEAR, AlertKind.TEST)
+/** Longest wait for the retries after the first hold before an alert is posted anyway (endless gateway retries). */
+private const val RETRY_HOLD_MAX_MS = 180_000L
+/** Hold of an alert before it is posted, long enough for an automatic resume to start (seen after 9 s). */
+private const val ALERT_HOLD_MS = 20_000L

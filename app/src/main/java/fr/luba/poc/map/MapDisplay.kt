@@ -259,6 +259,13 @@ fun DrawScope.drawTransitPath(path: Path, unit: Float, colors: LubaColors, width
         pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * unit, 4f * unit))))
 }
 
+/** Cutting left out of the mowing (part of the route): stripe greyed, dashed centre line. */
+fun DrawScope.drawLeftOut(path: Path, band: Stroke, unit: Float, colors: LubaColors) {
+    drawPath(path, colors.Background.copy(alpha = 0.78f), style = band)
+    drawPath(path, colors.TextTertiary, style = Stroke(1.25f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round,
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * unit, 4f * unit))))
+}
+
 /**
  * Section of a move beyond the mapped zones: orange dots on an opaque halo laid over the route, so that the dashes of
  * the mapped part do not show through.

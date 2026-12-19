@@ -101,7 +101,12 @@ internal fun MowingTaskPages(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
                         ChoiceTile(Icons.Rounded.Waves, "Zamboni", form.mode == CoverageMode.ZAMBONI, { form.mode = CoverageMode.ZAMBONI }, Modifier.weight(1f))
                         ChoiceTile(Icons.Rounded.TrackChanges, tr("Spiral", "Spirale"), form.mode == CoverageMode.SPIRAL, { form.mode = CoverageMode.SPIRAL }, Modifier.weight(1f))
-                        Spacer(Modifier.weight(1f))
+                        // Sweep: its turns use the band of the outer loops, so at least 8 when it is chosen (still adjustable).
+                        ChoiceTile(Icons.Rounded.Gesture, tr("Sweep", "Balayage"), form.mode == CoverageMode.SWEEP, {
+                            form.mode = CoverageMode.SWEEP
+                            form.borders = true
+                            if (form.borderPasses < SWEEP_LOOPS) form.borderPasses = SWEEP_LOOPS
+                        }, Modifier.weight(1f))
                     }
                 }
                 RouteModeOptions(form)
@@ -152,7 +157,8 @@ internal fun MowingTaskPages(
                 onPickStart = if (sheets.pickingStart && !prep.computing) { p ->
                     if (ZoneStart.zoneAt(planningMap, selected, p) == null) prep.error = tr("Start: tap a point in a chosen zone, outside no-go zones", "Départ : touchez un point d'une zone choisie, hors zone interdite")
                     else { start.startOverride = StartOverride.Chosen(p); onCompute() }
-                } else null)
+                } else null,
+                range = form.range())
             StartPointGroup(planningMap, start.previewStart, selected.firstOrNull(), zoneStarts.starts, sheets.pickingStart,
                 enabled = !prep.computing && !prep.simBuilding,
                 onPick = { sheets.pickingStart = !sheets.pickingStart; if (prep.error.startsWith(tr("Start", "Départ"))) prep.error = "" },
@@ -165,9 +171,13 @@ internal fun MowingTaskPages(
             SettingsGroup(title = tr("Route", "Trajet")) {
                 KeyValueRow("Zones", zoneLine)
                 KeyValueRow(tr("Settings", "Réglages"), if (form.mode.isSurvey) "${form.mode.label}${if (form.mode == CoverageMode.SURVEY_GRID) tr(" · grid ${form.signalGridSpacing.toInt()} m", " · maille ${form.signalGridSpacing.toInt()} m") else ""} · ${tr("blades stopped", "lames arrêtées")} · ${Format.num(form.mowingSpeed.toDouble(), 2)} m/s"
-                    else "${when (form.mode) { CoverageMode.CHECKERBOARD -> tr("Checkerboard", "Damier"); CoverageMode.OPTIMIZED -> tr("Optimized", "Optimisé"); CoverageMode.ZAMBONI -> tr("Zamboni (experimental)", "Zamboni (expérimental)"); CoverageMode.SPIRAL -> spiralSummary(form.spiralDirection); else -> "Zigzag" }} · ${preview?.cutHeights?.takeIf { it.size > 1 }?.let { "${it.size} passes " + CutPasses.label(it) } ?: "$cuttingHeight mm"} · ${(form.spacing * 100).roundToInt()} cm · ${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
+                    else "${when (form.mode) { CoverageMode.CHECKERBOARD -> tr("Checkerboard", "Damier"); CoverageMode.OPTIMIZED -> tr("Optimized", "Optimisé"); CoverageMode.ZAMBONI -> tr("Zamboni (experimental)", "Zamboni (expérimental)"); CoverageMode.SPIRAL -> spiralSummary(form.spiralDirection); CoverageMode.SWEEP -> tr("Sweep", "Balayage"); else -> "Zigzag" }} · ${preview?.cutHeights?.takeIf { it.size > 1 }?.let { "${it.size} passes " + CutPasses.label(it) } ?: "$cuttingHeight mm"} · ${(form.spacing * 100).roundToInt()} cm · ${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
                 preview?.let { p -> directionLine(planningMap, p, form.spacing.toDouble())?.let { KeyValueRow(tr("Direction", "Direction"), it) } }
                 preview?.let { p -> zoneModeWarnings(planningMap, p).forEach { StatusNote(it, tone = NoteTone.WARNING) } }
+                // Pivots of the mowing itself (passes and loops), the links between runs not counted.
+                if (form.mode == CoverageMode.SWEEP) preview?.let { p ->
+                    KeyValueRow(tr("Pivots in place", "Pivots sur place"), tr("${PivotCount.of(p)} · ${p.runs.size} runs", "${PivotCount.of(p)} · ${p.runs.size} parcours"))
+                }
                 if (prep.estimateError.isNotBlank()) InfoNote(prep.estimateError)
             }
             if (!form.mode.isSurvey) MowingRainWarning(prep.estimate?.totalSeconds)
@@ -265,7 +275,10 @@ private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planni
             valueLabel = "${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
         // Perimeter offset (5 cm to 1 m) with the height and the speed; settings kept.
         OuterOffsetSetting.Slider(form.borderPasses > 0)
+        // Turn refused by the robot ([fr.luba.poc.autonomy.TurnStart]): back-off before the gentle restart.
+        TurnBackOffSetting.Slider()
     }
+    RouteRangeGroup(form)
     WorkWindowGroup()
     SmartFeaturesGroup()
     SettingsGroup {
@@ -278,8 +291,8 @@ private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planni
         if (sheets.advancedOpen) {
             SliderRow(tr("Pass spacing", "Espacement des passes"), form.spacing, { form.spacing = (it * 100).roundToInt() / 100f }, 0.05f..0.35f,
                 valueLabel = "${(form.spacing * 100).roundToInt()} cm", steps = 29)
-            SliderRow(tr("Perimeter loops", "Tours du périmètre"), form.borderPasses.toFloat(), { form.borderPasses = it.roundToInt() }, 0f..4f,
-                valueLabel = "${form.borderPasses}", steps = 3)
+            SliderRow(tr("Perimeter loops", "Tours du périmètre"), form.borderPasses.toFloat(), { form.borderPasses = it.roundToInt() }, 0f..MowingTaskSettings.MAX_PASSES.toFloat(),
+                valueLabel = "${form.borderPasses}", steps = MowingTaskSettings.MAX_PASSES - 1)
             SliderRow(tr("Loops around no-go zones", "Tours autour des zones interdites"), form.noGoPasses.toFloat(), { form.noGoPasses = it.roundToInt() }, 0f..4f,
                 valueLabel = "${form.noGoPasses}", steps = 3)
             ToggleRow(tr("Perimeter first", "Périmètre d'abord"), form.bordersFirst, { form.bordersFirst = it },
@@ -289,9 +302,12 @@ private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planni
             // rings). The saved choice is kept for the other modes.
             val zamboni = form.mode == CoverageMode.ZAMBONI
             val spiral = form.mode == CoverageMode.SPIRAL
-            ToggleRow(TurnStyle.LAWN.label, zamboni || !spiral && form.turnStyle == TurnStyle.LAWN, { form.turnStyle = if (it) TurnStyle.LAWN else TurnStyle.FAST },
-                subtitle = if (zamboni) zamboniLawnNote() else if (spiral) spiralLawnNote() else if (form.turnStyle == TurnStyle.LAWN) TurnStyle.LAWN.hint else TurnStyle.FAST.hint,
-                enabled = !form.mode.isSurvey && !zamboni && !spiral)
+            val sweep = form.mode == CoverageMode.SWEEP
+            ToggleRow(TurnStyle.LAWN.label, zamboni || sweep || !spiral && form.turnStyle == TurnStyle.LAWN, { form.turnStyle = if (it) TurnStyle.LAWN else TurnStyle.FAST },
+                subtitle = if (zamboni) zamboniLawnNote() else if (spiral) spiralLawnNote()
+                    else if (sweep) tr("Always on with Sweep.", "Toujours actif avec Balayage.")
+                    else if (form.turnStyle == TurnStyle.LAWN) TurnStyle.LAWN.hint else TurnStyle.FAST.hint,
+                enabled = !form.mode.isSurvey && !zamboni && !spiral && !sweep)
             ToggleRow(tr("No-go zones on the way", "Zones interdites au passage"), form.nearbyNoGo, { form.nearbyNoGo = it },
                 subtitle = if (form.nearbyNoGo) tr("Their loop is done when the route passes nearby, then mowing resumes.", "Leur tour est fait quand le trajet passe à proximité, puis la tonte reprend.")
                     else tr("All the no-go zone loops are grouped before the perimeter.", "Tous les tours de zones interdites sont regroupés avant le périmètre."),
@@ -336,8 +352,16 @@ internal fun zamboniNote(): String = tr(
 
 /** Options and note of the chosen mowing mode: Optimized note, Zamboni blocks, Spiral direction (kept while another mode
  * is chosen). */
+/** Outer loops set when Sweep is chosen: the band its rolling turns use. */
+private const val SWEEP_LOOPS = 8
+
 @Composable
 private fun RouteModeOptions(form: MowingTaskForm) {
+    if (form.mode == CoverageMode.SWEEP)
+        InfoNote(tr("Long passes joined by rolling turns, outer loops driven as one spiral: as few pivots in place as possible. " +
+            "The turns use the band of the perimeter loops (7–9 recommended); the direction with the fewest pivots is chosen.",
+            "Longues passes reliées par des virages en roulant, tours de bordure en une seule spirale : le moins de pivots sur place possible. " +
+            "Les virages utilisent la bande des tours du périmètre (7 à 9 conseillés) ; la direction avec le moins de pivots est choisie."))
     if (form.mode == CoverageMode.OPTIMIZED)
         InfoNote(tr("Zigzag fitted to the shape: each part takes the direction needing the fewest U-turns.", "Zigzag adapté à la forme : chaque partie prend la direction qui demande le moins de demi-tours."))
     if (form.mode == CoverageMode.ZAMBONI) {
@@ -480,5 +504,31 @@ private fun PreviewFooterNotes(warnings: List<String>, status: String?, busy: Bo
     if (status != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
         if (busy) CircularProgressIndicator(Modifier.size(14.dp), color = MammotionColors.Green, strokeWidth = 2.dp)
         Text(status, style = MaterialTheme.typography.labelMedium, color = MammotionColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Part of the route of a new mowing ([MowRange]): start at x % and stop at y % of the cutting distance. Kept only while
+ * the app is open ([MowingTaskForm.rangeStart]); a resume keeps the part it started with.
+ */
+@Composable
+private fun RouteRangeGroup(form: MowingTaskForm) {
+    val colors = MammotionColors
+    val start = form.rangeStart.roundToInt(); val stop = form.rangeStop.roundToInt()
+    val whole = start <= 0 && stop >= 100
+    SettingsGroup(title = tr("Part of the route", "Partie du trajet")) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(tr("Start at / stop at", "Départ à / arrêt à"), style = MaterialTheme.typography.bodyMedium, color = colors.TextSecondary, modifier = Modifier.weight(1f))
+            Text(if (whole) tr("Whole route", "Trajet entier") else "$start % – $stop %", style = MaterialTheme.typography.titleSmall, color = colors.Value)
+        }
+        LubaRangeSlider(value = form.rangeStart..form.rangeStop, onValueChange = { range ->
+            val s = range.start.roundToInt(); val e = range.endInclusive.roundToInt()
+            if (e - s >= MowRange.MIN_PERCENT) { form.rangeStart = s.toFloat(); form.rangeStop = e.toFloat() }
+        }, valueRange = 0f..100f, steps = 99)
+        InfoNote(if (whole) tr("The whole route is mowed. Move the ends to mow only part of it, in % of the cutting distance (for example the rest of a mowing planned again).",
+                "Tout le trajet est tondu. Déplacez les bornes pour n'en tondre qu'une partie, en % de la distance de coupe (par exemple la suite d'une tonte replanifiée).")
+            else tr("Blades OFF up to $start % of the route, mowing up to $stop %, then return to the base. The duration estimate covers the whole route; this mowing is not used for estimates. Back to the whole route when the app restarts.",
+                "Lames arrêtées jusqu'à $start % du trajet, tonte jusqu'à $stop %, puis retour à la base. L'estimation de durée couvre tout le trajet ; cette tonte ne sert pas aux estimations. Retour au trajet entier au redémarrage de l'app."))
+        if (!whole) TextAction(tr("Mow the whole route", "Tondre tout le trajet"), { form.rangeStart = 0f; form.rangeStop = 100f }, Modifier.fillMaxWidth())
     }
 }

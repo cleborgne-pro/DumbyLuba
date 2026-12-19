@@ -16,7 +16,9 @@ data class SimConfig(val initialProgress: Double=0.0, val initialBattery: Double
                      val speedMps: Double=0.3, val returnPercent: Double=20.0, val resumePercent: Double=90.0, val chargeMinutes: Double=30.0, val turnDegreesPerSecond: Double=45.0,
                      val baseEntryHeadingDegrees: Double?=null, val baseApproachMeters: Double=1.5, val dockingSpeedMps: Double=0.1, val instantCharging: Boolean=false,
                      /** Battery aimed for on arrival by the dynamic return ([ReturnReserve]). */
-                     val returnReservePercent: Double=ReturnReserve.DEFAULT_PERCENT.toDouble())
+                     val returnReservePercent: Double=ReturnReserve.DEFAULT_PERCENT.toDouble(),
+                     /** Part of a new mowing to cover ([MowRange]): percentages of the cutting distance, 0–100 for the whole route. */
+                     val rangeStartPercent: Double=0.0, val rangeStopPercent: Double=100.0)
 enum class SimPhase(private val labelEn: String, private val labelFr: String) {
     LEAVING_DOCK("Leaving the base · slow forward", "Sortie de base · marche avant lente"), DEPARTING("Start / resume", "Départ / reprise"),
     MOWING("Mowing", "Tonte"), RETURNING("Return to base", "Retour à la base"), ALIGNING("Alignment before recharge", "Alignement avant recharge"),
@@ -59,6 +61,8 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
         }
     val edges: List<SimEdge>
     val total: Double
+    /** Sweep pattern: how the passes were arranged to avoid pivots ([SweepJoins]); null otherwise. */
+    val sweepJoins: SweepJoins.Result?
     /** Slowed stretches of the mission ([AdaptiveSpeed]), driven slower here as by the tracking; none when switched off. */
     val speedCaps: List<SpeedCap> by lazy { if (SmartFeatures.adaptiveSpeed) routes.speedZones.caps(edges) else emptyList() }
     private data class Checkpoint(val edge: Int, val departure: List<Point>, val returning: List<Point>)
@@ -71,7 +75,7 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
         if (prepared != null) {
             require(config.baseEntryHeadingDegrees == prepared.config.baseEntryHeadingDegrees &&
                 config.baseApproachMeters == prepared.config.baseApproachMeters) { tr("Recompute the route after changing the base", "Recalculez le trajet après une modification de la base") }
-            edges=prepared.edges; total=prepared.total
+            edges=prepared.edges; total=prepared.total; sweepJoins=prepared.sweepJoins
             baseApproach=prepared.baseApproach; dockEntryHeading=prepared.dockEntryHeading
             checkpoints=prepared.checkpoints; nextCheckpoint=prepared.nextCheckpoint
             departureShortcuts=prepared.departureShortcuts; returnShortcuts=prepared.returnShortcuts
@@ -80,11 +84,19 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
             // and heading checks; otherwise full search.
             val planned=preview.links.orEmpty().filter { it.size>=2 }.groupBy { it.first() to it.last() }
             fun link(a:Point,b:Point,incoming:Double?,outgoing:Double?):List<Point> =
+                // Sweep: a rolling link first, pivots in place only when none fits ([RollingLink]).
+                (if (preview.rollingLinks && incoming!=null && outgoing!=null)
+                    RollingLink.between(a,incoming,b,outgoing) { path -> routes.pathSafe(path,incoming,outgoing) } else null) ?:
                 planned[a to b]?.firstOrNull { path ->
                     routes.pathSafe(path,incoming,outgoing)
                 } ?: routes.between(a,b,incoming,outgoing)
+            val cutting=preview.cuttingPaths.filter { it.size>=2 }
+            // Sweep: passes entered later, reversed or left out rather than joined by a pivot ([SweepJoins]).
+            val sweep=if (preview.rollingLinks && !preview.mode.isSurvey) SweepJoins.arrange(cutting) { a,incoming,b,outgoing ->
+                RollingLink.between(a,incoming,b,outgoing) { path -> routes.pathSafe(path,incoming,outgoing) } != null } else null
+            sweepJoins=sweep
             val mission=requireNotNull(RoutePlanning.assemble(
-                preview.cuttingPaths.filter { it.size>=2 },::link,
+                sweep?.paths ?: cutting,::link,
                 progress={ index,total -> onPreparationProgress(tr("Checking the links · $index/$total", "Vérification des liaisons · $index/$total")) })) {
                 tr("First create a preview with non-degenerate passes", "Créez d'abord un aperçu avec des passes non dégénérées")
             }
@@ -97,7 +109,8 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
                 val cuttingIndex=mission.runningFold(-1) { k,leg -> if(leg.cutting) k+1 else k }.drop(1)
                 mission.indices.map { index ->
                     val path=if(mission[index].cutting) cuttingIndex[index] else cuttingIndex[index]+1
-                    preview.pathHeights.getOrNull(path.coerceAtMost(preview.pathHeights.lastIndex))
+                    val planned=sweep?.indices?.getOrNull(path) ?: path
+                    preview.pathHeights.getOrNull(planned.coerceAtMost(preview.pathHeights.lastIndex))
                 }
             }
             val all=mission.flatMapIndexed { index,leg -> leg.path.zipWithNext().mapNotNull { (a,b) ->
@@ -471,7 +484,7 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
             // plus the reserve, even above the low threshold; same choice as at the low threshold (finish or recharge).
             if(!s.finishing) {
                 val low=config.returnPercent.roundToInt(); val high=config.resumePercent.roundToInt()
-                val watch=ReturnReserve.threshold(low,high,FinishPolicy.neededPercent(backSeconds,config.autonomyMinutes),
+                val watch=ReturnReserve.threshold(low,high,FinishPolicy.neededPercent(backSeconds,config.autonomyMinutes*ReturnReserve.TRANSIT_AUTONOMY_FACTOR),
                     ReturnReserve.sanitize(config.returnReservePercent.roundToInt(),low))
                 if(watch>low && s.battery<=watch) {
                     if(!FinishPolicy.finishWithoutRecharge(s.battery,FinishPolicy.neededPercent(restSeconds(s.edge,s.offset),config.autonomyMinutes)))

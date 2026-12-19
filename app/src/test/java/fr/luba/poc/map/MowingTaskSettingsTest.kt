@@ -24,13 +24,13 @@ class MowingTaskSettingsTest {
 
     @Test fun storedValuesAreBoundedToTheSliders() {
         val wild = MowingTaskSettings(heightMm = 200f, speedMps = Float.NaN, mode = CoverageMode.TOUR, spacingM = 0.01f,
-            borderPasses = 9, noGoPasses = -1, chargeLow = 50f, chargeHigh = 52f).sanitized()
+            borderPasses = 15, noGoPasses = -1, chargeLow = 50f, chargeHigh = 52f).sanitized()
         // Every model (H versions up to 100 mm): the Map screen then brings it into the connected robot's range.
         assertEquals(100f, wild.heightMm)
         assertEquals(0.3f, wild.speedMps)
         assertEquals(CoverageMode.LINES, wild.mode)
         assertEquals(0.05f, wild.spacingM)
-        assertEquals(4, wild.borderPasses)
+        assertEquals("10 loops at most since Sweep (4 before)", 10, wild.borderPasses)
         assertEquals(0, wild.noGoPasses)
         assertEquals(20f, wild.chargeLow); assertEquals(90f, wild.chargeHigh)
         // Return above 80 %: brought back to 80 %, like the slider.
@@ -78,7 +78,7 @@ class MowingTaskSettingsTest {
         assertEquals(180, CoverageMode.ZAMBONI.orientationPeriod)
         // Appended at the end (Spiral after it): the names and positions of the older modes are unchanged.
         assertEquals(listOf(CoverageMode.LINES, CoverageMode.CHECKERBOARD, CoverageMode.TOUR, CoverageMode.SURVEY_GRID, CoverageMode.OPTIMIZED,
-            CoverageMode.ZAMBONI, CoverageMode.SPIRAL), CoverageMode.entries)
+            CoverageMode.ZAMBONI, CoverageMode.SPIRAL, CoverageMode.SWEEP), CoverageMode.entries)
         assertEquals("Zamboni", CoverageMode.ZAMBONI.label)
     }
 
@@ -92,7 +92,7 @@ class MowingTaskSettingsTest {
         assertEquals("SPIRAL", context.getSharedPreferences("mowing_task", 0).getString("mode", null))
         assertFalse(CoverageMode.SPIRAL.usesOrientation)
         assertFalse(CoverageMode.SPIRAL.isSurvey)
-        assertEquals(CoverageMode.entries.last(), CoverageMode.SPIRAL)
+        assertEquals(CoverageMode.entries[CoverageMode.entries.indexOf(CoverageMode.SWEEP) - 1], CoverageMode.SPIRAL)
         assertEquals("Spirale", CoverageMode.SPIRAL.label)
         assertTrue(orientationUnusedNote().contains("Spirale"))
     }
@@ -162,5 +162,18 @@ class MowingTaskSettingsTest {
         // Since 0.40.0: margin from the side of the robot, new key (the old one measured from the center).
         assertEquals(1.0, context.getSharedPreferences("planner", 0).getFloat("outer_clearance_m", 0f).toDouble(), 1e-6)
         OuterOffsetSetting.set(OuterOffsetSetting.DEFAULT_M)
+    }
+
+    /** Sweep is a route mode of its own, with up to 10 outer loops. */
+    @Test fun sweepIsAMowingModeKeptByNameWithItsLoops() {
+        val store = MowingTaskStore(context)
+        val chosen = MowingTaskSettings(mode = CoverageMode.SWEEP, borderPasses = 9)
+        assertEquals(chosen, chosen.sanitized())
+        store.write(chosen)
+        assertEquals(chosen, MowingTaskStore(context).read())
+        assertEquals("SWEEP", context.getSharedPreferences("mowing_task", 0).getString("mode", null))
+        assertTrue(CoverageMode.SWEEP.usesOrientation)
+        assertFalse(CoverageMode.SWEEP.isSurvey)
+        assertEquals(CoverageMode.entries.last(), CoverageMode.SWEEP)
     }
 }

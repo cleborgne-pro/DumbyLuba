@@ -57,6 +57,14 @@ class LegRunner(
     private val reckoning = DeadReckoning(commandDelayMs = DeadReckoning.ROUTE_COMMAND_DELAY_MS, calibration = spec.calibration,
         publishedBehindM = DeadReckoning.PUBLISHED_POINT_BEHIND_M)
     private val recharge = RouteRecharge(maxOf(spec.returnPercent, 10), maxOf(spec.returnPercent + 5, 15))
+    /** Return threshold last watched: from the robot's position with [LegSpec.returnCost], otherwise the frozen one. */
+    private var watched = recharge.low
+
+    private fun returnRequired(battery: Int, x: Double?, y: Double?): Boolean {
+        val cost = spec.returnCost; val approach = spec.baseApproach
+        watched = if (cost != null && approach != null && x != null && y != null) cost.threshold(Point(x, y), approach) else recharge.low
+        return battery <= watched
+    }
     private val trail = ArrayDeque<Point>()
     /** Pivot slide on a slope, tracked from one range of the route tracking to the next. */
     private val slide = PivotSlide()
@@ -107,7 +115,7 @@ class LegRunner(
             if (spec.dockExit) return exitDock()
             val reached = followAll(spec.from)
             if (reached >= path.size) LegResult(spec.legId, LegOutcome.DONE, path.size, calibration = calibration())
-            else LegResult(spec.legId, LegOutcome.LOW_BATTERY, reached, tr("Low battery threshold ${recharge.low} %", "Seuil bas de batterie ${recharge.low} %"), calibration = calibration())
+            else LegResult(spec.legId, LegOutcome.LOW_BATTERY, reached, tr("Low battery threshold $watched %", "Seuil bas de batterie $watched %"), calibration = calibration())
         } catch (encounter: LegEncounter) {
             if (encounter.contact != null)
                 LegResult(spec.legId, LegOutcome.CONTACT, encounter.index, encounter.message.orEmpty(), encounter.contact, calibration = calibration(), trail = recentTrail())
@@ -134,6 +142,9 @@ class LegRunner(
         val exit = DockExit(path[0].a, path[0].b)
         val begin = env.now()
         val motionProgress = MotionProgressGuard()
+        // Robot still where the exit started, and since when ([PileLeave]).
+        var exitOrigin: Point? = null; var exitSince = begin
+        val pileLeave = PileLeave()
         var exitOverlapLogged = false
         var nextSync = begin; var nextReports = begin
         var seq = 0L
@@ -147,11 +158,32 @@ class LegRunner(
             if (now >= nextReports) { env.send(commands.reports(true, periodMs = 200), "ROUTE_REPORTS_KEEP"); nextReports = now + 8000 }
             val live = view.telemetry
             NavSafety.tickFailure(now - view.devicePrevious, live.battery, live.sensorStatus, false, -1)?.let { error(it) }
-            check(SelfCheck.nominal(live.selfCheck)) { tr("Robot protection active (${live.selfCheck})", "Protection robot active (${live.selfCheck})") }
-            check(live.robotState in listOf(11, 15, 20, 39)) { tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})") }
             NavSafety.automaticPositionFailure(now - view.positionPrevious, live.x, live.y)?.let { error(it) }
             val position = Point(requireNotNull(live.x), requireNotNull(live.y))
             val reported = requireNotNull(live.heading).also { check(it.isFinite()) }
+            // Robot ignoring the exit while it charges: the firmware's own leave-dock, then the exit carries on ([PileLeave]).
+            val standing = exitOrigin ?: position.also { exitOrigin = it }
+            when (pileLeave.step(now, position, standing, exitSince, live.chargeState != null && live.chargeState != 0)) {
+                PileLeave.Step.SEND -> {
+                    env.purge(); env.send(commands.stop(), "ROUTE_DOCK_EXIT_HOLD")
+                    env.send(commands.leaveDock(), "ROUTE_DOCK_LEAVE_PILE")
+                    env.event(PileLeave.EVENT, tr("Robot not moving off its station while charging: Mammotion leave-dock requested",
+                        "Robot immobile sur sa station en charge : sortie de station Mammotion demandée"),
+                        mapOf("x" to position.x, "y" to position.y, "battery" to live.battery, "chargeState" to live.chargeState, "waitedMs" to now - exitSince))
+                    env.delay(200); continue
+                }
+                PileLeave.Step.WAIT -> { env.delay(200); continue }
+                PileLeave.Step.TIMEOUT -> error(tr("Mammotion leave-dock not finished in ${PileLeave.TIMEOUT_MS / 1000} s", "Sortie de station Mammotion non terminée en ${PileLeave.TIMEOUT_MS / 1000} s"))
+                PileLeave.Step.TOO_FAR -> error(tr("Mammotion leave-dock went further than %.1f m", "Sortie de station Mammotion allée au-delà de %.1f m").format(PileLeave.MAX_M))
+                PileLeave.Step.DONE -> {
+                    env.event(PileLeave.EVENT + "_done", tr("Off the station by the Mammotion leave-dock: straight exit carried on", "Hors de la station par la sortie Mammotion : sortie rectiligne poursuivie"),
+                        mapOf("x" to position.x, "y" to position.y, "distanceM" to position.distance(standing), "robotState" to live.robotState))
+                    motionProgress.reset(); exitOrigin = position; exitSince = now
+                }
+                PileLeave.Step.APP -> Unit
+            }
+            check(SelfCheck.nominal(live.selfCheck)) { tr("Robot protection active (${live.selfCheck})", "Protection robot active (${live.selfCheck})") }
+            check(live.robotState in listOf(11, 15, 20, 39)) { tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})") }
             if (trail.lastOrNull()?.distance(position)?.let { it > 0.03 } != false) {
                 trail.addLast(position); while (trail.size > TRAIL_POINTS) trail.removeFirst()
             }
@@ -229,7 +261,7 @@ class LegRunner(
             val start = env.view(); val startAt = env.now()
             val live = start.telemetry
             NavSafety.tickFailure(startAt - start.devicePrevious, live.battery, live.sensorStatus, true, RouteRecharge.RESERVE_PERCENT)?.let { error(it) }
-            if (recharge.returnRequired(requireNotNull(live.battery))) return from
+            if (returnRequired(requireNotNull(live.battery), live.x, live.y)) return from
         }
         val blades = spec.cutting && path[from].bladesOn
         check((from until to).all { (spec.cutting && path[it].bladesOn) == blades }) { tr("Inconsistent blade range", "Plage de lames incohérente") }
@@ -264,6 +296,9 @@ class LegRunner(
         // Long range (full border): proportional budget, at least 5 cm/s on average.
         val budgetMs = 120_000L + (meters / 0.05 * 1000).toLong()
         val motionProgress = MotionProgressGuard()
+        // First motion command of the range: rotation started progressively from standstill ([TurnStart]).
+        var motionStart = -1L
+        val pivotStall = PivotStall()
         val follower = PathFollower(path, from, to, finalArrivalM).also { it.slide = slideVelocity }
         val returnFrom = ReturnDrift.returnFrom(path, spec.baseApproach)
         // End of range confirmed by a position measured after the stop (except the base approach, followed by docking).
@@ -351,7 +386,7 @@ class LegRunner(
                         env.delay(200); continue
                     }
                 }
-                if (spec.watchBattery && recharge.returnRequired(requireNotNull(live.battery))) {
+                if (spec.watchBattery && returnRequired(requireNotNull(live.battery), published.x, published.y)) {
                     env.purge(); env.send(commands.stop(), "ROUTE_LOW_BATTERY_STOP")
                     return follower.index
                 }
@@ -422,7 +457,21 @@ class LegRunner(
                 }
                 val distance = position.distance(edge.b)
                 if (follower.index > bestIndex || distance < best - 0.03) { bestIndex = follower.index; best = distance; progressAt = now }
-                val (linear, angular) = command.linear to command.angular
+                val linear = command.linear
+                if (motionStart < 0 && (linear != 0 || command.angular != 0)) motionStart = now
+                val angular = TurnStart.limit(command.angular, now - motionStart, spec.gentleStart)
+                when (pivotStall.update(now, linear, angular, reportedHeading)) {
+                    PivotStall.Verdict.BLOCKED -> error(TurnStart.blocked(follower.index + 1))
+                    PivotStall.Verdict.RETRY -> {
+                        // Spin ignored for 3 s: stopped, then asked again from standstill (ramp restarted).
+                        env.event("route_turn_retry", tr("No rotation for ${TurnStart.STALL_MS / 1000} s: spin asked again (${pivotStall.retried}/${TurnStart.STALL_RETRIES})",
+                            "Aucune rotation depuis ${TurnStart.STALL_MS / 1000} s : pivot redemandé (${pivotStall.retried}/${TurnStart.STALL_RETRIES})"),
+                            mapOf("edge" to follower.index + 1, "x" to position.x, "y" to position.y, "heading" to reportedHeading))
+                        env.send(commands.movement(0, 0), "ROUTE_TURN_RETRY"); reckoning.sent(now, 0, 0); env.delay(TurnStart.STALL_PAUSE_MS)
+                        motionStart = -1L; progressAt = env.now(); continue
+                    }
+                    PivotStall.Verdict.TURNING -> {}
+                }
                 if (linear == 0) progressAt = now
                 check(now - progressAt < 15000) { tr("No progress for 15 s (edge ${follower.index + 1})", "Absence de progression depuis 15 s (arête ${follower.index + 1})") }
                 check(now - begin < budgetMs) { tr("Range too long: %.0f m not covered in %d s", "Plage trop longue : %.0f m non parcourus en %d s").format(meters, budgetMs / 1000) }

@@ -15,7 +15,9 @@ import fr.luba.poc.autonomy.LegOutcome
 import fr.luba.poc.autonomy.LegProgress
 import fr.luba.poc.autonomy.LegRunner
 import fr.luba.poc.autonomy.LegSpec
+import fr.luba.poc.autonomy.PivotStall
 import fr.luba.poc.autonomy.RemoteLegs
+import fr.luba.poc.autonomy.TurnStart
 import fr.luba.poc.diagnostics.*
 import fr.luba.poc.difficulty.DifficultyKind
 import fr.luba.poc.gateway.GatewayLink
@@ -294,18 +296,29 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 throw ObstacleEncounter(result.index, null, obstacles().filter { it.id in result.obstacleIds }, tr("Obstacle added on the route", "Obstacle ajouté sur le trajet"))
             }
             LegOutcome.FAILED -> {
+                // Turn refused by the robot (-2804, reported as a Bluetooth delay): back-off and gentle restart ([TurnStart]).
+                if (TurnStart.refused(result.text)) { mergeTrail(); throw RouteTurnRefused(result.index, result.text) }
                 // Off the trajectory (deviation, footprint outside the corridor): the mission can resume from the returned edge.
                 if (DriftRecovery.recoverable(result.text)) { mergeTrail(); throw RouteDrift(result.index, result.text) }
                 // Transient protection raised by the robot: the mission waits for it to clear, then resumes.
                 if (ProtectionPause.pausable(result.text)) { mergeTrail(); throw RouteProtection(result.index, result.text) }
                 // Wheels turning without moving: the mission can defer the segment ([SmartResume]).
                 if (SmartResume.blockage(result.text)) { mergeTrail(); throw RouteBlocked(result.index, result.text) }
+                // Congested Bluetooth link on the gateway, robot stop confirmed (checked above): resumed like a lost tracking.
+                if (LinkStall.transient(result.text)) { mergeTrail(); throw RouteLegLost(result.index, result.text, stall = true) }
                 error(result.text)
             }
             LegOutcome.ABORTED -> error(tr("Autonomous tracking interrupted: ${result.text}", "Suivi autonome interrompu : ${result.text}"))
         }
     }
     private var routeJob: Job? = null
+    /** Start of the current route (Unix ms): robot errors dated earlier belong to an earlier attempt ([NativeDocking.ignoredRouteError]). */
+    @Volatile internal var routeStartedAt = 0L
+    /**
+     * Places where the robot refused to turn ([TurnStart]) with their instant (elapsed ms), kept across resumes for
+     * [TURN_REFUSAL_MEMORY_MS]: a mowing resumed by hand from such a place restarts gently, and a new refusal there stops it.
+     */
+    private val turnRefusals = mutableListOf<Pair<Point, Long>>()
     /** Physical geometry of the current route, for clearance segments. */
     private var routePhysicalRoutes: TrajectoryPlanner? = null
     /** Short positioning loss ridden through during a route ([PositioningGrace]), kept from one range to the next. */
@@ -512,6 +525,9 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 SmartResume.afterRecharge(engine.edges, savedResume, engine.baseApproach, dockHeading, engine.baseApproach, dockHeading, SmartResume.linkMeters(engine.routes))
             }.getOrNull() else null
             val resume = smartResume?.checkpoint ?: savedResume
+            // New mowing limited to a part of the route ([MowRange]): linked blades OFF to its start, return after its stop.
+            val range = if (intent == RouteIntent.FOLLOW && saved == null) MowRange.of(engine.config).takeUnless { it.whole } else null
+            val rangeStart = range?.resume(engine.edges)
             smartResume?.let { choice -> event("route_smart_resume", tr("Resume from the base reordered: shortest transit", "Reprise depuis la base réordonnée : transit le plus court"),
                 mapOf("defaultTransitM" to choice.defaultTransitM, "transitM" to choice.transitM, "entryX" to choice.entry.x, "entryY" to choice.entry.y,
                     "portions" to 1 + choice.checkpoint.deferred.size)) }
@@ -524,7 +540,7 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     "radiusM" to o.radiusM, "marginM" to o.marginM, "savedMarginM" to state.value.obstacles.firstOrNull { it.id == o.id }?.marginM))
             }
             val missionPlan = if (intent == RouteIntent.FOLLOW) RobotRoute.missionEdges(engine,routeStart,requireNotNull(t.heading),physicalRoutes,
-                resume?.let { MissionResume.of(it,overlap = skipTo == null) },returnLanes) else null
+                resume?.let { MissionResume.of(it,overlap = skipTo == null) } ?: rangeStart,returnLanes) else null
             val edges = missionPlan?.edges ?: RobotRoute.actionEdges(engine,routeStart,requireNotNull(t.heading),intent,physicalRoutes,returnLanes)
             // Resume during a second pass, for example: the first remaining mowing edge gives the starting height.
             if (cutting) edges.firstNotNullOfOrNull { it.heightMm }?.let { heightMm = it }
@@ -534,6 +550,11 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     "approachX" to approach.x, "approachY" to approach.y, "radiusM" to radius,
                     "minDistanceM" to edges.filterNot { it.escape || (it.a == station || it.b == station) }.minOfOrNull { Geometry.distance(station,it.a,it.b) }))
             } ?: event("robot_route_base_zone", tr("No safety zone: station or docking axis unknown", "Aucune zone de sécurité : station ou axe d'accostage inconnu"))
+            // Sweep: what was given up rather than pivoting ([SweepJoins]).
+            engine.sweepJoins?.let { j -> event("route_sweep_joins", tr("Sweep without pivots: %.1f m of pass ends and %.1f m of passes left unmowed, %d reversed, %d pivot links left"
+                .format(java.util.Locale.ROOT, j.shortenedM, j.skippedM, j.reversed, j.pivotLinks), "Balayage sans pivot : %.1f m de bouts de passe et %.1f m de passes non tondus, %d inversées, %d liaisons à pivot restantes"
+                .format(java.util.Locale.ROOT, j.shortenedM, j.skippedM, j.reversed, j.pivotLinks)),
+                mapOf("shortenedM" to j.shortenedM, "skippedM" to j.skippedM, "reversed" to j.reversed, "pivotLinks" to j.pivotLinks)) }
             // Manoeuvres of the route (rolling U-turns, loops, curves) with their planned duration: the field log compares
             // directly with the execution bench ([RouteManoeuvres], turn tracking plan step C5).
             RouteManoeuvres.find(edges).takeIf { it.isNotEmpty() }?.let { manoeuvres ->
@@ -555,6 +576,7 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             val initialTrail = resume?.let { r -> state.value.robotRoute.trail.takeIf { routeTrailMission == r.startedAt && it.isNotEmpty() }
                 ?: trailStore.read(robotId, r.startedAt) }.orEmpty()
             routeTrailMission = null
+            routeStartedAt = Clock.now()
             if (resume != null) event("mission_trail_restored", tr("Trail of the interrupted mowing kept", "Trace de la tonte interrompue conservée"), mapOf("points" to initialTrail.size))
             update { it.copy(robotRoute=RobotRouteUi(trail=initialTrail,running=true,started=true,phase=RoutePhase.FOLLOWING,heightMm=heightMm,cutHeights=if (cutting) engine.preview.cutHeights else emptyList(),returnPercent=recharge.low,resumePercent=recharge.high,count=edges.size,planned=listOf(Point(requireNotNull(t.x),requireNotNull(t.y)))+edges.map { edge -> edge.b },status=tr("DumbyLuba BLE control", "Pilotage DumbyLuba BLE"))) }
             event("robot_route_start",tr("Simulated route applied through manual commands", "Trajet simulé appliqué par commandes manuelles"),mapOf("cutting" to cutting,"intent" to intent.name,"linearSpeedRaw" to PathFollower.linearFor(state.value.trajectorySpeedPercent),"returnPercent" to recharge.low,"resumePercent" to recharge.high,"heightMm" to heightMm,"edges" to edges.map { edge -> mapOf("fromX" to edge.a.x,"fromY" to edge.a.y,"toX" to edge.b.x,"toY" to edge.b.y,"cutting" to edge.cutting) }))
@@ -572,7 +594,11 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     ?: MissionCheckpoint(robotId, MissionProgress.mapKey(engine.map), engineFingerprint, engine.edges.size, engine.preview,
                         cutting, heightMm, recharge.low, recharge.high, totalMeters = MissionProgress.totalCuttingMeters(engine.edges), startedAt = now,
                         avoidance = planningAvoidance ?: MissionAvoidance.of(state.value.difficulties), bladeZones = engine.bladeZones,
-                        base = missionBase(engine))
+                        base = missionBase(engine)).let { fresh -> range?.checkpoint(engine.edges, fresh) ?: fresh }
+                range?.let { r -> event("mission_range", tr("Part of the route: ${Math.round(r.startPercent)} % to ${Math.round(r.stopPercent)} %",
+                    "Partie du trajet : ${Math.round(r.startPercent)} % à ${Math.round(r.stopPercent)} %"),
+                    mapOf("startPercent" to r.startPercent, "stopPercent" to r.stopPercent, "edge" to checkpoint.edge,
+                        "endEdge" to checkpoint.activeEnd?.edge, "skippedMeters" to checkpoint.skippedMeters, "totalMeters" to checkpoint.totalMeters)) }
                 routeCheckpoint = checkpoint; routePlan = missionPlan; routeEngineEdges = engine.edges
                 checkpointEngine = engine
                 routeTrailMission = checkpoint.startedAt
@@ -673,18 +699,28 @@ internal class RouteOrchestrator(private val host: RobotBle) {
         val routeBaseZone = engine.routes.baseSafety?.let { (station,_,radius) -> ReturnDrift.BaseZone(station,radius) }
         // Pivot slip on slopes, tracked from one range to the next (same rule as the gateway).
         val routeSlide = PivotSlide()
+        /** Next ranges start their rotation gently ([LegSpec.gentleStart]): after a turn refused by the robot, until a run ends normally. */
+        var gentleStartNext = t.x != null && t.y != null && Point(t.x, t.y).let { here ->
+            val now = SystemClock.elapsedRealtime()
+            turnRefusals.any { (at, instant) -> now - instant <= TURN_REFUSAL_MEMORY_MS && at.distance(here) < TurnStart.SAME_SPOT_M } }
         val speedCaps = PathSpeedCaps { missionRoutes.speedZones }
         /** Follows path[from until to) with a single blade state, without STOP at aligned vertices.
          * Returns the index reached: `to` if the range is finished, otherwise the edge interrupted by the battery. */
-        /** Battery points needed to return from the robot's position ([FinishPolicy]); null without a mowing measurement. */
-        fun returnNeed(): Double? {
-            if (intent!=RouteIntent.FOLLOW) return null
+        /**
+         * Return cost as a function of the position ([ReturnCost], [FinishPolicy]): runtime from the mowing, duration factor
+         * of a drive back ([ReturnReserve.RETURN_TIME_FACTOR]); null without a mowing measurement or outside a mowing.
+         */
+        fun returnCost(): ReturnCost? {
+            if (intent!=RouteIntent.FOLLOW || lowWatch!=recharge.low) return null
             val record=state.value.mowingRecord ?: return null
+            val (autonomy,_)=MowingCalibration.finishModel(record)
+            return ReturnCost.of(recharge.low,recharge.high,returnReserve,autonomy,record.speedMps,returnDetour,engine.base.distance(engine.baseApproach))
+        }
+        /** Battery points needed to return from the robot's position; null without a mowing measurement. */
+        fun returnNeed(): Double? {
+            val cost=returnCost() ?: return null
             val t=state.value.telemetry
-            val here=Point(t.x ?: return null, t.y ?: return null)
-            val meters=ReturnReserve.returnMeters(here.distance(engine.baseApproach), returnDetour, engine.base.distance(engine.baseApproach))
-            val (autonomy,factor)=MowingCalibration.finishModel(record)
-            return runCatching { FinishPolicy.neededPercent(FinishPolicy.restSeconds(meters,record.speedMps,factor),autonomy) }.getOrNull()
+            return cost.needPercent(Point(t.x ?: return null, t.y ?: return null).distance(engine.baseApproach))
         }
         /** Threshold watched now: the low threshold raised by the return reserve (refreshed every 5 s), or the finish floor. */
         fun batteryWatch(): Int {
@@ -750,6 +786,10 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             val motionProgress=MotionProgressGuard()
             // Slip map re-read on every range: pivots already measured during the mission are used right away.
             val follower=PathFollower(path,from,to,finalArrivalM).also { it.slide = difficulties.slideVelocity(); routeReckoning.slide = it.slide }
+            // First motion command of the range: rotation started progressively from standstill ([TurnStart]).
+            var motionStart=-1L
+            val pivotStall=PivotStall()
+            val gentle=gentleStartNext
             val manoeuvreStats = ManoeuvreStats(path)
             val returnFrom=ReturnDrift.returnFrom(path,engine.baseApproach)
             // End of range confirmed by a position measured after the stop (except the base approach,
@@ -891,7 +931,21 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 }
                 val distance = position.distance(edge.b)
                 if (follower.index > bestIndex || distance < best-0.03) { bestIndex=follower.index; best=distance; progressAt=now }
-                val (linear,angular) = command.linear to command.angular
+                val linear = command.linear
+                if (motionStart<0 && (linear!=0 || command.angular!=0)) motionStart=now
+                val angular = TurnStart.limit(command.angular,now-motionStart,gentle)
+                when (pivotStall.update(now,linear,angular,reportedHeading)) {
+                    PivotStall.Verdict.BLOCKED -> throw RouteTurnRefused(follower.index,TurnStart.blocked(follower.index+1))
+                    PivotStall.Verdict.RETRY -> {
+                        // Spin ignored for 3 s: stopped, then asked again from standstill (ramp restarted).
+                        event("route_turn_retry",tr("No rotation for ${TurnStart.STALL_MS/1000} s: spin asked again (${pivotStall.retried}/${TurnStart.STALL_RETRIES})",
+                            "Aucune rotation depuis ${TurnStart.STALL_MS/1000} s : pivot redemandé (${pivotStall.retried}/${TurnStart.STALL_RETRIES})"),
+                            mapOf("edge" to follower.index+1,"x" to position.x,"y" to position.y,"heading" to reportedHeading))
+                        host.send(commands.movement(0,0),"ROUTE_TURN_RETRY"); routeReckoning.sent(now,0,0); delay(TurnStart.STALL_PAUSE_MS)
+                        motionStart=-1L; progressAt=SystemClock.elapsedRealtime(); continue
+                    }
+                    PivotStall.Verdict.TURNING -> {}
+                }
                 if (linear == 0) progressAt=now
                 if (now-progressAt >= 15000) throw RouteBlocked(follower.index,tr("No progress for 15 s (edge ${follower.index+1})", "Absence de progression depuis 15 s (arête ${follower.index+1})"))
                 check(now-begin < budgetMs) { tr("Range too long: %.0f m not covered in %d s", "Plage trop longue : %.0f m non parcourus en %d s").format(meters,budgetMs/1000) }
@@ -971,7 +1025,8 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     val spec = LegSpec(legs.nextLegId(), routeId, from, cutting, shown, watchBattery, departure, lastArrivalM,
                         heightMm, state.value.trajectorySpeedPercent.coerceIn(10, 100), if (watchBattery) { calibrateReturn(); batteryWatch() } else lowWatch, engine.baseApproach, guardId, physicalId,
                         calibration.saved(), knownObstacles(), sampling = shown && signalSurveys.surveyContours.isNotEmpty(), baseZone = routeBaseZone,
-                        slideField = difficulties.slideFor(path), speedCaps = speedCaps.of(path).take(LegSpec.MAX_SPEED_CAPS)).fitted {
+                        slideField = difficulties.slideFor(path), speedCaps = speedCaps.of(path).take(LegSpec.MAX_SPEED_CAPS), gentleStart = gentleStartNext,
+                        returnCost = if (watchBattery) returnCost() else null).fitted {
                         event("gateway_speed_caps_dropped", tr("Speed limits too large for the gateway: set speed everywhere", "Limites de vitesse trop volumineuses pour la passerelle : vitesse réglée partout")) }
                     // Obstacle list too long for one frame: tracked from here rather than a send that would cut the link.
                     if (spec.encode().size > LegFrames.MAX_PAYLOAD) {
@@ -980,6 +1035,10 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     }
                     return runRemoteLeg(link, spec, path, obstacles = { dockFitted(state.value.obstacles + discovered) },
                         planned = { plannedObstacles }, originOf = { index -> routeOrigins?.get(index) ?: index })
+                } catch (cut: RemoteLegs.UploadCut) {
+                    // Wi-Fi cut during the upload: sent again on the new connection.
+                    if (attempt >= 4) throw cut
+                    event("gateway_upload_resend", tr("Gateway link cut during the upload: route sent again", "Liaison passerelle coupée pendant l'envoi : trajet renvoyé"))
                 } catch (refused: RemoteLegs.RefusedLeg) {
                     // Route forgotten by the gateway (restarted): a single new send.
                     if (attempt >= 2) throw refused
@@ -1101,13 +1160,14 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 host.send(commands.stop(),"ROUTE_DOCK_ZERO")
                 host.send(commands.returnToDock(),"ROUTE_NATIVE_DOCK",nativeReturn=true)
             }
-            val requestedAt=SystemClock.elapsedRealtime()
+            var attempt=1
+            var requestedAt=SystemClock.elapsedRealtime()
             update { it.copy(nativeReturnStatus=tr("Docking through the Mammotion return requested", "Accostage par le retour Mammotion demandé")) }
             if (!alreadyDocking) event("native_return_request",tr("Docking through the official Mammotion return from the approach point", "Accostage par le retour officiel Mammotion depuis le point d'approche"),
                 mapOf("robotState" to live.robotState,"battery" to live.battery,"x" to position.x,"y" to position.y,
                     "approachDistanceM" to position.distance(engine.baseApproach)))
             // Already in progress: NativeDocking requires a later report, so the request is dated just before.
-            val watch=NativeDocking(if (alreadyDocking) requestedAt-1 else requestedAt)
+            var watch=NativeDocking(if (alreadyDocking) requestedAt-1 else requestedAt)
             while (true) {
                 check(state.value.ready && !closing && log.healthy) { tr("Link lost during Mammotion docking: check the robot", "Liaison perdue pendant l'accostage Mammotion : vérifier le robot") }
                 val now=SystemClock.elapsedRealtime()
@@ -1120,8 +1180,22 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     NativeDocking.Step.Returning -> update { it.copy(nativeReturnStatus=tr("Mammotion docking in progress", "Accostage Mammotion en cours")) }
                     NativeDocking.Step.Waiting -> Unit
                     is NativeDocking.Step.Failed -> {
-                        event("native_return_failed",step.reason,mapOf("robotState" to current.robotState,"chargeState" to current.chargeState))
-                        error(step.reason)
+                        val away=current.x?.let { x -> current.y?.let { y -> Point(x,y).distance(engine.baseApproach) } }
+                        event("native_return_failed",step.reason,mapOf("robotState" to current.robotState,"chargeState" to current.chargeState,
+                            "attempt" to attempt,"approachDistanceM" to away))
+                        if (!NativeDocking.retry(step,attempt,away)) error(step.reason)
+                        // The robot gave up (-1203) but is still in front of the base: ask again.
+                        attempt++
+                        routeStatus(RoutePhase.DOCKING,tr("Docking failed · trying again ($attempt/${NativeDocking.MAX_ATTEMPTS})", "Accostage échoué · nouvel essai ($attempt/${NativeDocking.MAX_ATTEMPTS})"))
+                        delay(NativeDocking.RETRY_PAUSE_MS)
+                        check(state.value.ready && !closing && log.healthy) { tr("Link lost during Mammotion docking: check the robot", "Liaison perdue pendant l'accostage Mammotion : vérifier le robot") }
+                        host.purgeQueuedCommands()
+                        host.send(commands.stop(),"ROUTE_DOCK_ZERO")
+                        host.send(commands.returnToDock(),"ROUTE_NATIVE_DOCK",nativeReturn=true)
+                        requestedAt=SystemClock.elapsedRealtime()
+                        watch=NativeDocking(requestedAt)
+                        event("native_return_retry",tr("Docking through the official Mammotion return asked again", "Accostage par le retour officiel Mammotion redemandé"),
+                            mapOf("attempt" to attempt,"approachDistanceM" to away))
                     }
                 }
                 delay(300)
@@ -1651,16 +1725,28 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             return recoverDrift(RouteDrift(pause.index,pause.message ?: tr("Protection cleared", "Protection levée")),protection=true)
         }
         var lostLegRecoveries=0
+        var linkStallRecoveries=0
         /**
          * Tracking lost by the gateway ([RouteLegLost]): start order lost in a Wi-Fi outage (return at the low
          * threshold on 10-15, 16:15:10) or gateway restarted; robot stopped by it. Same resume as after a trajectory
          * exit, from the real pose and without skipped cutting. Returns the resume edge.
          */
         suspend fun recoverLostLeg(lost: RouteLegLost): Int {
-            check(lostLegRecoveries < MAX_LOST_LEG_RECOVERIES) { tr("${lost.message}: $MAX_LOST_LEG_RECOVERIES resumes already done, link too unstable", "${lost.message} : $MAX_LOST_LEG_RECOVERIES reprises déjà faites, liaison trop instable") }
-            lostLegRecoveries++
-            event("route_lost_leg_recovery",tr("Tracking lost by the gateway: resuming from the robot's real position", "Suivi perdu par la passerelle : reprise depuis la position réelle du robot"),
-                mapOf("edge" to lost.index,"count" to lostLegRecoveries))
+            if (lost.stall) {
+                // Congested gateway Bluetooth with the robot stop confirmed: its own budget, and a pause for the queue to drain.
+                check(linkStallRecoveries < LinkStall.MAX_RESUMES) { tr("${lost.message}: ${LinkStall.MAX_RESUMES} resumes already done, link too unstable", "${lost.message} : ${LinkStall.MAX_RESUMES} reprises déjà faites, liaison trop instable") }
+                linkStallRecoveries++
+                event("route_link_stall_recovery",tr("Gateway Bluetooth congested, robot stopped: resuming from the robot's real position", "Bluetooth de la passerelle saturé, robot arrêté : reprise depuis la position réelle du robot"),
+                    mapOf("edge" to lost.index,"count" to linkStallRecoveries,"reason" to lost.message,"settleMs" to LinkStall.SETTLE_MS))
+                routeStatus(RoutePhase.FOLLOWING,tr("${lost.message} · robot stopped, resuming in ${LinkStall.SETTLE_MS / 1000} s", "${lost.message} · robot arrêté, reprise dans ${LinkStall.SETTLE_MS / 1000} s"))
+                // The gateway's write queue drains first: resuming at once would hit the same congestion.
+                delay(LinkStall.SETTLE_MS)
+            } else {
+                check(lostLegRecoveries < MAX_LOST_LEG_RECOVERIES) { tr("${lost.message}: $MAX_LOST_LEG_RECOVERIES resumes already done, link too unstable", "${lost.message} : $MAX_LOST_LEG_RECOVERIES reprises déjà faites, liaison trop instable") }
+                lostLegRecoveries++
+                event("route_lost_leg_recovery",tr("Tracking lost by the gateway: resuming from the robot's real position", "Suivi perdu par la passerelle : reprise depuis la position réelle du robot"),
+                    mapOf("edge" to lost.index,"count" to lostLegRecoveries))
+            }
             // Robot reports resumed after reconnection: waited for (10 s at most) before the confirmed stop and the link.
             val deadline=SystemClock.elapsedRealtime()+10_000
             while (gatewayOutageSince!=0L || runCatching { freshState() }.isFailure) {
@@ -1668,6 +1754,44 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 delay(300)
             }
             return recoverDrift(RouteDrift(lost.index,lost.message ?: tr("Tracking lost by the gateway", "Suivi perdu par la passerelle")),protection=true)
+        }
+        /**
+         * Turn refused by the robot ([RouteTurnRefused]): a second refusal at the same place stops the mission saying the
+         * robot looks stuck; otherwise blades OFF, straight back-off, then the same resume as after a trajectory exit,
+         * rotation gentle.
+         */
+        suspend fun recoverTurnRefusal(refused: RouteTurnRefused): Int {
+            bladesOff()
+            val live=freshState()
+            val position=Point(requireNotNull(live.x),requireNotNull(live.y))
+            val heading=routeReckoning.heading(requireNotNull(live.heading))
+            val now=SystemClock.elapsedRealtime()
+            turnRefusals.removeAll { now-it.second>TURN_REFUSAL_MEMORY_MS }
+            val aheadPoint=TurnStart.obstacleAhead(position,heading,dockFitted(state.value.obstacles+presumedObstacles+discovered).map { Point(it.x,it.y) })
+            val refusal=TurnStart.refusal(turnRefusals.map { it.first },position,aheadPoint?.distance(position))
+            turnRefusals.add(position to now)
+            event("route_turn_refused",tr("Robot refused to turn (error ${TurnStart.CODE})", "Le robot a refusé de tourner (erreur ${TurnStart.CODE})"),
+                mapOf("edge" to refused.index,"x" to position.x,"y" to position.y,"heading" to heading,"count" to turnRefusals.size,
+                    "reason" to refused.message,"stopped" to (refusal!=null)))
+            refusal?.let { error(it) }
+            gentleStartNext=true
+            // Straight back-off of the set length ([TurnBackOffSetting]), shortened to what the map allows behind the robot.
+            val physical=routePhysicalRoutes ?: missionRoutes
+            val wanted=TurnBackOffSetting.meters
+            val rad=Math.toRadians(heading)
+            val behind=listOf(Point(position.x-(wanted+0.2)*cos(rad),position.y-(wanted+0.2)*sin(rad)),position)
+            val target=ObstacleBypass.backOffCandidates(physical,position,heading,behind,wanted).lastOrNull()
+            event("route_turn_refused_back_off",tr("Back-off after the refused turn", "Recul après le refus de tourner"),
+                mapOf("wantedM" to wanted,"possibleM" to target?.distance(position),"obstacleAheadM" to aheadPoint?.distance(position)))
+            routeStatus(RoutePhase.FOLLOWING,TurnStart.recovering(target?.distance(position) ?: 0.0,aheadPoint?.distance(position)))
+            if (target!=null) try {
+                safetyTests.reverseStraight(position,target,heading,physical,heightMm,"ROUTE",recovering=true,degreesPerUnit=routeReckoning.degreesPerUnit)
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (failed: Exception) {
+                // Back-off interrupted (slip, protection): the gentle turn is still tried from where the robot is.
+                event("route_turn_refused_back_off",tr("Back-off after the refused turn not finished: ${failed.message}", "Recul après le refus de tourner non terminé : ${failed.message}"))
+            }
+            return recoverDrift(RouteDrift(refused.index,tr("Turn refused by the robot (error ${TurnStart.CODE})", "Rotation refusée par le robot (erreur ${TurnStart.CODE})")),protection=true)
         }
         /**
          * Station route (return to base at the low threshold, resume towards the interrupted point after the high
@@ -1690,6 +1814,7 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                         catch (drift: RouteDrift) { recoverDrift(drift) }
                         catch (pause: RouteProtection) { pauseForProtection(pause) }
                         catch (lost: RouteLegLost) { recoverLostLeg(lost) }
+                        catch (refused: RouteTurnRefused) { recoverTurnRefusal(refused) }
                         catch (blocked: RouteBlocked) { try { avoidObstacle(stallEncounter(blocked)) } catch (drift: RouteDrift) { recoverDrift(drift) } }
                 }
             } finally {
@@ -1729,7 +1854,9 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     catch (drift: RouteDrift) { index=recoverDrift(drift); continue }
                     catch (pause: RouteProtection) { index=pauseForProtection(pause); continue }
                     catch (lost: RouteLegLost) { index=recoverLostLeg(lost); continue }
+                    catch (refused: RouteTurnRefused) { index=recoverTurnRefusal(refused); continue }
                     catch (blocked: RouteBlocked) { index=try { avoidObstacle(stallEncounter(blocked)) } catch (drift: RouteDrift) { recoverDrift(drift) }; continue }
+                gentleStartNext=false
                 if (reached>=routeEdges.size) {
                     index=reached
                 } else {

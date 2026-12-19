@@ -147,7 +147,15 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
     private val productPreferences = app.getSharedPreferences("robot_product_type", 0)
     private fun storedProductType(id: String?): String? = id?.let { productPreferences.getString(it, null) }
     /** Local map corrections: phone overlay, never sent to the robot nor written to the Mammotion cache. */
-    private val correctionStore = MapCorrectionStore(app.filesDir)
+    /** Area renamed in the app ([AreaNames]), whatever its source; the maps take the name at once. */
+    fun renameArea(id: Long, name: String, outline: List<Point>): Boolean {
+        val ok = AreaNames.rename(id, name, outline)
+        event("area_renamed", if (ok) tr("Area renamed in the app", "Zone renommée dans l'app") else tr("Area name could not be saved", "Le nom de la zone n'a pas pu être enregistré"),
+            mapOf("id" to id, "ok" to ok))
+        if (ok) update { it.withMammotionMap(it.mammotionMap) }
+        return ok
+    }
+    private val correctionStore = MapCorrectionStore(app.filesDir).also { AreaNames.load(app.filesDir) }
     private val mutable = MutableStateFlow(RobotUi(signalSurvey = restoredId?.let(signalSurveys::stored) ?: SignalSurvey(), lastKnown = restoredPosition,
         missionCheckpoint = restoredId?.let(checkpointStore::read), pointResume = restoredId?.let(pointResumeStore::read),
         motorWatchdog = watchdogResult(restoredId), productType = storedProductType(restoredId),
@@ -255,6 +263,9 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
     private var reconnectMark = 0L
     private var reconnectAttempts = 0
     private var reconnectTimer: Job? = null
+    /** The automatic reconnection is still trying: alerts about the lost link wait for it ([RobotAlertCenter]). */
+    internal fun linkRetryPending(): Boolean = wantLink && !closing && !state.value.ready &&
+        (reconnectTimer?.isActive == true || gatt != null || gatewayFailures > 0) && reconnectAttempts <= MAX_RECONNECTS
     private var watchdog = TelemetryWatchdog()
     private var started = 0L
     internal var lastTelemetry = 0L
@@ -802,6 +813,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
                 // Reception resumed at a message start: the BluFi assembler from before the cut is discarded.
                 blufi = Blufi(); watchdog.recordValidReport(SystemClock.elapsedRealtime())
                 update { it.copy(gatewayOutage = false) }
+                legs.linkResumed()
             }
         }
         override fun onLegFrame(link: RobotLink, type: Int, payload: ByteArray) = dispatch(link) { legs.onFrame(type, payload) }
@@ -971,7 +983,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
             watchdog.recordValidReport(lastTelemetry)
             alertMonitor.report()
             alertLastTelemetryAt = lastTelemetry
-            if (alertLinkFault && !alertMonitor.communicationLost) alerts.alert(AlertKind.RECOVERY, Severity.INFO)
+            if (alertLinkFault && !alertMonitor.communicationLost || alertMonitor.severity(AlertKind.GATEWAY_LOST) != null) alerts.linkRestored()
             alertMonitor.condition(AlertKind.GATEWAY_LOST, null) { _, _ -> }
             alertLinkFault = false
             alertCommunicationExpected = true
@@ -1011,7 +1023,11 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         }
         if(BumperEvents.confirmsContact(error) || BumperEvents.latchedFault(error)) alertMonitor.bumper(SystemClock.elapsedRealtime(), BumperEvents.latchedFault(error)) { kind, severity -> alerts.alert(kind, severity, tr("Collision / robot fault ${error.code}", "Collision / défaut robot ${error.code}")) }
 
-        if (state.value.robotRoute.running && !remoteLegActive) {
+        val dockError = state.value.robotRoute.running && NativeDocking.ignoredRouteError(error.code, error.timestamp, routes.routeStartedAt,
+            state.value.robotRoute.phase == RoutePhase.DOCKING)
+        if (dockError) event("recharge_error_handled", tr("Robot error ${error.code} left to the docking (retried) or older than this route", "Erreur robot ${error.code} laissée à l'accostage (nouvel essai) ou antérieure à ce trajet"),
+            mapOf("code" to error.code, "robotErrorTime" to error.timestamp, "routeStartedAt" to routes.routeStartedAt, "phase" to state.value.robotRoute.phase.name))
+        if (state.value.robotRoute.running && !remoteLegActive && !dockError) {
             val contact = BumperEvents.confirmsContact(error)
             // Proposal first: it uses the route's fused heading, cleared by the STOP.
             if (contact) safetyTests.proposeRouteCollision()
@@ -2050,7 +2066,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         val NOTIFY: UUID = UUID.fromString("0000ff02-0000-1000-8000-00805f9b34fb")
         val CCC: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         /** Maximum distance to the approach point for handing docking over to the Mammotion return. */
-        const val NATIVE_HANDOFF_APPROACH_M = 0.20
+        const val NATIVE_HANDOFF_APPROACH_M = fr.luba.poc.autonomy.OrphanDock.APPROACH_M
         /** Outside working hours, the robot is brought back only if it is farther than this from the base (m). */
         const val WORK_WINDOW_OUTSIDE_M = 1.0
         /** After a stop requested during autonomous tracking, how long a dropped Wi-Fi link is still re-established to deliver the order. */

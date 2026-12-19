@@ -44,4 +44,30 @@ class NativeDockingTest {
         assertTrue(NativeDocking.settled(11))
         assertTrue(NativeDocking.settled(15))
     }
+
+    /** The robot gave up (-1203) 6 cm from the approach point; asking again from there docked. */
+    @Test fun aGiveUpInFrontOfTheBaseIsAskedAgainATimeoutIsNot() {
+        val stopped = NativeDocking(requestedAt = 0)
+        stopped.observe(1000, 900, 14, 0)
+        stopped.observe(10_000, 9_900, 11, 0)
+        val gaveUp = stopped.observe(16_000, 15_900, 11, 0) as NativeDocking.Step.Failed
+        assertTrue(NativeDocking.retry(gaveUp, 1, 0.06))
+        assertTrue(NativeDocking.retry(gaveUp, NativeDocking.MAX_ATTEMPTS - 1, 0.06))
+        assertFalse("attempts used up", NativeDocking.retry(gaveUp, NativeDocking.MAX_ATTEMPTS, 0.06))
+        assertFalse("wandered off", NativeDocking.retry(gaveUp, 1, 1.5))
+        assertFalse("position unknown", NativeDocking.retry(gaveUp, 1, null))
+        val slow = NativeDocking(requestedAt = 0)
+        slow.observe(1000, 900, 14, 0)
+        val timeout = slow.observe(6 * 60_000L, 6 * 60_000L - 100, 14, 0) as NativeDocking.Step.Failed
+        assertFalse(NativeDocking.retry(timeout, 1, 0.06))
+    }
+
+    /** A -1203 read five minutes late stopped the resumed mowing; during the docking the watch decides. */
+    @Test fun rechargeFailedOnlyStopsARouteWhenItIsNewAndNotDocking() {
+        val started = 1796120551000L
+        assertTrue("older than the route", NativeDocking.ignoredRouteError(-1203, 1796120222L, started, docking = false))
+        assertTrue("while docking", NativeDocking.ignoredRouteError(-1203, 1796120600L, started, docking = true))
+        assertFalse("new, not docking", NativeDocking.ignoredRouteError(-1203, 1796120600L, started, docking = false))
+        assertFalse("another error", NativeDocking.ignoredRouteError(-1300, 1796120222L, started, docking = true))
+    }
 }

@@ -1,12 +1,14 @@
 package fr.luba.poc.gateway
 
 import fr.luba.poc.BuildConfig
+import fr.luba.poc.Clock
 import fr.luba.poc.i18n.I18n
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.PhoneGravity
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -128,7 +130,12 @@ object GatewayProtocol {
     const val CONFIG = 0x61
 
     // Both directions
+    /** Keep-alive; from the pilot it carries the pilot's wall clock (8 bytes, [pilotPing]), read by [PilotClock]. */
     const val PING = 0x50
+
+    fun pilotPing(now: Long = Clock.now()): ByteArray = ByteBuffer.allocate(8).putLong(now).array()
+    /** Pilot's clock carried by a [PING], null from an older pilot (empty ping). */
+    fun pingTime(frame: Frame): Long? = if (frame.payload.size == 8) ByteBuffer.wrap(frame.payload).long else null
 
     class Frame(val type: Int, val payload: ByteArray = ByteArray(0)) {
         fun text() = payload.toString(Charsets.UTF_8)
