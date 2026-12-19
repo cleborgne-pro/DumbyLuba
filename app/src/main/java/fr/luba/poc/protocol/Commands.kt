@@ -46,6 +46,23 @@ class Commands(private val userAccount: Int = 0, val navReceiver: MsgDevice = Ms
         /** Joystick: 100 % = actual ceiling of the official rocker (≈ 1 m/s, ≈ 45 °/s). */
         const val JOYSTICK_MAX_LINEAR = PROTOCOL_MAX_LINEAR
         const val JOYSTICK_MAX_ANGULAR = PROTOCOL_MAX_ANGULAR
+        /** Headlamp parameter ids of the Mammotion app (PyMammotion `media.py`). */
+        const val HEADLAMP_ON_IDS = 1125
+        const val HEADLAMP_OFF_IDS = 1127
+        const val HEADLAMP_READ_IDS = 1126
+        /**
+         * Above the 0..100 the robot reports: with the manual switch alone the lights came on dim and stayed dim;
+         * brightness 100 was slightly better; 255 lights them fully from the start and they stay bright, like during a
+         * Mammotion return to charge. The robot still reads back power_ctrl_on, brightness 100.
+         */
+        const val HEADLAMP_BRIGHTNESS = 255
+
+        /**
+         * The manual headlamp switch sent by [headlamp], and only it: on/off ids, `lamp_power_ctrl` 2, brightness (if
+         * any) 0..[HEADLAMP_BRIGHTNESS]. Automatic night mode (1121) and other lamp settings stay refused.
+         */
+        fun manualHeadlamp(lamp: SetHeadlamp): Boolean = lamp.lampPowerCtrl == 2 &&
+            lamp.setIds in setOf(HEADLAMP_ON_IDS, HEADLAMP_OFF_IDS) && (!lamp.ctrlLampBright || lamp.lampBright in 0..HEADLAMP_BRIGHTNESS)
     }
     private var sequence = 0
     private fun envelope(type: MsgCmdType, receiver: MsgDevice, now: Long): LubaMsg.Builder {
@@ -232,6 +249,28 @@ class Commands(private val userAccount: Int = 0, val navReceiver: MsgDevice = Ms
             .build().toByteArray()
 
     /** Video encoder restart (PyMammotion `refresh_fpv`), every 3 s when the robot streams over 4G. */
+    /**
+     * Headlamp, manual switch (PyMammotion `set_car_manual_light`): `set_ids` 1125 on / 1127 off, `lamp_power_ctrl` 2.
+     * Multimedia module, like the camera: no movement or blade command.
+     *
+     * On also forces the lamp on at full brightness (`lamp_ctrl` power_on, `lamp_bright` [HEADLAMP_BRIGHTNESS]): with
+     * the manual switch alone the robot reported `lamp_ctrl` power_ctrl_on, brightness 100, yet the driving lights
+     * stayed dim while the robot was ready and only lit fully during a Mammotion task.
+     */
+    fun headlamp(on: Boolean, now: Long = Clock.now()): ByteArray =
+        envelope(MsgCmdType.MSG_CMD_TYPE_MUL, MsgDevice.SOC_MODULE_MULTIMEDIA, now)
+            .setMul(SocMul.newBuilder().setSetLamp(SetHeadlamp.newBuilder()
+                .setSetIds(if (on) HEADLAMP_ON_IDS else HEADLAMP_OFF_IDS).setLampPowerCtrl(2)
+                .setLampManualCtrl(if (on) lamp_manual_ctrl_sta.manual_power_on else lamp_manual_ctrl_sta.manual_power_off)
+                .apply { if (on) setLampCtrl(lamp_ctrl_sta.power_on).setCtrlLampBright(true).setLampBright(HEADLAMP_BRIGHTNESS) }))
+            .build().toByteArray()
+
+    /** Headlamp manual state read (PyMammotion `get_car_light(1126)`): answered by `get_lamp_rsp`. */
+    fun headlampRead(now: Long = Clock.now()): ByteArray =
+        envelope(MsgCmdType.MSG_CMD_TYPE_MUL, MsgDevice.SOC_MODULE_MULTIMEDIA, now)
+            .setMul(SocMul.newBuilder().setGetLamp(GetHeadlamp.newBuilder().setGetIds(HEADLAMP_READ_IDS)))
+            .build().toByteArray()
+
     fun refreshFpv(now: Long = Clock.now()): ByteArray =
         envelope(MsgCmdType.MSG_CMD_TYPE_MUL, MsgDevice.SOC_MODULE_MULTIMEDIA, now)
             .setMul(SocMul.newBuilder().setReqEncode(MulSetEncode.newBuilder().setEncode(true)))

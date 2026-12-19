@@ -13,7 +13,7 @@ import org.locationtech.jts.geom.GeometryFactory
 import org.locationtech.jts.operation.union.UnaryUnionOp
 
 /** Navigation within the mapped surface, never a shortcut through a hole. */
-class TrajectoryPlanner(private val map: RobotMap, private val margin: Double, private val holes: List<List<Point>>, private val accesses: List<List<Point>> = emptyList(), val robot: RobotEnvelope = RobotEnvelope.LUBA2, private val recordedBoundary: Boolean = false, private val limitCenter: Point? = null, private val limitRadius: Double? = null, private val curveSegments: Int = 8,
+class TrajectoryPlanner(private val map: RobotMap, private val margin: Double, private val holes: List<List<Point>>, private val accesses: List<List<Point>> = emptyList(), val robot: RobotEnvelope = RobotEnvelope.active, private val recordedBoundary: Boolean = false, private val limitCenter: Point? = null, private val limitRadius: Double? = null, private val curveSegments: Int = 8,
     /** Areas forbidden to routes (robot centre) but not to docking manoeuvres checked by the physical
      * envelope: safety zone around the base. */
     private val routingExclusions: List<List<Point>> = emptyList(),
@@ -59,9 +59,9 @@ class TrajectoryPlanner(private val map: RobotMap, private val margin: Double, p
         /** Minimum distance between the chassis side and a DANGER boundary portion in transit (m). */
         const val DANGER_TRANSIT_MARGIN_M = 0.8
         /** Robot centre distance kept from a DANGER portion in transit: half a width plus [DANGER_TRANSIT_MARGIN_M]. */
-        fun dangerCenterDistance(robot: RobotEnvelope = RobotEnvelope.LUBA2): Double = robot.halfWidthM + DANGER_TRANSIT_MARGIN_M
+        fun dangerCenterDistance(robot: RobotEnvelope = RobotEnvelope.active): Double = robot.halfWidthM + DANGER_TRANSIT_MARGIN_M
         fun withDock(map: RobotMap, margin: Double, holes: List<List<Point>>, accesses: List<List<Point>>, base: Point,
-                     heading: Double?, distance: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2, recordedBoundary: Boolean = false,
+                     heading: Double?, distance: Double, robot: RobotEnvelope = RobotEnvelope.active, recordedBoundary: Boolean = false,
                      avoidAreas: List<List<Point>> = emptyList(), dangerLines: List<List<Point>> = emptyList()): TrajectoryPlanner {
             val dock = heading?.let {
                 val angle = Math.toRadians(it)
@@ -74,13 +74,13 @@ class TrajectoryPlanner(private val map: RobotMap, private val margin: Double, p
                 routingExclusions = listOfNotNull(safety), dockLine = dock, avoidAreas = avoidAreas, dangerLines = dangerLines)
         }
         /** Safety zone radius: the pivot at the approach point stays just outside. */
-        fun baseSafetyRadius(approachDistance: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): Double =
+        fun baseSafetyRadius(approachDistance: Double, robot: RobotEnvelope = RobotEnvelope.active): Double =
             (approachDistance - robot.turnClearanceM - 0.02).coerceAtLeast(0.0)
         /**
          * Disc around the station, forbidden to any route. It is only left and entered straight through the front
          * corridor (base ↔ approach point), never from the sides or the back.
          */
-        fun baseSafetyZone(base: Point, entryHeading: Double, approachDistance: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): List<Point> {
+        fun baseSafetyZone(base: Point, entryHeading: Double, approachDistance: Double, robot: RobotEnvelope = RobotEnvelope.active): List<Point> {
             val r = baseSafetyRadius(approachDistance, robot) / cos(Math.PI / 48)
             return (0 until 48).map { i -> val a = i * 2 * Math.PI / 48; Point(base.x + r * cos(a), base.y + r * sin(a)) }
         }

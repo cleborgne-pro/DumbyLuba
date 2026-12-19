@@ -85,7 +85,7 @@ object MapNavPlanner {
             ?: error(tr("Place the robot inside a mapped mowing zone", "Placer le robot dans une zone de tonte cartographiée"))
         val holes = map.shapes.filter { it.excludes }.map { it.points } + obstacles.map { obstacle ->
             // The general margin already includes the robot envelope; keep at least its real reserve.
-            val disc = obstacle.keepOutDisc(RobotEnvelope.LUBA2)
+            val disc = obstacle.keepOutDisc(RobotEnvelope.active)
             val r = max(0.05, disc.radiusM - MARGIN_M) / cos(PI / 64)
             (0 until 64).map { i -> Point(disc.x + r*cos(i*2*PI/64), disc.y + r*sin(i*2*PI/64)) }
         }
@@ -233,6 +233,6 @@ object MapNavGuard {
     fun unplannedObstacle(position: Point, target: Point, obstacles: List<LocalObstacle>, planned: Set<LocalObstacle>): LocalObstacle? =
         obstacles.filter { it !in planned }.firstOrNull { obstacle ->
             Geometry.distance(Point(obstacle.x, obstacle.y), position, target) <=
-                obstacle.exclusionRadiusM + RobotEnvelope.LUBA2.turnClearanceM + MapNavFollower.MAX_DEVIATION_M + min(0.6, obstacle.incidents.size * 0.1)
+                obstacle.exclusionRadiusM + RobotEnvelope.active.turnClearanceM + MapNavFollower.MAX_DEVIATION_M + min(0.6, obstacle.incidents.size * 0.1)
         }
 }

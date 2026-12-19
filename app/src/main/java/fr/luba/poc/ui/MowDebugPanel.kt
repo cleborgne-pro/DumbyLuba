@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import fr.luba.poc.ble.RobotBle
 import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.i18n.tr
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.map.MapLive
 import fr.luba.poc.map.PaintedMission
 import fr.luba.poc.map.PaintedZone
@@ -185,7 +186,7 @@ internal fun MowDebugRouteStatus(state: RobotUi) {
         LubaProgress(done, Modifier.fillMaxWidth())
         KeyValueRow("Segment", "${route.index}/${route.count}")
     }
-    KeyValueRow(tr("Cutting height", "Hauteur de coupe"), "${route.heightMm} mm")
+    if (!ModelSupport.fixedCutHeight(state.selected?.name)) KeyValueRow(tr("Cutting height", "Hauteur de coupe"), "${route.heightMm} mm")
     KeyValueRow(tr("Battery", "Batterie"), state.telemetry.battery?.let { "$it %" } ?: "—")
     if (route.running) InfoNote(tr("Mowing continues if you leave this page; STOP remains available here and on the map.", "La tonte continue si vous quittez cette page ; STOP reste disponible ici et sur la carte."))
 }

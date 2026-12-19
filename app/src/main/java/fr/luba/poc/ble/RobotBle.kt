@@ -508,6 +508,10 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
     fun sendCameraCommand(payload: ByteArray, label: String): Boolean = sensorProbes.sendCameraCommand(payload, label)
     fun cameraVideo(on: Boolean): Boolean = sensorProbes.cameraVideo(on)
     fun cameraRefresh(): Boolean = sensorProbes.cameraRefresh()
+    fun headlamp(on: Boolean): Boolean = sensorProbes.headlamp(on).also {
+        if (!it) status(tr("Headlamp: robot not connected", "Phare : robot non connecté"))
+    }
+    fun headlampRead(): Boolean = sensorProbes.headlampRead()
     fun cameraEvent(text: String, fields: Map<String, Any?> = emptyMap()) = sensorProbes.cameraEvent(text, fields)
     fun resetSensorProbe() = sensorProbes.resetSensorProbe()
     /** Current telemetry subscription: vision streams added while the sensor probe is running. */
@@ -755,6 +759,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         bladeStopVerified = false; bladeOffWrittenAt = 0L; bladeDeviceAt = 0L
         lastTelemetry = 0L; closing = false; stopPending = false; closeAfterStop = false
         positionPreferences.edit { putString("id", device.address) }
+        fr.luba.poc.simulation.TrackingTolerance.use(device.name); fr.luba.poc.map.RobotLook.use(device.name); fr.luba.poc.map.Geometry.useRobot(device.name)
         val survey = signalSurveys.switchRobot(device.address)
         update { it.copy(signalSurvey = survey, surveySaveError = false, lastKnown = positionStore.read(device.address), positionSaveError = false, selected = device, mapReadFailure = null, productType = storedProductType(device.address), missionCheckpoint = it.missionCheckpoint?.takeIf { cp -> cp.robotId == device.address } ?: checkpointStore.read(device.address), pointResume = it.pointResume?.takeIf { p -> p.robotId == device.address } ?: pointResumeStore.read(device.address), motorWatchdog = watchdogResult(device.address), rssi = device.rssi, connection = ConnectionState.Connecting, telemetry = Telemetry(), bumperRest = 0, ageMs = null, ready = false, mtu = 23).withMammotionMap(mapCache.read(device.address) ?: RobotMap()) }
         stationReader = StationReader(state.value.robotMap.station)

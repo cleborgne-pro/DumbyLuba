@@ -30,6 +30,7 @@ import fr.luba.poc.history.LiveEta
 import fr.luba.poc.history.LiveTracking
 import fr.luba.poc.history.RealCoverage
 import fr.luba.poc.i18n.tr
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.simulation.RoutePhase
 import fr.luba.poc.ui.MowingLiveStats
 import fr.luba.poc.ui.components.LubaProgress
@@ -49,7 +50,8 @@ fun MowingLiveBar(state: RobotUi, onStop: () -> Unit, onDetails: () -> Unit) {
     val route = state.robotRoute
     val record = state.mowingRecord?.takeIf { route.cutProgress != null }
     val stats = MowingLiveStats.of(state.telemetry, route, record?.totals?.totalSeconds, record?.forecast?.totalSeconds,
-        recharges = record?.recharges, expectedRecharges = record?.forecast?.recharges)
+        recharges = record?.recharges, expectedRecharges = record?.forecast?.recharges,
+        fixedHeight = ModelSupport.fixedCutHeight(state.selected?.name))
     // End recomputed on the measured cutting speed, battery use and charge rate of this mowing.
     val eta = record?.takeIf { route.running && route.cutProgress?.let { it < 1.0 } == true }?.let {
         LiveEta.of(it, state.telemetry.battery, route.cutProgress, Clock.now(),

@@ -88,7 +88,7 @@ object BorderFollow {
      * Gap between the side of the robot centered at [p] and the recorded boundary (outer side of the chassis): negative
      * if the chassis overlaps it.
      */
-    fun clearance(choice: BorderChoice, p: Point, robot: RobotEnvelope = RobotEnvelope.LUBA2): Double =
+    fun clearance(choice: BorderChoice, p: Point, robot: RobotEnvelope = RobotEnvelope.active): Double =
         distance(choice, p) - RecordedBoundary.centerInsetM(robot)
 
     /** Border nearest to a tap on the map, within [maxDistanceM]; no-go zones win ties. */
@@ -142,7 +142,7 @@ object BorderFollow {
      * The offset is the gap between the side of the robot and the boundary: center half a width further.
      */
     internal fun fit(routes: TrajectoryPlanner, map: RobotMap, choice: BorderChoice, offsetM: Double, obstacles: List<LocalObstacle>,
-                     robot: RobotEnvelope = RobotEnvelope.LUBA2, checkpoint: () -> Unit = {}): Fit? {
+                     robot: RobotEnvelope = RobotEnvelope.active, checkpoint: () -> Unit = {}): Fit? {
         val reserves = reserves(routes, obstacles, robot)
         val requested = offsetM.coerceAtLeast(MIN_APPLIED_M)
         val radii = listOf(0.0, robot.lengthM / 2, robot.lengthM, robot.lengthM * 1.5)

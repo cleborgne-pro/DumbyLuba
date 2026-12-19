@@ -136,7 +136,7 @@ object DrivenRecording {
     }
 
     /** Geometric result of [trace] on the current (corrected) map [map]. */
-    fun finish(trace: DrivenTrace, map: RobotMap, robot: RobotEnvelope = RobotEnvelope.LUBA2): DrivenOutcome {
+    fun finish(trace: DrivenTrace, map: RobotMap, robot: RobotEnvelope = RobotEnvelope.active): DrivenOutcome {
         val warnings = trace.gaps.filter { it > GAP_WARN_M }.takeIf { it.isNotEmpty() }?.let { gaps ->
             listOf(tr("${gaps.size} straight join(s) without FIX position (up to ${MapCorrections.meters(gaps.max())} m): check the outline",
                 "${gaps.size} raccord(s) en ligne droite sans position FIX (jusqu'à ${MapCorrections.meters(gaps.max())} m) : vérifiez le contour"))

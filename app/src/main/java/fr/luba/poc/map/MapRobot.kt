@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import fr.luba.poc.obstacles.RobotEnvelope
+import fr.luba.poc.protocol.ModelSupport
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -22,6 +23,7 @@ import kotlin.math.sin
  * strip, red STOP button and rear handle. Heading 90° draws the nose towards the top of the screen.
  */
 fun DrawScope.drawLuba(center: Offset, scale: Double, heading: Double, wheels: WheelTravel = WheelTravel.ZERO) {
+    if (RobotLook.yukaMini) { drawYukaMini(center, scale, heading, wheels); return }
     val robot = RobotEnvelope.LUBA2
     val length = (robot.lengthM * scale).toFloat()
     val width = (robot.widthM * scale).toFloat()
@@ -84,6 +86,71 @@ fun DrawScope.drawLuba(center: Offset, scale: Double, heading: Double, wheels: W
         box(Color(0xFFE2402F), -0.085f, 0.06f, 0.17f, 0.075f, 0.03f)
         // Rear handle.
         box(Color(0xFF2A2F32), -0.17f, 0.375f, 0.34f, 0.045f, 0.02f)
+    }
+}
+
+/** Robot drawn on the maps: the connected model ([RobotLook.use]), the LUBA 2 until a robot connects. */
+object RobotLook {
+    @Volatile var yukaMini = false; private set
+    fun use(name: String?) { yukaMini = ModelSupport.casterFront(name) }
+}
+
+/**
+ * Top view of a Yuka mini, in the same footprint as the LUBA 2 (the size the planner uses): two large lugged drive
+ * wheels at the rear, two small swivel casters at the front, compact white shell with a dark top cover, front camera
+ * band, status light and rear handle. Original drawing. Heading 90° draws the nose towards the top of the screen.
+ */
+fun DrawScope.drawYukaMini(center: Offset, scale: Double, heading: Double, wheels: WheelTravel = WheelTravel.ZERO) {
+    val robot = RobotEnvelope.LUBA2
+    val length = (robot.lengthM * scale).toFloat()
+    val width = (robot.widthM * scale).toFloat()
+    rotate((90.0 - heading).toFloat(), center) {
+        fun at(x: Float, y: Float) = center + Offset(x * width, y * length)
+        fun box(color: Color, x: Float, y: Float, w: Float, h: Float, rounding: Float) =
+            drawRoundRect(color, at(x, y), Size(w * width, h * length), CornerRadius(rounding * width))
+        val stroke = (0.012 * scale).toFloat()
+        drawRoundRect(Color(0x26000000), at(-0.45f, -0.42f) + Offset(0.015f * width, 0.012f * length),
+            Size(0.9f * width, 0.88f * length), CornerRadius(0.3f * width))
+        // Rear drive wheels, lugs scrolling with each side's travel.
+        for (x in listOf(-0.5f, 0.3f)) {
+            val y = 0.02f
+            box(Color(0xFF1A1D1F), x, y, 0.2f, 0.4f, 0.07f)
+            val travel = if (x < 0f) wheels.leftM else wheels.rightM
+            val shift = -(WheelTravel.phase(travel, WheelOdometer.TREAD_PITCH_M) * TREAD_PITCH).toFloat()
+            val top = at(x, y); val bottom = at(x + 0.2f, y + 0.4f)
+            clipRect(top.x, top.y, bottom.x, bottom.y) {
+                for (k in 0..9) {
+                    val ty = y + 0.03f + k * TREAD_PITCH + shift
+                    drawLine(Color(0xFF50575A), at(x + 0.025f, ty + 0.018f), at(x + 0.1f, ty), stroke)
+                    drawLine(Color(0xFF50575A), at(x + 0.1f, ty), at(x + 0.175f, ty + 0.018f), stroke)
+                }
+            }
+        }
+        // Front swivel casters, partly under the shell.
+        for (x in listOf(-0.36f, 0.25f)) {
+            box(Color(0xFF3A4044), x - 0.01f, -0.40f, 0.13f, 0.07f, 0.03f)
+            box(Color(0xFF1A1D1F), x + 0.02f, -0.36f, 0.07f, 0.13f, 0.03f)
+        }
+        // Compact rounded shell, then the dark top cover.
+        val shell = Path().apply {
+            val p = listOf(at(-0.24f, -0.42f), at(0.24f, -0.42f), at(0.31f, 0.38f), at(-0.31f, 0.38f))
+            moveTo(p[0].x, p[0].y)
+            at(0f, -0.48f).let { c -> quadraticTo(c.x, c.y, p[1].x, p[1].y) }
+            at(0.36f, -0.36f).let { c -> quadraticTo(c.x, c.y, at(0.33f, -0.1f).x, at(0.33f, -0.1f).y) }
+            lineTo(p[2].x, p[2].y)
+            at(0f, 0.47f).let { c -> quadraticTo(c.x, c.y, p[3].x, p[3].y) }
+            lineTo(at(-0.33f, -0.1f).x, at(-0.33f, -0.1f).y)
+            at(-0.36f, -0.36f).let { c -> quadraticTo(c.x, c.y, p[0].x, p[0].y) }
+            close()
+        }
+        drawPath(shell, Color(0xFFF4F5F2))
+        drawPath(shell, Color(0xFFB4BBBE), style = Stroke(stroke))
+        box(Color(0xFF1C2022), -0.2f, -0.44f, 0.4f, 0.06f, 0.03f)
+        drawCircle(Color(0xFF59666C), 0.035f * width, at(0f, -0.41f))
+        box(Color(0xFF394045), -0.17f, -0.28f, 0.34f, 0.5f, 0.1f)
+        box(Color(0xFF7DD38B), -0.09f, -0.2f, 0.18f, 0.02f, 0.01f)
+        box(Color(0xFFE2402F), -0.07f, -0.1f, 0.14f, 0.07f, 0.03f)
+        box(Color(0xFF2A2F32), -0.15f, 0.33f, 0.3f, 0.04f, 0.02f)
     }
 }
 

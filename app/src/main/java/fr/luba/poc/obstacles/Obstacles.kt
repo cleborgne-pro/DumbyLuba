@@ -1,5 +1,6 @@
 package fr.luba.poc.obstacles
 
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.Point
 import kotlin.math.cos
@@ -132,6 +133,19 @@ data class RobotEnvelope(val lengthM: Double, val widthM: Double, val frontM: Do
 
     companion object {
         val LUBA2 = RobotEnvelope(lengthM = 0.69, widthM = 0.513, frontM = 0.345, heightM = 0.273)
+        /**
+         * Yuka mini 600: 525 × 413 × 281 mm (manufacturer's data sheet). Driven rear wheels and front casters: where its
+         * position reference point sits along the body is not measured, so the length is padded to cover both a centred
+         * point (26 cm each way) and one on the rear axle (about 40 cm in front, 12 cm behind). The width is exact.
+         */
+        val YUKA_MINI = RobotEnvelope(lengthM = 0.67, widthM = 0.413, frontM = 0.41, heightM = 0.281)
+
+        /** Envelope of the connected robot ([use]); the LUBA 2 until a robot is selected. Drawings keep the LUBA 2 size. */
+        @Volatile var active: RobotEnvelope = LUBA2
+            private set
+
+        fun of(name: String?): RobotEnvelope = if (ModelSupport.casterFront(name)) YUKA_MINI else LUBA2
+        fun use(name: String?) { active = of(name) }
     }
 }
 

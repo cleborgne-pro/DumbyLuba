@@ -185,7 +185,7 @@ class GatewayAutonomy(
                     synchronized(lock) { routes[id] = edges; while (routes.size > MAX_KEPT) routes.remove(routes.keys.first()) }
                 }
                 if (upload.kind == LegBlobs.KIND_GUARD) {
-                    val guard = EnvelopeGuard(TrajectoryEnvelope(LegBlobs.decodeSurface(upload.data), RobotEnvelope.LUBA2))
+                    val guard = EnvelopeGuard(TrajectoryEnvelope(LegBlobs.decodeSurface(upload.data), RobotEnvelope.active))
                     synchronized(lock) { guards[id] = guard; while (guards.size > MAX_KEPT) guards.remove(guards.keys.first()) }
                 }
                 send(LegFrames.BLOB_OK, LegFrames.blobOk(id))

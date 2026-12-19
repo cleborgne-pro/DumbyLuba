@@ -17,6 +17,7 @@ import fr.luba.poc.auth.CloudViewModel
 import fr.luba.poc.ble.RobotBle
 import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.i18n.tr
+import fr.luba.poc.ui.RobotModel
 import fr.luba.poc.ui.ServicePage
 import fr.luba.poc.ui.components.*
 import fr.luba.poc.ui.theme.Dimens
@@ -136,6 +137,16 @@ fun CameraPage(robot: RobotBle, state: RobotUi, cloud: CloudViewModel, cloudStat
             ObstaclePhotoCameraChoice(robot, state)
             if (state.obstaclePhoto.status.isNotBlank()) KeyValueRow(tr("Last photo", "Dernière photo"), state.obstaclePhoto.status)
             Text(tr("Photos taken: Service → Obstacles.", "Photos prises : Service → Obstacles."), style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
+        }
+        // Headlamp, over the robot link (Bluetooth or gateway): the Yuka family, or any robot that answered a read. Read
+        // when the page opens or the link comes up; a tap switches it (state unknown: a tap lights it).
+        val lampModel = RobotModel.detect(state.selected?.name).headlamp
+        LaunchedEffect(state.ready) { if (state.ready && lampModel) robot.headlampRead() }
+        val lamp = robotCamera.headlampOn
+        if (lampModel || lamp != null) SettingsGroup(title = tr("Headlamp", "Phare")) {
+            SecondaryPillButton(if (lamp == true) tr("Turn the headlamp off", "Éteindre le phare") else tr("Turn the headlamp on", "Allumer le phare"),
+                { robot.headlamp(lamp != true) }, Modifier.fillMaxWidth(), enabled = state.ready)
+            KeyValueRow(tr("State", "État"), robotCamera.headlampLabel)
         }
         SettingsGroup(title = tr("Robot (telemetry)", "Robot (télémétrie)")) {
             KeyValueRow(tr("Video command link", "Liaison des commandes vidéo"), if (viaRobot) tr("robot (Bluetooth / gateway)", "robot (Bluetooth / passerelle)") else tr("Mammotion cloud", "cloud Mammotion"))

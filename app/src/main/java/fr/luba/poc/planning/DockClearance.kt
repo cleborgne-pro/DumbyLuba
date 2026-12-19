@@ -46,7 +46,7 @@ object DockClearance {
      * Obstacles whose margin overlaps the corridor: margin reduced to the largest clearance compatible with the pivot
      * at the approach point (never negative, never increased). The others are returned as is.
      */
-    fun fit(obstacles: List<LocalObstacle>, corridor: Pair<Point, Point>?, robot: RobotEnvelope = RobotEnvelope.LUBA2): List<LocalObstacle> {
+    fun fit(obstacles: List<LocalObstacle>, corridor: Pair<Point, Point>?, robot: RobotEnvelope = RobotEnvelope.active): List<LocalObstacle> {
         if (corridor == null) return obstacles
         return obstacles.map { obstacle ->
             val margin = distance(obstacle, corridor) - obstacle.radiusM - robot.turnClearanceM - SLACK_M
@@ -56,7 +56,7 @@ object DockClearance {
         }
     }
 
-    fun fit(obstacles: List<LocalObstacle>, base: MapBase, robot: RobotEnvelope = RobotEnvelope.LUBA2): List<LocalObstacle> =
+    fun fit(obstacles: List<LocalObstacle>, base: MapBase, robot: RobotEnvelope = RobotEnvelope.active): List<LocalObstacle> =
         fit(obstacles, corridor(base), robot)
 
     /**
@@ -64,11 +64,11 @@ object DockClearance {
      * navigation, otherwise the links to the base are refused there ("Aucune entrée sûre accessible", "Aucun ordre
      * complet accessible").
      */
-    fun planning(obstacles: List<LocalObstacle>, base: MapBase?, robot: RobotEnvelope = RobotEnvelope.LUBA2): List<PlanningObstacle> =
+    fun planning(obstacles: List<LocalObstacle>, base: MapBase?, robot: RobotEnvelope = RobotEnvelope.active): List<PlanningObstacle> =
         (base?.let { fit(obstacles, it, robot) } ?: obstacles).map { PlanningObstacle(Point(it.x, it.y), it.exclusionRadiusM) }
 
     /** Explicit refusal: obstacle whose physical radius alone prevents the pivot at the approach point. */
-    fun requireReachable(obstacles: List<LocalObstacle>, base: MapBase, robot: RobotEnvelope = RobotEnvelope.LUBA2) {
+    fun requireReachable(obstacles: List<LocalObstacle>, base: MapBase, robot: RobotEnvelope = RobotEnvelope.active) {
         val corridor = corridor(base) ?: return
         obstacles.filter { distance(it, corridor) < required(it, 0.0, robot) }.minByOrNull { distance(it, corridor) }?.let { obstacle ->
             val name = obstacle.label.ifBlank { tr("Saved obstacle", "Obstacle enregistré") }

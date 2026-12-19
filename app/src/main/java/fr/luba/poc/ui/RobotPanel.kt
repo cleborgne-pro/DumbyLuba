@@ -407,7 +407,8 @@ private fun ServiceHub(robot: RobotBle, state: RobotUi, modifier: Modifier, open
         }
         SettingsGroup(title = "Robot") {
             Entry(ServicePage.MANUAL, Icons.Rounded.Gamepad, tr("Joysticks, blades stopped", "Joysticks, lames arrêtées"), enabled = ready)
-            Entry(ServicePage.HEIGHT, Icons.Rounded.Height, tr("Setpoint and deck sequences", "Consigne et séquences du plateau"), enabled = ready,
+            // Yuka mini: deck height set by hand with a knob, no height page.
+            if (!ModelSupport.fixedCutHeight(state.selected?.name)) Entry(ServicePage.HEIGHT, Icons.Rounded.Height, tr("Setpoint and deck sequences", "Consigne et séquences du plateau"), enabled = ready,
                 value = state.telemetry.bladeHeightMm?.let { "$it mm" })
             // Video only goes through the Mammotion cloud: no entry in local mode.
             if (!AccountMode.observe()) Entry(ServicePage.CAMERA, Icons.Rounded.Videocam, tr("Live video through the Mammotion account", "Vidéo en direct par le compte Mammotion"))

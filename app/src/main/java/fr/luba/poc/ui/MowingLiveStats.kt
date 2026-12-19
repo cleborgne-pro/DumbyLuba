@@ -38,7 +38,7 @@ object MowingLiveStats {
     fun bladeBits(sensorStatus: Int?): Int? = sensorStatus?.let { (it shr 9) and 7 }
 
     fun of(t: Telemetry, route: RobotRouteUi, elapsedSeconds: Double? = null, expectedSeconds: Double? = null,
-           recharges: Int? = null, expectedRecharges: Int? = null): Stats {
+           recharges: Int? = null, expectedRecharges: Int? = null, fixedHeight: Boolean = false): Stats {
         val cut = route.cutProgress
         val fraction = when {
             cut != null -> cut.coerceIn(0.0, 1.0).toFloat()
@@ -57,7 +57,8 @@ object MowingLiveStats {
         val reported = t.bladeHeightMm
         val wanted = route.heightMm.takeIf { route.cutProgress != null }
         val height = when {
-            reported == null -> null
+            // Yuka mini ([fr.luba.poc.protocol.ModelSupport.fixedCutHeight]): deck set by hand, no height shown.
+            fixedHeight || reported == null -> null
             wanted != null && wanted != reported -> tr("Height $reported → $wanted mm", "Hauteur $reported → $wanted mm")
             else -> tr("Height $reported mm", "Hauteur $reported mm")
         }

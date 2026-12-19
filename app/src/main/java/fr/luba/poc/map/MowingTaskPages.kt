@@ -32,6 +32,7 @@ import fr.luba.poc.mowing.WorkWindowSetting
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.planning.*
 import fr.luba.poc.protocol.CutHeightRange
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.simulation.*
 import fr.luba.poc.ui.AUTO_PREPARATION_DELAY_MS
 import fr.luba.poc.ui.Format
@@ -116,7 +117,8 @@ internal fun MowingTaskPages(
                         valueLabel = "${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
                 }
             }
-            if (!form.mode.isSurvey) MowingSettingsGroups(form, sheets, planningMap, selected, passHeights, cuttingHeight, cutHeights)
+            if (!form.mode.isSurvey) MowingSettingsGroups(form, sheets, planningMap, selected, passHeights, cuttingHeight, cutHeights,
+                ModelSupport.fixedCutHeight(state.selected?.name))
             if (prep.error.isNotBlank()) StatusNote(prep.error, tone = NoteTone.DANGER)
         }
         else -> PushedPage(tr("Route preview", "Aperçu du trajet"), onBack = back,
@@ -165,7 +167,7 @@ internal fun MowingTaskPages(
             SettingsGroup(title = tr("Route", "Trajet")) {
                 KeyValueRow("Zones", zoneLine)
                 KeyValueRow(tr("Settings", "Réglages"), if (form.mode.isSurvey) "${form.mode.label}${if (form.mode == CoverageMode.SURVEY_GRID) tr(" · grid ${form.signalGridSpacing.toInt()} m", " · maille ${form.signalGridSpacing.toInt()} m") else ""} · ${tr("blades stopped", "lames arrêtées")} · ${Format.num(form.mowingSpeed.toDouble(), 2)} m/s"
-                    else "${when (form.mode) { CoverageMode.CHECKERBOARD -> tr("Checkerboard", "Damier"); CoverageMode.OPTIMIZED -> tr("Optimized", "Optimisé"); CoverageMode.ZAMBONI -> tr("Zamboni (experimental)", "Zamboni (expérimental)"); CoverageMode.SPIRAL -> spiralSummary(form.spiralDirection); else -> "Zigzag" }} · ${preview?.cutHeights?.takeIf { it.size > 1 }?.let { "${it.size} passes " + CutPasses.label(it) } ?: "$cuttingHeight mm"} · ${(form.spacing * 100).roundToInt()} cm · ${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
+                    else "${when (form.mode) { CoverageMode.CHECKERBOARD -> tr("Checkerboard", "Damier"); CoverageMode.OPTIMIZED -> tr("Optimized", "Optimisé"); CoverageMode.ZAMBONI -> tr("Zamboni (experimental)", "Zamboni (expérimental)"); CoverageMode.SPIRAL -> spiralSummary(form.spiralDirection); else -> "Zigzag" }}${if (ModelSupport.fixedCutHeight(state.selected?.name)) "" else " · " + (preview?.cutHeights?.takeIf { it.size > 1 }?.let { "${it.size} passes " + CutPasses.label(it) } ?: "$cuttingHeight mm")} · ${(form.spacing * 100).roundToInt()} cm · ${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
                 preview?.let { p -> directionLine(planningMap, p, form.spacing.toDouble())?.let { KeyValueRow(tr("Direction", "Direction"), it) } }
                 preview?.let { p -> zoneModeWarnings(planningMap, p).forEach { StatusNote(it, tone = NoteTone.WARNING) } }
                 if (prep.estimateError.isNotBlank()) InfoNote(prep.estimateError)
@@ -222,7 +224,8 @@ private fun MowingLiveContent(state: RobotUi, onTrajectorySpeed: (Int) -> Unit) 
             live.height?.let { KeyValueRow(tr("Reported height", "Hauteur rapportée"), it.removePrefix(tr("Height ", "Hauteur "))) }
         }
         SettingsGroup(title = tr("Settings", "Réglages")) {
-            KeyValueRow(tr("Cutting height", "Hauteur de coupe"), CutPasses.progress(state.robotRoute.cutHeights, state.robotRoute.heightMm))
+            if (!ModelSupport.fixedCutHeight(state.selected?.name))
+                KeyValueRow(tr("Cutting height", "Hauteur de coupe"), CutPasses.progress(state.robotRoute.cutHeights, state.robotRoute.heightMm))
             KeyValueRow(tr("Recharge", "Recharge"), tr("return at ${state.robotRoute.returnPercent} % · resume at ${state.robotRoute.resumePercent} %", "retour à ${state.robotRoute.returnPercent} % · reprise à ${state.robotRoute.resumePercent} %"))
             KeyValueRow(tr("Battery", "Batterie"), state.telemetry.battery?.let { "$it %" } ?: tr("unknown", "inconnue"))
             KeyValueRow(tr("Recharges", "Recharges"), rechargeLine(state))
@@ -238,29 +241,32 @@ private fun MowingLiveContent(state: RobotUi, onTrajectorySpeed: (Int) -> Unit) 
 /** Mowing settings of the task (direction, height passes, borders, speed, recharge…), hidden for a survey route. */
 @Composable
 private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planningMap: RobotMap, selected: Set<Long>,
-    passHeights: List<Int>, cuttingHeight: Int, cutHeights: CutHeightRange) {
+    passHeights: List<Int>, cuttingHeight: Int, cutHeights: CutHeightRange, fixedHeight: Boolean) {
     val colors = MammotionColors
     OrientationGroup(form, planningMap, selected)
     SettingsGroup(title = tr("Mowing", "Tonte")) {
-        SliderRow(tr("Cutting height", "Hauteur de coupe"), cuttingHeight.toFloat(), { form.mowingHeight = it }, cutHeights.floatRange(),
-            valueLabel = "$cuttingHeight mm", steps = cutHeights.sliderSteps)
-        // Tall grass: several passes lower and lower, the last one at the cutting height.
-        val maxPasses = CutPasses.maxPasses(cuttingHeight, cutHeights)
-        SliderRow(tr("Cutting passes", "Passes de hauteur"), passHeights.size.toFloat(), { form.heightPasses = it.roundToInt() }, 1f..CutPasses.MAX_PASSES.toFloat(),
-            valueLabel = if (passHeights.size == 1) tr("1 pass", "1 passe") else "${passHeights.size} passes", steps = CutPasses.MAX_PASSES - 2,
-            enabled = maxPasses > 1)
-        if (passHeights.size > 1) {
-            val firstRange = CutPasses.firstRange(cuttingHeight, passHeights.size, cutHeights)
-            if (firstRange.first < firstRange.last)
-                SliderRow(tr("First pass height", "Hauteur de la première passe"), passHeights.first().toFloat(), { form.firstPassHeight = it.roundToInt().toFloat() },
-                    firstRange.first.toFloat()..firstRange.last.toFloat(), valueLabel = "${passHeights.first()} mm",
-                    steps = firstRange.last - firstRange.first - 1)
-            InfoNote(tr("Tall grass: ${CutPasses.label(passHeights)}. Every other pass is driven in reverse; " +
-                "duration multiplied by ${passHeights.size}.",
-                "Herbe haute : ${CutPasses.label(passHeights)}. Une passe sur deux est parcourue en sens inverse ; " +
-                "durée multipliée par ${passHeights.size}."))
-        } else if (maxPasses == 1 && form.heightPasses > 1)
-            InfoNote(tr("Cutting height too high for several passes (at least 5 mm apart, ${cutHeights.maxMm} mm at most).", "Hauteur de coupe trop haute pour plusieurs passes (5 mm d'écart au moins, ${cutHeights.maxMm} mm au plus)."))
+        // Yuka mini: deck height set by hand with a knob, nothing to set or show here.
+        if (!fixedHeight) {
+            SliderRow(tr("Cutting height", "Hauteur de coupe"), cuttingHeight.toFloat(), { form.mowingHeight = it }, cutHeights.floatRange(),
+                valueLabel = "$cuttingHeight mm", steps = cutHeights.sliderSteps)
+            // Tall grass: several passes lower and lower, the last one at the cutting height.
+            val maxPasses = CutPasses.maxPasses(cuttingHeight, cutHeights)
+            SliderRow(tr("Cutting passes", "Passes de hauteur"), passHeights.size.toFloat(), { form.heightPasses = it.roundToInt() }, 1f..CutPasses.MAX_PASSES.toFloat(),
+                valueLabel = if (passHeights.size == 1) tr("1 pass", "1 passe") else "${passHeights.size} passes", steps = CutPasses.MAX_PASSES - 2,
+                enabled = maxPasses > 1)
+            if (passHeights.size > 1) {
+                val firstRange = CutPasses.firstRange(cuttingHeight, passHeights.size, cutHeights)
+                if (firstRange.first < firstRange.last)
+                    SliderRow(tr("First pass height", "Hauteur de la première passe"), passHeights.first().toFloat(), { form.firstPassHeight = it.roundToInt().toFloat() },
+                        firstRange.first.toFloat()..firstRange.last.toFloat(), valueLabel = "${passHeights.first()} mm",
+                        steps = firstRange.last - firstRange.first - 1)
+                InfoNote(tr("Tall grass: ${CutPasses.label(passHeights)}. Every other pass is driven in reverse; " +
+                    "duration multiplied by ${passHeights.size}.",
+                    "Herbe haute : ${CutPasses.label(passHeights)}. Une passe sur deux est parcourue en sens inverse ; " +
+                    "durée multipliée par ${passHeights.size}."))
+            } else if (maxPasses == 1 && form.heightPasses > 1)
+                InfoNote(tr("Cutting height too high for several passes (at least 5 mm apart, ${cutHeights.maxMm} mm at most).", "Hauteur de coupe trop haute pour plusieurs passes (5 mm d'écart au moins, ${cutHeights.maxMm} mm au plus)."))
+        }
         SliderRow(tr("Task speed", "Vitesse de la tâche"), form.mowingSpeed, { form.mowingSpeed = it }, 0.2f..0.6f,
             valueLabel = "${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
         // Perimeter offset (5 cm to 1 m) with the height and the speed; settings kept.

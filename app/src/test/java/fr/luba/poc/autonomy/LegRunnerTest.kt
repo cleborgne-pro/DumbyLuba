@@ -53,6 +53,21 @@ class LegRunnerTest {
         assertTrue("progress reported", env.progresses.isNotEmpty() && env.progresses.last().index >= 2)
     }
 
+    /** Yuka mini: height set with a knob, the robot reports it only now and then: cutting starts without waiting. */
+    @Test fun fixedHeightStartsCuttingWithoutAHeightReport() {
+        val env = robotAtStart().also { it.heightReportDelayMs = 600_000 }
+        val result = run(env, spec().copy(fixedHeight = true))
+        assertEquals(result.text, LegOutcome.DONE, result.outcome)
+        assertTrue("no height wait", "route_height" !in env.events)
+        val bladesAt = env.sentAt.first { it.second.startsWith("ROUTE_BLADES") }.first
+        val firstMove = env.sentAt.first { it.second.startsWith("ROUTE_MOVE") }.first
+        assertTrue("first move ${firstMove - bladesAt} ms after the blades", firstMove - bladesAt < 5000)
+        assertTrue("flag carried to the gateway", LegSpec.decode(spec().copy(fixedHeight = true).encode()).fixedHeight)
+        assertTrue("absent by default", !LegSpec.decode(spec().encode()).fixedHeight)
+        assertTrue(fr.luba.poc.protocol.ModelSupport.fixedCutHeight("Yuka-MNDEMO01"))
+        assertTrue(!fr.luba.poc.protocol.ModelSupport.fixedCutHeight("Luba-VSDEMO01"))
+    }
+
     @Test fun slowedStretchesAndAFloatRtkLowerTheSetSpeed() {
         val fast = robotAtStart()
         assertEquals(LegOutcome.DONE, run(fast, spec().copy(speedPercent = 80)).outcome)

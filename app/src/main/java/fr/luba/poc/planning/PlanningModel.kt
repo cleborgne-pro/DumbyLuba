@@ -68,7 +68,7 @@ data class PlanningNavigation(val accesses: List<List<Point>> = emptyList(),
     val base: MapBase? = null)
 data class PlanningRequest(val map: RobotMap, val zoneIds: List<Long>, val start: Point,
     val startHeading: Double? = null, val config: PlanningConfig = PlanningConfig(),
-    val robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    val robot: RobotEnvelope = RobotEnvelope.active,
     val obstacles: List<PlanningObstacle> = emptyList(), val corridorWidthsM: Map<Long,Double> = emptyMap(),
     val slopes: List<SlopeRegion> = emptyList(), val navigation: PlanningNavigation? = null,
     /** Mission arrival (the base) if it differs from the start (robot position). */

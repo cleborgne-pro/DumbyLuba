@@ -599,6 +599,8 @@ class GatewayRobot(
         override fun onDiscovering(link: RobotLink) = live { pilot?.discovering() }
         override fun onReady(link: RobotLink, mtu: Int) = live {
             ready = true; this@GatewayRobot.mtu = mtu; lastKeepalive = Clock.now()
+            // Size and cut width of the robot: the gateway's guards and plans must match the pilot's.
+            fr.luba.poc.simulation.TrackingTolerance.use(name); fr.luba.poc.map.Geometry.useRobot(name)
             report(tr("Robot ${name ?: address} connected over Bluetooth (MTU $mtu)", "Robot ${name ?: address} connecté en Bluetooth (MTU $mtu)"))
             pilot?.ready(mtu)
             publish(); pump()

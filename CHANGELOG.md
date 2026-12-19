@@ -1689,3 +1689,66 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+**The Yuka mini looks like a Yuka mini**. A `Yuka-MN…` robot is now its own model (`RobotModel.YUKA_MINI`, "Yuka mini")
+with a project illustration on the home screen and the Robot page (`robot_illustration_yuka_mini`, original drawing, not
+a Mammotion photo), and once connected the maps draw it from above with two large rear drive wheels and small front
+casters (`drawYukaMini`, chosen by `RobotLook` on connection) instead of the four-wheel LUBA 2. Other Yuka models keep the
+generic entry. Tests: `RobotModelTest`.
+
+**Headlamp switch**. Camera page → Headlamp: "Turn the headlamp on / off" through the robot link (Bluetooth or gateway),
+shown for the Yuka family and for any robot that has answered a headlamp read. Commands of PyMammotion
+`set_car_manual_light` (`SetHeadlamp`, ids 1125 on / 1127 off, `lamp_power_ctrl` 2, on at full brightness: the manual
+switch alone left the lights dim) and `get_car_light(1126)`; the page shows the robot's answers (`set_lamp_rsp`,
+`get_lamp_rsp`) and the raw `headlamp_status` of the device report. The read-only policy accepts only this manual
+switch (no automatic night mode), so it works on models that are not validated for motion. Tests: `HeadlampTest`.
+
+**"Charging station moved" named on the map**. Self-check 29 (published by a Yuka mini on docking after its dock was
+moved) showed as the generic "Robot protection active": the panel now says the charging station moved and to set its
+position again in the Mammotion app, and so does the refusal shown for a blocked action (`SelfCheck.STATION_MOVED`).
+
+**Error -1101 is a warning, no longer a stop**. "No channel between the charging area and a task area" is the firmware
+refusing its own return or task; it arrived seconds after the app's own drive back to the base had replaced the refused
+Mammotion return, and stopped that drive. It is now logged and shown only. Tests: `RobotErrorCatalogTest`.
+
+**Yuka mini: cutting height set by hand, no height to wait for or show**. The Yuka mini's cutting height is a knob on the
+robot, but every tracking that started with the blades waited for the robot to report the requested height: 4 to 67 s,
+and once never in 146 s (stopped by "Range too long"). For a `Yuka-MN…` robot (`ModelSupport.fixedCutHeight`) the
+pilot's tracking and the gateway's (`LegSpec.fixedHeight`, flag 64, ignored by an older gateway) start cutting without
+waiting, the cutting test sends no height, and a single pass is planned. The app shows no height for it: no cutting
+height or cutting passes in the task settings, none in the route summary, the running mowing, the live bar, the account
+status or the debug and blade test pages, and no "Cutting height" entry in Service. The LUBA 2 keeps them all. Tests:
+`LegRunnerTest.fixedHeightStartsCuttingWithoutAHeightReport`.
+
+**Yuka mini: its own 19 cm cutting width and a 12 cm pass spacing**. The planner assumed the LUBA 2's 40 cm deck for
+every robot, so the route preview's coverage and unmowed area for a Yuka mini (19 cm, single disc) were overstated: 25 cm
+passes would have shown full coverage while leaving a 6 cm strip between passes. The cutting width now follows the
+connected robot (`Geometry.CUT_WIDTH_M`, set on connection from `ModelSupport.cutWidthM`, on the pilot and the gateway):
+coverage, simulation stripes and border loop insets use 19 cm for a Yuka mini. A spacing above 13 cm on a Yuka mini (a
+LUBA default) is brought back to 12 cm, the LUBA's proportion (25 cm on 40 cm), when the robot connects; a narrower one
+is kept. The LUBA 2 is unchanged. Tests: `RobotCutWidthTest`.
+
+**Robot size of the connected model**. The Yuka mini is 413 mm wide (data sheet 525 × 413 × 281 mm), not the LUBA 2's
+513 mm. Its length is padded to 670 mm, 410 mm ahead of the position point, as where that point sits along the body is
+not measured. `RobotEnvelope.active`, set with `Geometry.useRobot` on the pilot and on the gateway when the robot
+connects, is now the default envelope of every check, plan and outline; the robot drawings keep their size. Until a
+robot connects, and for every other model, it is the LUBA 2. Tests: `RobotEnvelopeActiveTest`.
+
+**Wider tracking limits for robots with front casters**. The Yuka mini's driven rear wheels and front casters do not hold
+a line as tightly as the LUBA 2 AWD: it left the dock 9° off the axis and was stopped at 11 cm from the 10 cm exit
+corridor. For a Yuka mini (`ModelSupport.casterFront`) the dock exit corridor is now 15 cm and the route deviation 45 cm
+(`TrackingTolerance`, set on connection on the pilot and on the gateway, which runs the tracking). The chassis envelope,
+obstacle reserves and base safety zone are unchanged, so the robot is still stopped as soon as its body leaves the safe
+surface; the LUBA 2 keeps 10 cm and 30 cm. Tests: `TrackingToleranceTest`.
+
+**Robot drawn along its dock**. On the dock a Yuka mini publishes a stored 173.5° whatever way the dock faces, so the map
+drew it turned across its station. Charging within 0.4 m of a base whose entry axis is known, the robot is now drawn
+along that axis (`DockedHeading`); off the dock, or without an axis, the reported heading is kept. Tests:
+`DockedHeadingTest`.
+
+**Robots with front casters back off before turning after leaving the corridor**. A Yuka mini stopped with its nose
+against retaining blocks; its chassis was still inside the map, so the recovery rejoined the route from where it stood,
+starting with a pivot, and its front corners kept hitting the blocks. A robot with front casters now backs off along its
+trail first (`DriftRecovery.CASTER_BACK_OFF_M`, 30 cm when the trail allows; blades stopped as in every recovery), and
+only rejoins from where it stands when no back-off is possible. The LUBA 2 is unchanged. Tests:
+`DriftRecoveryTest.casterRobotBacksOffBeforeTurningEvenWhenInside`.

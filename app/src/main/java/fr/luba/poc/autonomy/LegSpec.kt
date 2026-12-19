@@ -88,6 +88,11 @@ data class LegSpec(
      * included. Optional trailing field, after [speedCaps]: read as on when absent (older pilot).
      */
     val adaptiveSpeed: Boolean = SmartFeatures.adaptiveSpeed,
+    /**
+     * Cutting height set by hand on the robot ([fr.luba.poc.protocol.ModelSupport.fixedCutHeight]): cutting starts
+     * without waiting for a height report. Flag 64, ignored by an older gateway.
+     */
+    val fixedHeight: Boolean = false,
 ) {
     init {
         // Decoded on the gateway: the messages go back to the pilot in the refusal, in the gateway phone's language.
@@ -116,7 +121,7 @@ data class LegSpec(
         DataOutputStream(bytes).use { out ->
             out.writeInt(legId); out.writeInt(routeId); out.writeInt(from)
             out.writeByte((if (cutting) 1 else 0) or (if (shown) 2 else 0) or (if (watchBattery) 4 else 0) or
-                (if (departure) 8 else 0) or (if (sampling) 16 else 0) or (if (dockExit) 32 else 0))
+                (if (departure) 8 else 0) or (if (sampling) 16 else 0) or (if (dockExit) 32 else 0) or (if (fixedHeight) 64 else 0))
             out.writeBoolean(lastArrivalM != null); out.writeDouble(lastArrivalM ?: 0.0)
             out.writeShort(heightMm); out.writeShort(speedPercent); out.writeShort(returnPercent)
             out.writeBoolean(baseApproach != null); out.writeDouble(baseApproach?.x ?: 0.0); out.writeDouble(baseApproach?.y ?: 0.0)
@@ -166,7 +171,7 @@ data class LegSpec(
                 returnPercent = low, baseApproach = if (hasBase) Point(bx, by) else null, guardId = guard, physicalGuardId = physical,
                 calibration = if (hasCalibration) DeadReckoning.Calibration(mpu, dpu) else null, obstacles = obstacles,
                 sampling = flags and 16 != 0, dockExit = flags and 32 != 0, baseZone = baseZone, slideField = slideField,
-                offMapSections = offMap, speedCaps = speedCaps, adaptiveSpeed = adaptiveSpeed)
+                offMapSections = offMap, speedCaps = speedCaps, adaptiveSpeed = adaptiveSpeed, fixedHeight = flags and 64 != 0)
         }
 
         const val MAX_OFF_MAP_SECTIONS = 8

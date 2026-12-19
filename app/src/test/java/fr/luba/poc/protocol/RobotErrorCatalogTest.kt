@@ -89,7 +89,8 @@ class RobotErrorCatalogTest {
         val quiet = setOf(RobotErrorCategory.INFO, RobotErrorCategory.CONNECTIVITY, RobotErrorCategory.MAP_EDIT)
         for (code in RobotErrorCatalog.codes) {
             val info = RobotErrorCatalog.describe(code)
-            assertEquals("$code", info.category in quiet, info.response == RobotErrorResponse.LOG)
+            // Exception: the robot's refused own return (1101), which the app replaces by its own drive.
+            assertEquals("$code", info.category in quiet || code == 1101, info.response == RobotErrorResponse.LOG)
         }
     }
 
@@ -109,5 +110,14 @@ class RobotErrorCatalogTest {
         assertEquals("Le niveau de batterie actuel est trop bas", RobotErrorCatalog.describe(1005).label)
         // No French solution upstream for 2801: the French category action is shown.
         assertEquals(RobotErrorCategory.LIFT.action, RobotErrorCatalog.describe(2801).advice)
+    }
+
+    /** The robot's refused own return (-1101), driven by the app instead, is logged without a notification. */
+    @Test fun `refused firmware return is logged only`() {
+        assertEquals(RobotErrorResponse.LOG, RobotErrorCatalog.describe(-1101).response)
+    }
+
+    @Test fun `charging station moved explains what to do`() {
+        assertTrue(SelfCheck.refusal(SelfCheck.STATION_MOVED).contains("Mammotion"))
     }
 }

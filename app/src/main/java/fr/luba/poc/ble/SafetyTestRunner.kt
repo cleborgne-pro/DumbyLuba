@@ -118,7 +118,7 @@ internal class SafetyTestRunner(private val host: RobotBle) {
             NavSafety.automaticPositionFailure(now - positionPrevious, t.x, t.y)?.let { error(it) }
             check(t.rtkFix) { tr("RTK FIX position required", "Position RTK FIX requise") }
             SilenceClearance.failure(ui.robotMap, ui.obstacles, Point(requireNotNull(t.x), requireNotNull(t.y)), t.heading ?: Double.NaN,
-                RobotEnvelope.LUBA2.halfWidthM + 0.10)?.let { error(it) }
+                RobotEnvelope.active.halfWidthM + 0.10)?.let { error(it) }
         } catch (error: Exception) {
             update { it.copy(silenceTest = it.silenceTest.copy(running = false, status = tr("Test refused: ${error.message}", "Essai refusé : ${error.message}"))) }
             event("silence_test_refused", error.message ?: tr("Test refused", "Essai refusé"))

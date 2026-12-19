@@ -20,10 +20,10 @@ object ObstacleCourse {
     const val MAX_START_DISTANCE_M = 10.0
 
     /** Disc the robot reference point must not cross. */
-    fun keepOutM(obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.LUBA2): Double = obstacle.keepOutDisc(robot).radiusM
+    fun keepOutM(obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.active): Double = obstacle.keepOutDisc(robot).radiusM
 
     /** Reason for refusing the start, or null. */
-    fun startFailure(start: Point, obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.LUBA2): String? {
+    fun startFailure(start: Point, obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.active): String? {
         val distance = start.distance(Point(obstacle.x, obstacle.y))
         val keepOut = keepOutM(obstacle, robot)
         if (distance < keepOut + MIN_START_GAP_M) return tr("Robot too close to the obstacle: move it more than %.1f m from the center", "Robot trop près de l'obstacle : l'éloigner à plus de %.1f m du centre").format(keepOut + MIN_START_GAP_M)
@@ -32,7 +32,7 @@ object ObstacleCourse {
     }
 
     /** Opposite point: on the robot → obstacle axis, [BEYOND_M] beyond the reserve. */
-    fun farSide(start: Point, obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.LUBA2): Point {
+    fun farSide(start: Point, obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.active): Point {
         val dx = obstacle.x - start.x; val dy = obstacle.y - start.y
         val length = hypot(dx, dy)
         require(length > 1e-6) { tr("Robot at the center of the obstacle", "Robot au centre de l'obstacle") }
@@ -52,6 +52,6 @@ object ObstacleCourse {
         trail.minOfOrNull { it.distance(Point(obstacle.x, obstacle.y)) }?.let { it - obstacle.radiusM }
 
     /** Passed if the robot side (half-width) never reached the obstacle surface. */
-    fun passed(surfaceGapM: Double?, robot: RobotEnvelope = RobotEnvelope.LUBA2): Boolean =
+    fun passed(surfaceGapM: Double?, robot: RobotEnvelope = RobotEnvelope.active): Boolean =
         surfaceGapM != null && surfaceGapM >= robot.halfWidthM
 }

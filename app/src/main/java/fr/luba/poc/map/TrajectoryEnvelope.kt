@@ -21,7 +21,7 @@ data class EnvelopeCollision(val segment: Int, val motion: EnvelopeMotion, val p
  * by the maximum sagitta of the arcs swept by the corners.
  * This continuous upper bound ALSO covers the space between samples, not only the poses.
  */
-class TrajectoryEnvelope(private val area: JtsGeometry, val robot: RobotEnvelope = RobotEnvelope.LUBA2) {
+class TrajectoryEnvelope(private val area: JtsGeometry, val robot: RobotEnvelope = RobotEnvelope.active) {
     companion object {
         /** Ground outside the free area newly swept by an escape ([leavesStraight]), at most (m²). */
         const val ESCAPE_NEW_GROUND_M2 = 0.002

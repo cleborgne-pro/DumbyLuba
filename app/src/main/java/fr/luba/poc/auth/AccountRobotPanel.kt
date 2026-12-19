@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.luba.poc.Clock
 import fr.luba.poc.i18n.tr
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.ui.Format
 import fr.luba.poc.ui.components.*
 import fr.luba.poc.ui.theme.Dimens
@@ -45,7 +46,7 @@ fun AccountRobotPanel(state: CloudUi, onRefresh: () -> Unit, now: Long = Clock.n
                 LubaProgress(t.percent / 100f, Modifier.fillMaxWidth())
                 KeyValueRow(tr("Task area", "Surface de la tâche"), "${t.areaM2} m²")
                 if (t.totalMinutes > 0) KeyValueRow(tr("Time", "Temps"), tr("${t.elapsedMinutes} min elapsed · ${t.leftMinutes} min left", "${t.elapsedMinutes} min écoulées · ${t.leftMinutes} min restantes"))
-                t.knifeHeightMm?.let { KeyValueRow(tr("Cutting height", "Hauteur de coupe"), "$it mm") }
+                if (!ModelSupport.fixedCutHeight(state.selected?.name)) t.knifeHeightMm?.let { KeyValueRow(tr("Cutting height", "Hauteur de coupe"), "$it mm") }
                 t.speedMps?.let { KeyValueRow(tr("Speed", "Vitesse"), "${Format.num(it, 2)} m/s") }
             }
         }

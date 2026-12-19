@@ -315,10 +315,10 @@ private fun BorderDebugSettings(robot: RobotBle, state: RobotUi, selected: Borde
         InfoNote(tr("Mowing uses the offset chosen here (5 cm minimum).", "La tonte reprend l'écart choisi ici (5 cm minimum)."))
     }
     InfoNote(tr("The recorded outline is the outer side of the robot: the offset is measured from the side of the chassis, its center passes " +
-        "${cm(RecordedBoundary.centerInsetM(RobotEnvelope.LUBA2))} further in. Corner too tight to pivot: " +
+        "${cm(RecordedBoundary.centerInsetM(RobotEnvelope.active))} further in. Corner too tight to pivot: " +
         "rounded corners, then the offset is increased in 2 cm steps (at most +${cm(BorderFollow.MAX_EXTRA_M)}).",
         "Le contour enregistré est le côté extérieur du robot : l'écart se mesure depuis le côté du châssis, son centre passe " +
-        "${cm(RecordedBoundary.centerInsetM(RobotEnvelope.LUBA2))} plus loin. Angle trop serré pour pivoter : " +
+        "${cm(RecordedBoundary.centerInsetM(RobotEnvelope.active))} plus loin. Angle trop serré pour pivoter : " +
         "coins arrondis puis retrait augmenté par pas de 2 cm (au plus +${cm(BorderFollow.MAX_EXTRA_M)})."))
 }
 

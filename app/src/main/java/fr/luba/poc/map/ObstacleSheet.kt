@@ -106,7 +106,7 @@ object ObstacleSelection {
     private fun snap(v: Double): Double = (v / STEP_M).roundToInt() * STEP_M
 
     /** Radius of the excluded zone (object + margin) and minimum distance between the obstacle center and the robot center. */
-    fun exclusionLabel(radiusM: Double, marginM: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): String =
+    fun exclusionLabel(radiusM: Double, marginM: Double, robot: RobotEnvelope = RobotEnvelope.active): String =
         tr("${Format.num(radiusM + marginM, 2)} m around the center · robot at least ${Format.num(radiusM + marginM + robot.turnClearanceM, 2)} m away",
             "${Format.num(radiusM + marginM, 2)} m autour du centre · robot à ${Format.num(radiusM + marginM + robot.turnClearanceM, 2)} m au moins")
 }

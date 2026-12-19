@@ -35,7 +35,7 @@ data class TeachConfig(
  */
 data class TeachProposal(val contact: TeachContact, val estimated: Point, val radiusM: Double, val aheadM: Double? = null) {
     /** Obstacle centre for the chosen [radiusM] and, without contact, the chosen distance [aheadM]. */
-    fun center(radiusM: Double, aheadM: Double? = this.aheadM, robot: RobotEnvelope = RobotEnvelope.LUBA2): Point =
+    fun center(radiusM: Double, aheadM: Double? = this.aheadM, robot: RobotEnvelope = RobotEnvelope.active): Point =
         if (aheadM == null) TeachObstacle.estimateCenter(contact, radiusM, robot)
         else ManualContact.ahead(Point(contact.x, contact.y), contact.headingDeg, aheadM)
 }
@@ -100,11 +100,11 @@ object TeachSafety {
         approach && outcome in setOf("CONTACT_DETECTED", "BLOCKED_AHEAD") && positionAgeMs in 0..2000
 
     /** Builds the proposal from a contact, with the chosen physical radius. */
-    fun proposal(contact: TeachContact, radiusM: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): TeachProposal =
+    fun proposal(contact: TeachContact, radiusM: Double, robot: RobotEnvelope = RobotEnvelope.active): TeachProposal =
         TeachProposal(contact, TeachObstacle.estimateCenter(contact, radiusM, robot), radiusM)
 
     /** Obstacle pointed at without contact, from the robot pose [pose]: touching the bumper by default, distance adjustable. */
-    fun pointedProposal(pose: TeachContact, radiusM: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): TeachProposal {
+    fun pointedProposal(pose: TeachContact, radiusM: Double, robot: RobotEnvelope = RobotEnvelope.active): TeachProposal {
         val ahead = ManualContact.defaultAheadM(radiusM, robot)
         return TeachProposal(pose, ManualContact.ahead(Point(pose.x, pose.y), pose.headingDeg, ahead), radiusM, ahead)
     }

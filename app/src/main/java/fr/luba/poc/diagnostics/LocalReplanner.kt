@@ -15,7 +15,7 @@ object LocalReplanner {
     private fun polygon(points: List<Point>) = factory.createPolygon(
         (points + points.first()).map { Coordinate(it.x, it.y) }.toTypedArray())
     fun repair(plan: MapNavPlan, position: Point, next: Int, obstacles: List<LocalObstacle>,
-               robot: RobotEnvelope = RobotEnvelope.LUBA2): MapNavPlan {
+               robot: RobotEnvelope = RobotEnvelope.active): MapNavPlan {
         require(next in 1 until plan.points.size)
         val clearance = max(MapNavPlanner.MARGIN_M, robot.turnClearanceM + robot.minimumTurnRadiusM) + 0.05
         var free = polygon(plan.zone).buffer(-clearance)

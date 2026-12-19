@@ -415,7 +415,7 @@ internal class NavigationRunner(private val host: RobotBle) {
             // Manual mode (state 20) carries the height: in the READY state the setpoint alone is ignored.
             // Recorded outline: the manual mode would end the recording; the recording state is checked instead.
             if (config.tracing) confirmDrawState(config) else enterNavBumperMode(config)
-            if (config.tonte) navSetHeight(config.heightMm)
+            if (config.tonte && !ModelSupport.fixedCutHeight(state.value.selected?.name)) navSetHeight(config.heightMm)
             while (index < plan.points.size) {
                 // Blades running: no automatic bypass, the test stops and cuts the blades.
                 if (config.tonte && localIncidentPending) throw RobotBle.NavAbort(tr("Obstacle or contact during the cutting test: stopped, blades cut", "Obstacle ou contact pendant l'essai de coupe : arrêt, lames coupées"))
@@ -671,14 +671,14 @@ internal class NavigationRunner(private val host: RobotBle) {
                     if (arrived) { finished = true; break }
                     val edge = path[follower.index]
                     val deviation = follower.deviation(position)
-                    if (deviation > MapNavFollower.MAX_DEVIATION_M) {
+                    if (deviation > TrackingTolerance.routeDeviationM) {
                         event("nav_deviation", tr("Stopped: deviation from the segment", "Arrêt : écart au segment"), mapOf("segment" to index,
-                            "deviationM" to deviation, "limitM" to MapNavFollower.MAX_DEVIATION_M,
+                            "deviationM" to deviation, "limitM" to TrackingTolerance.routeDeviationM,
                             "x" to position.x, "y" to position.y, "fromX" to edge.a.x, "fromY" to edge.a.y,
                             "targetX" to edge.b.x, "targetY" to edge.b.y, "heading" to heading, "reportedHeading" to reportedHeading,
                             "headingOffset" to reckoning.headingOffset, "headingConfirmed" to headingTrusted,
                             "rawCompassHeading" to t.rawHeading, "positionAgeMs" to now-positionPrevious))
-                        val reason = tr("Route deviation greater than 30 cm (%.1f cm measured)", "Écart au trajet supérieur à 30 cm (%.1f cm mesurés)").format(deviation*100)
+                        val reason = tr("Route deviation greater than %.0f cm (%.1f cm measured)", "Écart au trajet supérieur à %.0f cm (%.1f cm mesurés)").format(TrackingTolerance.routeDeviationM*100, deviation*100)
                         if (plan.physicalGuard) { recovery = reason; break }
                         throw RobotBle.NavAbort(reason)
                     }
@@ -879,7 +879,7 @@ internal class NavigationRunner(private val host: RobotBle) {
         val courseGap = course?.let { o -> ObstacleCourse.observedSurfaceGap(state.value.navTest.trail.map { Point(it.x, it.y) }, o) }
         if (course != null) recordNavSegment(state.value.navTest.segmentCount, tr("Distance to the obstacle", "Distance à l'obstacle"),
             if (ObstacleCourse.passed(courseGap)) "PASS" else "FAILED", elapsed,
-            courseGap?.let { tr("Minimum observed gap %.2f m between the robot reference point and the surface (robot flank: %.2f m)", "Écart minimal observé %.2f m entre le repère robot et la surface (flanc du robot : %.2f m)").format(it, RobotEnvelope.LUBA2.halfWidthM) } ?: tr("No position observed", "Aucune position observée"))
+            courseGap?.let { tr("Minimum observed gap %.2f m between the robot reference point and the surface (robot flank: %.2f m)", "Écart minimal observé %.2f m entre le repère robot et la surface (flanc du robot : %.2f m)").format(it, RobotEnvelope.active.halfWidthM) } ?: tr("No position observed", "Aucune position observée"))
         val courseOutcome = if (course != null && outcome == "PASS" && !ObstacleCourse.passed(courseGap)) "FAILED" else outcome
         clearNavCourse()
         val result = TestResult(navTestId,

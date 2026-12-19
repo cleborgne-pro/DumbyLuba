@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.luba.poc.Clock
 import fr.luba.poc.auth.CloudReturnUi
 import fr.luba.poc.ble.RobotUi
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.camera.LiveCameraButton
 import fr.luba.poc.camera.LiveCameraWindow
 import fr.luba.poc.history.MowingCalibration
@@ -192,7 +193,9 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
     // Cutting heights of the connected robot (higher on the H versions). The saved height is kept as chosen and
     // brought into the range where it is used: the model code may arrive a few seconds after the connection.
     val cutHeights = state.cutHeights
-    val passHeights = CutPasses.heights(form.mowingHeight.roundToInt(), form.firstPassHeight.roundToInt(), form.heightPasses, cutHeights)
+    // Yuka mini: height set by hand with a knob, a single pass ([ModelSupport.fixedCutHeight]).
+    val passHeights = CutPasses.heights(form.mowingHeight.roundToInt(), form.firstPassHeight.roundToInt(),
+        if (ModelSupport.fixedCutHeight(state.selected?.name)) 1 else form.heightPasses, cutHeights)
     val cuttingHeight = passHeights.last()
     val signalHistoryStore = remember { SignalSurveyStore(context.filesDir) }
     LaunchedEffect(simulation) { simulation.storeSurveys(signalHistoryStore) }
@@ -201,7 +204,7 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
     SaveMapLayers(context, layers.choice())
     LaunchedEffect(form.mode) { if (!form.mode.isSurvey) form.mowingMode = form.mode }
     // Saved in its own composable: a 12-key effect here counted against the MapScreen Dalvik register limit.
-    SaveMowingTask(mowingTaskStore, form.settings())
+    SaveMowingTask(mowingTaskStore, form, state.selected?.name, state.robotRoute.running)
     // Robot following: view centered on it, zoom and rotation kept; a one-finger drag stops it.
     val follow = rememberRobotFollow()
     // Without Bluetooth, account signed in: "Charging station" offers the native return through the account.
@@ -552,7 +555,10 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
             // halo, comet on the planned route, wave at the start, flash of the chosen zone.
             val fxRoute = (sim.engine?.preview ?: preview)?.takeIf { sim.state == null && !showingRobotRoute }?.cuttingPaths.orEmpty()
             // Point published 8 cm behind the rotation center: silhouette centered on that center (pivot without apparent skid).
-            val fxRobot = marker?.takeIf { !mapView.demo }?.let { m -> DisplayPose.published(m.point, m.heading).let { it.copy(heading = it.heading ?: 0.0) } }
+            // On its dock: drawn along the base's entry axis, not the stored pose the robot publishes there ([DockedHeading]).
+            val fxRobot = marker?.takeIf { !mapView.demo }?.let { m ->
+                val heading = if (args.cloud) m.heading else DockedHeading.shown(m.heading, m.point, telemetry.chargeState, mapBase)
+                DisplayPose.published(m.point, heading).let { it.copy(heading = it.heading ?: 0.0) } }
             MapFxLayer({ frame.camera }, { mapScreenProjection(bounds, it, viewportTop, viewportBottom) }, Modifier.fillMaxSize().mapAppear(map.shapes),
                 robot = fxRobot, robotFresh = marker?.fresh == true,
                 route = fxRoute.takeIf { MapDisplaySettings.current.routeAnimation }.orEmpty(), routeStart = fxRoute.firstOrNull { it.size >= 2 }?.first(), map = map, selected = frame.selected,
@@ -673,7 +679,10 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
 
 /** Mowing task settings written whenever one of them changes (kept from one task to the next, [MowingTaskStore]). */
 @Composable
-private fun SaveMowingTask(store: MowingTaskStore, settings: MowingTaskSettings) {
+private fun SaveMowingTask(store: MowingTaskStore, form: MowingTaskForm, robot: String?, running: Boolean) {
+    // Cutting width and spacing of the connected robot ([MowingTaskForm.fitRobot]), not during a mowing.
+    LaunchedEffect(robot) { if (!running) form.fitRobot(robot) }
+    val settings = form.settings()
     LaunchedEffect(settings) { store.write(settings) }
 }
 

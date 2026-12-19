@@ -30,6 +30,7 @@ import fr.luba.poc.i18n.I18n
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.planning.*
 import fr.luba.poc.protocol.Telemetry
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.simulation.*
 import fr.luba.poc.ui.Format
 import fr.luba.poc.ui.components.*
@@ -74,7 +75,7 @@ internal fun MapSignalsSheet(
             }
             if (state.robotRoute.started) SettingsGroup(title = tr("Local mowing", "Tonte locale")) {
                 KeyValueRow(tr("State", "État"), state.robotRoute.status)
-                KeyValueRow(tr("Height", "Hauteur"), "${state.robotRoute.heightMm} mm")
+                if (!ModelSupport.fixedCutHeight(state.selected?.name)) KeyValueRow(tr("Height", "Hauteur"), "${state.robotRoute.heightMm} mm")
                 KeyValueRow(tr("Recharge", "Recharge"), tr("return ${state.robotRoute.returnPercent} % · resume ${state.robotRoute.resumePercent} %", "retour ${state.robotRoute.returnPercent} % · reprise ${state.robotRoute.resumePercent} %"))
                 KeyValueRow(tr("Recharges", "Recharges"), rechargeLine(state))
                 if (state.robotRoute.running) SliderRow(tr("Travel speed", "Vitesse de déplacement"), state.trajectorySpeedPercent.toFloat(), { onTrajectorySpeed(it.toInt()) },
