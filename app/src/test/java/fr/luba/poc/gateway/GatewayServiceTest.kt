@@ -77,12 +77,12 @@ class GatewayServiceTest {
         start()
         val first = GatewayService.boundPort!!
         // First report: state recorded, nothing reopened.
-        GatewayService.wifiReport("100", listOf("192.168.1.20"))
+        GatewayService.wifiReport("100", listOf("192.0.2.20"))
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(GatewayRelisten.SETTLE_MS + 100))
         assertEquals(first, GatewayService.boundPort)
         // Handover to another access point, same address handed out: old network lost, new one addressed.
         GatewayService.wifiReport("100", null)
-        GatewayService.wifiReport("101", listOf("192.168.1.20"))
+        GatewayService.wifiReport("101", listOf("192.0.2.20"))
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(GatewayRelisten.SETTLE_MS + 100))
         val second = GatewayService.boundPort!!
         assertTrue("listener reopened", second != first)

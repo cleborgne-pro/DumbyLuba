@@ -1,7 +1,7 @@
 package fr.luba.poc.gateway
 
 /**
- * When the gateway phone must listen and announce itself again (2026-11-29: the gateway phone on the robot switched Wi-Fi
+ * When the gateway phone must listen and announce itself again (the gateway phone on the robot switched Wi-Fi
  * access point and, once reconnected, no pilot could reach it; the mDNS announcement had only been made at start).
  *
  * The Wi-Fi state is a set of `network/address` keys (IPv4 addresses of every Wi-Fi network Android reports), so a new

@@ -21,7 +21,7 @@ data class GatewayWifiSample(
 data class GatewayWifiEntry(val event: String, val detail: String, val fields: Map<String, Any?>)
 
 /**
- * Decides what the gateway writes about its Wi-Fi (pure, tested on the JVM). 2026-11-29: the gateway phone, screen off and
+ * Decides what the gateway writes about its Wi-Fi (pure, tested on the JVM). A gateway phone, screen off and
  * no pilot connected, did not answer on its address nor announce itself for 7 minutes, until its screen was turned on;
  * nothing on the phone said why. Every sample also probes the router, which doubles as the heartbeat keeping the Wi-Fi
  * out of deep power saving. Logged: the first sample, every change of connection, address, band, screen, Doze, listener

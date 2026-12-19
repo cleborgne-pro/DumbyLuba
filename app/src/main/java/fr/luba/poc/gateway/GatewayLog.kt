@@ -6,8 +6,8 @@ import org.json.JSONObject
 
 /**
  * Journal of the gateway phone itself (`gateway-log.jsonl` in its files, one JSON object per line), kept across restarts.
- * Until 2026-11-30 the gateway events only went to logcat and the in-memory list of the gateway screen: the gateway phone
- * unreachable for 7 minutes on 2026-11-29 left no trace once logcat had wrapped. The file is capped: past [maxBytes] it
+ * The gateway events used to go only to logcat and the in-memory list of the gateway screen: a gateway phone unreachable
+ * for 7 minutes left no trace once logcat had wrapped. The file is capped: past [maxBytes] it
  * becomes `gateway-log.1.jsonl` (the previous one deleted), so at most twice [maxBytes] are kept.
  */
 class GatewayLog(private val dir: File, private val maxBytes: Long = MAX_BYTES, private val now: () -> Long = Clock::now) {

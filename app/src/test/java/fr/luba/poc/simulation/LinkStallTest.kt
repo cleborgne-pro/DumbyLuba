@@ -28,7 +28,7 @@ class LinkStallTest {
         }
     }
 
-    @Test fun `reason of 2026-11-30 as logged by the pilot`() {
+    @Test fun `reason as logged by the pilot`() {
         assertTrue(LinkStall.transient("BLE interrupted: write queue saturated (6 frames pending)"))
         assertFalse(LinkStall.transient(null))
         assertFalse(LinkStall.transient("Robot stop not confirmed by the gateway"))

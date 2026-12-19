@@ -4,7 +4,7 @@ package fr.luba.poc.simulation
  * Gateway tracking stopped by a congested Bluetooth link to the robot, not by a lost one: write queue saturated or a
  * write left unconfirmed for a moment ([fr.luba.poc.gateway.GatewayRobot.linkProblem]). The gateway has stopped the
  * robot and the link is still open, so the mission resumes by itself from the robot's real position once the link has
- * settled. Until 2026-11-30 these ended the mowing ("BLE interrupted: write queue saturated (6 frames pending)", three
+ * settled. These used to end the mowing ("BLE interrupted: write queue saturated (6 frames pending)", three
  * times in one morning with the gateway phone on weak Bluetooth). A closed link or a write refused by the robot still
  * stops the mission.
  */

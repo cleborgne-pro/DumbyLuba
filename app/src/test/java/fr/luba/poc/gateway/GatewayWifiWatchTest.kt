@@ -7,11 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2026-11-29: the gateway phone, screen off and no pilot connected, was unreachable for 7 minutes and left no trace.
+ * A gateway phone, screen off and no pilot connected, was unreachable for 7 minutes and left no trace.
  * [GatewayWifiWatch] decides what goes into the gateway's own [GatewayLog].
  */
 class GatewayWifiWatchTest {
-    private val up = GatewayWifiSample(wifi = true, ipv4 = "192.168.1.50", rssiDbm = -53, linkMbps = 65, frequencyMhz = 2437,
+    private val up = GatewayWifiSample(wifi = true, ipv4 = "192.0.2.50", rssiDbm = -53, linkMbps = 65, frequencyMhz = 2437,
         screenOn = false, deviceIdle = false, listening = true, pilot = true, routerReachable = true)
 
     /** Detail in either language (the JVM tests may run in French). */
