@@ -1689,3 +1689,16 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+**The Yuka mini looks like a Yuka mini**. A `Yuka-MN…` robot is now its own model (`RobotModel.YUKA_MINI`, "Yuka mini")
+with a project illustration on the home screen and the Robot page (`robot_illustration_yuka_mini`, original drawing, not
+a Mammotion photo), and once connected the maps draw it from above with two large rear drive wheels and small front
+casters (`drawYukaMini`, chosen by `RobotLook` on connection) instead of the four-wheel LUBA 2. Other Yuka models keep the
+generic entry. Tests: `RobotModelTest`.
+
+**Headlamp switch**. Camera page → Headlamp: "Turn the headlamp on / off" through the robot link (Bluetooth or gateway),
+shown for the Yuka family and for any robot that has answered a headlamp read. Commands of PyMammotion
+`set_car_manual_light` (`SetHeadlamp`, ids 1125 on / 1127 off, `lamp_power_ctrl` 2, on at full brightness: the manual
+switch alone left the lights dim) and `get_car_light(1126)`; the page shows the robot's answers (`set_lamp_rsp`,
+`get_lamp_rsp`) and the raw `headlamp_status` of the device report. The read-only policy accepts only this manual
+switch (no automatic night mode), so it works on models that are not validated for motion. Tests: `HeadlampTest`.

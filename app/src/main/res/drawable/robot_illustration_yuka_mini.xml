@@ -1,0 +1,22 @@
+<!-- Project illustration of a Yuka mini (front view): rear drive wheels behind the shell, small front casters, front
+     camera band. Original drawing, not a Mammotion photo (RobotModel.YUKA_MINI). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="VectorRaster" android:width="320dp" android:height="220dp" android:viewportWidth="320" android:viewportHeight="220">
+    <!-- Ground shadow -->
+    <path android:fillColor="#18000000" android:pathData="M52,188 C52,168 268,168 268,188 C268,208 52,208 52,188" />
+    <!-- Large rear drive wheels, behind the shell -->
+    <path android:fillColor="#242829" android:pathData="M38,70 Q22,70 22,92 L22,168 Q22,190 44,190 L78,190 L78,70 Z M242,70 L276,70 Q298,70 298,92 L298,168 Q298,190 276,190 L242,190 Z" />
+    <path android:fillColor="#4D5356" android:pathData="M28,92 L72,92 L72,99 L28,99 Z M28,116 L72,116 L72,123 L28,123 Z M28,140 L72,140 L72,147 L28,147 Z M28,164 L72,164 L72,171 L28,171 Z M248,92 L292,92 L292,99 L248,99 Z M248,116 L292,116 L292,123 L248,123 Z M248,140 L292,140 L292,147 L248,147 Z M248,164 L292,164 L292,171 L248,171 Z" />
+    <!-- Compact rounded shell -->
+    <path android:fillColor="#CDD3D5" android:pathData="M100,52 Q160,36 220,52 Q256,64 258,110 L256,160 Q254,184 228,186 L92,186 Q66,184 64,160 L62,110 Q64,64 100,52 Z" />
+    <path android:fillColor="#F5F7F7" android:pathData="M104,56 Q160,42 216,56 Q246,68 248,108 L246,142 Q160,160 74,142 L72,108 Q74,68 104,56 Z" />
+    <!-- Dark top cover with status light -->
+    <path android:fillColor="#353D41" android:pathData="M126,62 Q160,54 194,62 L204,120 Q160,130 116,120 Z" />
+    <path android:fillColor="#7DD38B" android:pathData="M148,104 L172,104 L173,109 L147,109 Z" />
+    <path android:fillColor="#D3473C" android:pathData="M150,80 L170,80 L172,94 L148,94 Z" />
+    <!-- Front camera band -->
+    <path android:fillColor="#1C2022" android:pathData="M84,146 Q160,164 236,146 L234,162 Q160,178 86,162 Z" />
+    <path android:fillColor="#59666C" android:pathData="M150,154 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+    <!-- Small front swivel casters under the nose -->
+    <path android:fillColor="#242829" android:pathData="M96,180 L122,180 L122,204 Q122,210 116,210 L102,210 Q96,210 96,204 Z M198,180 L224,180 L224,204 Q224,210 218,210 L204,210 Q198,210 198,204 Z" />
+    <path android:fillColor="#4D5356" android:pathData="M103,172 L115,172 L115,182 L103,182 Z M205,172 L217,172 L217,182 L205,182 Z" />
+</vector>

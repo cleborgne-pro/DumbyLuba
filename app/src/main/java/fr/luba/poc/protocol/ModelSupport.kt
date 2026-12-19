@@ -40,6 +40,12 @@ object ModelSupport {
      */
     fun isMower(name: String?, productKey: String?): Boolean = isMower(name) || RobotModel.fromProductKey(productKey) != null
 
+    /**
+     * Driven rear wheels with front casters (Yuka mini, `Yuka-MN…`) instead of four-wheel drive: drawn as such on the
+     * maps, and the casters swing so the robot drifts more off a straight line.
+     */
+    fun casterFront(name: String?): Boolean = name?.trim()?.startsWith("Yuka-MN", ignoreCase = true) == true
+
     /** True when [name] is a validated model: motion and blade commands may be sent. */
     fun motionValidated(name: String?): Boolean =
         name?.trim()?.let { n -> VALIDATED_PREFIXES.any { n.startsWith(it, ignoreCase = true) } } == true
@@ -193,7 +199,9 @@ object ReadOnlyPolicy {
                 }
             }
             LubaMsg.LubaSubMsgCase.MUL -> when (message.mul.subMulCase) {
-                SocMul.SubMulCase.SET_VIDEO, SocMul.SubMulCase.REQ_ENCODE -> true
+                SocMul.SubMulCase.SET_VIDEO, SocMul.SubMulCase.REQ_ENCODE, SocMul.SubMulCase.GET_LAMP -> true
+                // Headlamp: manual on/off (with its brightness) only, no automatic night mode.
+                SocMul.SubMulCase.SET_LAMP -> Commands.manualHeadlamp(message.mul.setLamp)
                 else -> false
             }
             else -> false
