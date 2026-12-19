@@ -80,9 +80,10 @@ data class MowingTaskSettings(
         val CHARGE_RANGE = 10f..100f
         const val MAX_RETURN_PERCENT = 80f
         const val MIN_CHARGE_GAP = 5f
-        const val MAX_PASSES = 4
+        /** 4 before Sweep: the sweep pattern wants 7–9 outer loops (the band its turns use). */
+        const val MAX_PASSES = 10
         /** Offered mowing modes; survey routes are not remembered as a mowing mode. */
-        val MOWING_MODES = setOf(CoverageMode.LINES, CoverageMode.OPTIMIZED, CoverageMode.CHECKERBOARD, CoverageMode.ZAMBONI, CoverageMode.SPIRAL)
+        val MOWING_MODES = setOf(CoverageMode.LINES, CoverageMode.OPTIMIZED, CoverageMode.CHECKERBOARD, CoverageMode.ZAMBONI, CoverageMode.SPIRAL, CoverageMode.SWEEP)
     }
 }
 

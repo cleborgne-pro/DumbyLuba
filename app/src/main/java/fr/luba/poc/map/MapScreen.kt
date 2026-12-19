@@ -428,7 +428,8 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
         Log.i("PathPreparationTiming", JSONObject(prep.preparationTimingInputs).put("event", "BEGIN").toString())
         val planSpacing = if (form.mode == CoverageMode.SURVEY_GRID) form.signalGridSpacing.toDouble() else form.spacing.toDouble()
         val planMargin = form.margin.toDouble()
-        val planMode = form.mode
+        // Sweep: a zigzag planned with the sweep pattern ([TurnStyle.SWEEP]).
+        val planMode = if (form.mode == CoverageMode.SWEEP) CoverageMode.LINES else form.mode
         val planBorders = form.borders
         val planBorderPasses = form.borderPasses
         val planNoGoPasses = form.noGoPasses
@@ -454,7 +455,8 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
             outerOffsetM=if(planMode.isSurvey) SurveyOffsetSetting.meters else OuterOffsetSetting.meters,
             // Zamboni always weighs duration and wear, Spiral has no U-turns between its rings (their toggle is disabled):
             // the configuration says so too (the zigzag of the Spiral pockets and fallback zones takes the fast U-turns).
-            turnStyle=if(planMode.isSurvey || planMode==CoverageMode.SPIRAL) TurnStyle.FAST else if(planMode==CoverageMode.ZAMBONI) TurnStyle.LAWN else form.turnStyle,
+            turnStyle=if(planMode.isSurvey || planMode==CoverageMode.SPIRAL) TurnStyle.FAST else if(planMode==CoverageMode.ZAMBONI) TurnStyle.LAWN
+                else if(form.mode==CoverageMode.SWEEP) TurnStyle.SWEEP else if(form.turnStyle==TurnStyle.SWEEP) TurnStyle.LAWN else form.turnStyle,
             orientation=if(planMode.usesOrientation) form.orientation else OrientationMode.AUTOMATIC,manualAngleDeg=foldAngle(form.manualAngle),
             spiralDirection=if(planMode==CoverageMode.SPIRAL) form.spiralDirection else SpiralDirection.FROM_EDGE,zamboniBlocks=if(planMode==CoverageMode.ZAMBONI) form.zamboniBlocks else ZamboniBlocks.LARGE)
         prep.begin(calculationInputs) { scope.launch {
@@ -484,7 +486,7 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
                         prep.planningReport=planned.report
                     }
                     // Height passes: same route repeated, every other pass in reverse.
-                    CutPasses.expand(planned.preview, planHeights)
+                    CutPasses.expand(planned.preview, planHeights).let { p -> if (requestConfig.turnStyle==TurnStyle.SWEEP) p.copy(rollingLinks=true) else p }
                 }
                 if (currentPlanningInputs!=calculationInputs || currentPlanningMap!=calculationMap || currentPlanningObstacles!=calculationObstacles || currentPlanningSelection!=zones.map { it.id }) throw CancellationException("planning inputs changed")
                 preview = result

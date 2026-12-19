@@ -347,6 +347,7 @@ object PreviewJson {
         .put("pathZoneIds", JSONArray(p.pathZoneIds)).put("zoneReorderedCells", JSONArray(p.zoneReorderedCells))
         .put("outwardPaths", JSONArray().also { a -> p.outwardPaths.toSortedMap().forEach { (chain, before) ->
             a.put(JSONObject().put("chain", chain).put("before", JSONArray(before.sorted()))) } })
+        .put("rollingLinks", p.rollingLinks)
 
     fun decode(j: JSONObject): Preview {
         fun longs(key: String) = j.getJSONArray(key).let { a -> (0 until a.length()).map { a.getLong(it) } }
@@ -377,7 +378,9 @@ object PreviewJson {
                 o.getInt("chain") to (0 until before.length()).map { before.getInt(it) }.toSet() } } }.getOrNull().orEmpty()
             p.copy(pathZoneIds = pathZoneIds.takeIf { it.size == p.cuttingPaths.size }.orEmpty(),
                 zoneReorderedCells = reordered.takeIf { it.size == p.zoneModes.size }.orEmpty(),
-                outwardPaths = outward.takeIf { o -> o.all { (chain, before) -> chain in 0 until count && before.all { it in 0 until count } } }.orEmpty())
+                outwardPaths = outward.takeIf { o -> o.all { (chain, before) -> chain in 0 until count && before.all { it in 0 until count } } }.orEmpty(),
+                // Missing from an older save: the links it was prepared with.
+                rollingLinks = j.optBoolean("rollingLinks", false))
         }
     }
 }

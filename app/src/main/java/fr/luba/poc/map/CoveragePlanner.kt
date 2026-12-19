@@ -24,7 +24,13 @@ enum class CoverageMode(private val en: String, private val fr: String) {
     /** Zigzag passes driven in a front-advancing order with rolling U-turns ([ZamboniOrder]). Appended: persisted by name. */
     ZAMBONI("Zamboni", "Zamboni"),
     /** Passes parallel to the contour joined into inward spirals ([SpiralSweep]), zigzag in the pockets. Appended: persisted by name. */
-    SPIRAL("Spiral", "Spirale");
+    SPIRAL("Spiral", "Spirale"),
+    /**
+     * Sweep pattern for robots that tear the lawn when they pivot: planned as [LINES] with [TurnStyle.SWEEP] (racetrack
+     * passes, spiral outer loops, orientation by pivot count). A choice of the interface only: the planner never sees
+     * it. Appended: persisted by name.
+     */
+    SWEEP("Sweep", "Balayage");
     /** Display label in the interface language. */
     val label: String get() = tr(en, fr)
     val isSurvey: Boolean get() = this == TOUR || this == SURVEY_GRID
@@ -44,6 +50,13 @@ object CoveragePlanner {
     private const val BREAK_COST = 60.0
     /** Lawn friendly: equivalent in metres of one degree of wear ([TurnOptimizer.Drive.wear]): 9 m for a U of two pivots. */
     private const val LAWN_WEAR_COST_M = 0.05
+    /** Sweep pattern: a pivot weighs like this many metres of driving when the orientation is chosen. */
+    private const val SWEEP_PIVOT_COST_M = 5.0
+    /**
+     * Sweep pattern: the racetrack order of a cell is kept up to this times the cost of its zigzag (the grass a rolling
+     * U-turn leaves at the pass ends, and the transits between pieces, driven without cutting, are preferred to pivots).
+     */
+    const val SWEEP_COST_TOLERANCE = 2.0
 
     /**
      * Planning hole of a reserve disc: the disc already describes the perimeter of the robot reference point (physical
@@ -306,8 +319,12 @@ object CoveragePlanner {
             outerRings.indices.forEach { outerRings[it] = LoopAnchor.anchor(outerRings[it], envelope) }
             noGoRings.indices.forEach { noGoRings[it] = LoopAnchor.anchor(noGoRings[it], envelope) }
         }
-        val borders = outerRings + noGoRings
-        val outer = outerRings.size; val inner = noGoRings.size
+        // Sweep pattern: the outer loops driven as one spiral, without the pivots between rings. The coverage below keeps
+        // using the rings themselves.
+        val drivenOuter = if (turnStyle == TurnStyle.SWEEP && mode != CoverageMode.TOUR && mode != CoverageMode.ZAMBONI && mode != CoverageMode.SPIRAL)
+            SpiralLoops.chain(outerRings, envelope) else outerRings
+        val borders = drivenOuter + noGoRings
+        val outer = drivenOuter.size; val inner = noGoRings.size
         if (recordedBoundary && mode != CoverageMode.TOUR) {
             // Pass ends never closer to a boundary than its loop (2026-10-14: bumper contacts along the border).
             // Behind the outer loop, half a cut; behind a no-go loop, a quarter (30 cm nominal overlap). Without a loop (none
@@ -378,12 +395,25 @@ object CoveragePlanner {
         // U-turns: the candidates are checked like the joined passes (safe surface, chassis envelope); "roomy" the same
         // with the footprint [TurnOptimizer.RISK_MARGIN_M] further from the physical boundary.
         val roomyEnvelope by lazy { TrajectoryEnvelope(physicalFree.buffer(-TurnOptimizer.RISK_MARGIN_M, 16), robot) }
+        // Sweep: the swath the outer loops mow; a U-turn may give up pass ends lying in it ("turn before" rather than pivot).
+        val sweepLoopSwath: ((Point) -> Boolean)? = if (turnStyle == TurnStyle.SWEEP && drivenOuter.isNotEmpty() && mode != CoverageMode.ZAMBONI) {
+            val swath = org.locationtech.jts.geom.prep.PreparedGeometryFactory.prepare(org.locationtech.jts.operation.union.UnaryUnionOp.union(
+                drivenOuter.map { ring -> factory.createLineString(ring.map { Coordinate(it.x, it.y) }.toTypedArray()) })
+                .buffer(max(0.0, max(spacing, cutWidthM) / 2 - TurnOptimizer.SWEPT_TOLERANCE_M), 8))
+            ({ p: Point -> swath.covers(factory.createPoint(Coordinate(p.x, p.y))) })
+        } else null
+        val sweepTurns = turnStyle == TurnStyle.SWEEP && mode != CoverageMode.ZAMBONI
         val turnContext = TurnOptimizer.TurnContext(spacing, speedMps.coerceIn(0.05, 1.0),
             drivable = { path -> valid(path) && envelope.pathCollision(path) == null },
             roomy = { path -> roomyEnvelope.pathCollision(path) == null }, robot = robot, cutWidthM = max(spacing, cutWidthM),
             // Zamboni: oblique U-turns along the slanted borders ([TurnOptimizer.OBLIQUE_UNSWEPT_M]), following them in the band.
-            obliqueUnsweptM = if (mode == CoverageMode.ZAMBONI && zamboniOptions.obliqueTurns) TurnOptimizer.OBLIQUE_UNSWEPT_M else 0.0,
-            alongBorder = if (recordedBoundary) alongBorder(physicalFree, area, holes, outerOffsetM, robot) else null)
+            // Sweep too: oblique U-turns along slanted borders rather than pivots.
+            obliqueUnsweptM = if ((mode == CoverageMode.ZAMBONI && zamboniOptions.obliqueTurns) || sweepTurns) TurnOptimizer.OBLIQUE_UNSWEPT_M else 0.0,
+            alongBorder = if (recordedBoundary) alongBorder(physicalFree, area, holes, outerOffsetM, robot) else null,
+            maxTrimM = if (sweepTurns) TurnOptimizer.SWEEP_MAX_TRIM_M else TurnOptimizer.MAX_TRIM_M,
+            covered = sweepLoopSwath,
+            // Sweep: never a U-turn that pivots in place; pass ends left unmowed instead.
+            noPivots = sweepTurns)
         // Zamboni: the Lawn friendly objective (duration plus wear) whatever the toggle says, without the one-in-two order.
         val zamboni = mode == CoverageMode.ZAMBONI
         val centreSpiral = mode == CoverageMode.SPIRAL && spiralDirection == SpiralDirection.FROM_CENTRE
@@ -406,6 +436,9 @@ object CoveragePlanner {
                 0, 0, mode, borders, outer, 0, startWithBorders=true, borderKinds=List(outer) { false },borderAnchors=if(recordedBoundary) borders.map { it.first() } else emptyList())
         }
         data class SweepLine(val path: List<Point>, val cell: Int)
+        /** Pass orders work on the ends of the passes; [driven] gives back the pass the way they chose. */
+        fun ends(line: SweepLine) = listOf(line.path.first(), line.path.last())
+        fun driven(line: SweepLine, ends: List<Point>) = if (ends.first() == line.path.first()) line else line.copy(path = line.path.reversed())
         fun sweep(angle: Int, phase: Double = sweepOptions?.phase ?: 0.5): List<SweepLine> {
             val radians = Math.toRadians(angle.toDouble())
             val rotated = AffineTransformation.rotationInstance(-radians).transform(inset)
@@ -566,15 +599,18 @@ object CoveragePlanner {
                 // Lawn friendly: passes one in two (wide enough for a rolling U-turn), kept only if it does not cost more
                 // runs and U-turns than the zigzag in this cell (long links refused along curved boundaries).
                 val zigzag = join(cellLines)
-                val skipped = if (turnStyle != TurnStyle.LAWN || zamboni) null
-                    else TurnOrder.skip(cellLines, spacing, TurnOptimizer.FOLLOW_RADIUS_M, { it.path }) { l, p -> l.copy(path = p) }
+                val skipped = if (!turnStyle.rolling || zamboni) null
+                    else ((if (turnStyle == TurnStyle.SWEEP) Racetrack.order<SweepLine>(cellLines, 2 * TurnOptimizer.FOLLOW_RADIUS_M,
+                            TurnOptimizer.MAX_U_LATERAL_M, ::ends, ::driven) else null)
+                        ?: TurnOrder.skip(cellLines, spacing, TurnOptimizer.FOLLOW_RADIUS_M, { it.path }) { l, p -> l.copy(path = p) })
                         .takeIf { it != cellLines }?.let(::join)
                 // Zamboni order kept unless it costs more runs or more than the zigzag order (also front-advancing) by the same
                 // objective: the order search estimates its U-turns from untrimmed passes, the join drives the real ones.
                 val ordered = if (!front) null else zamboniOrder(cellLines)?.let(::join)
                     ?.takeIf { it.first.size <= zigzag.first.size && it.second <= zigzag.second + 1e-9 }
                 if (ordered != null) reordered++
-                val (runs, _) = ordered ?: if (skipped != null && skipped.second < zigzag.second) skipped else zigzag
+                val tolerance = if (turnStyle == TurnStyle.SWEEP) SWEEP_COST_TOLERANCE else 1.0
+                val (runs, _) = ordered ?: if (skipped != null && skipped.second < zigzag.second * tolerance) skipped else zigzag
                 runs.forEach { run -> joined.add(run); groups.add(lines[i].cell) }
                 connectors += cellLines.size - runs.size
                 i = j + 1
@@ -670,7 +706,9 @@ object CoveragePlanner {
         // Lawn friendly: the wear of the U-turns weighs on the orientation too (longer passes, rolling U-turns).
         fun cost(p: Preview) = (candidateCost?.invoke(p) ?: (p.meters + p.runs.size*10 +
             if (mode == CoverageMode.OPTIMIZED) p.connectors * MixedSweep.TURN_COST_M else 0.0)) +
-            if (style == TurnStyle.LAWN) p.runs.sumOf { TurnOptimizer.drive(it, speedMps).wear } * LAWN_WEAR_COST_M else 0.0
+            (if (style.rolling) p.runs.sumOf { TurnOptimizer.drive(it, speedMps).wear } * LAWN_WEAR_COST_M else 0.0) +
+            // Sweep pattern: the orientation with the fewest pivots, the links between runs counted as two.
+            (if (style == TurnStyle.SWEEP) (PivotCount.of(p) + 2 * (p.runs.size - 1).coerceAtLeast(0)) * SWEEP_PIVOT_COST_M else 0.0)
         // Each time a better orientation is found, the preview is published: the interface can draw the route as it is
         // refined instead of waiting for the end of the computation.
         var best: Preview? = null

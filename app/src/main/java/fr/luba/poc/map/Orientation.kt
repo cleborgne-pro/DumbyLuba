@@ -32,7 +32,7 @@ enum class OrientationMode(private val en: String, private val fr: String, priva
 }
 
 /** Modes whose passes are straight rows of one direction per zone (two for the checkerboard): the orientation applies. */
-val CoverageMode.usesOrientation: Boolean get() = this == CoverageMode.LINES || this == CoverageMode.CHECKERBOARD || this == CoverageMode.ZAMBONI
+val CoverageMode.usesOrientation: Boolean get() = this == CoverageMode.LINES || this == CoverageMode.CHECKERBOARD || this == CoverageMode.ZAMBONI || this == CoverageMode.SWEEP
 
 /** Period of the directions of [this] mode: 90 for the checkerboard (families a and a+90), 180 otherwise. */
 val CoverageMode.orientationPeriod: Int get() = if (this == CoverageMode.CHECKERBOARD || this == CoverageMode.SURVEY_GRID) 90 else 180

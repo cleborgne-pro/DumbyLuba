@@ -61,6 +61,8 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
         }
     val edges: List<SimEdge>
     val total: Double
+    /** Sweep pattern: how the passes were arranged to avoid pivots ([SweepJoins]); null otherwise. */
+    val sweepJoins: SweepJoins.Result?
     /** Slowed stretches of the mission ([AdaptiveSpeed]), driven slower here as by the tracking; none when switched off. */
     val speedCaps: List<SpeedCap> by lazy { if (SmartFeatures.adaptiveSpeed) routes.speedZones.caps(edges) else emptyList() }
     private data class Checkpoint(val edge: Int, val departure: List<Point>, val returning: List<Point>)
@@ -73,7 +75,7 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
         if (prepared != null) {
             require(config.baseEntryHeadingDegrees == prepared.config.baseEntryHeadingDegrees &&
                 config.baseApproachMeters == prepared.config.baseApproachMeters) { tr("Recompute the route after changing the base", "Recalculez le trajet après une modification de la base") }
-            edges=prepared.edges; total=prepared.total
+            edges=prepared.edges; total=prepared.total; sweepJoins=prepared.sweepJoins
             baseApproach=prepared.baseApproach; dockEntryHeading=prepared.dockEntryHeading
             checkpoints=prepared.checkpoints; nextCheckpoint=prepared.nextCheckpoint
             departureShortcuts=prepared.departureShortcuts; returnShortcuts=prepared.returnShortcuts
@@ -82,11 +84,19 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
             // and heading checks; otherwise full search.
             val planned=preview.links.orEmpty().filter { it.size>=2 }.groupBy { it.first() to it.last() }
             fun link(a:Point,b:Point,incoming:Double?,outgoing:Double?):List<Point> =
+                // Sweep: a rolling link first, pivots in place only when none fits ([RollingLink]).
+                (if (preview.rollingLinks && incoming!=null && outgoing!=null)
+                    RollingLink.between(a,incoming,b,outgoing) { path -> routes.pathSafe(path,incoming,outgoing) } else null) ?:
                 planned[a to b]?.firstOrNull { path ->
                     routes.pathSafe(path,incoming,outgoing)
                 } ?: routes.between(a,b,incoming,outgoing)
+            val cutting=preview.cuttingPaths.filter { it.size>=2 }
+            // Sweep: passes entered later, reversed or left out rather than joined by a pivot ([SweepJoins]).
+            val sweep=if (preview.rollingLinks && !preview.mode.isSurvey) SweepJoins.arrange(cutting) { a,incoming,b,outgoing ->
+                RollingLink.between(a,incoming,b,outgoing) { path -> routes.pathSafe(path,incoming,outgoing) } != null } else null
+            sweepJoins=sweep
             val mission=requireNotNull(RoutePlanning.assemble(
-                preview.cuttingPaths.filter { it.size>=2 },::link,
+                sweep?.paths ?: cutting,::link,
                 progress={ index,total -> onPreparationProgress(tr("Checking the links · $index/$total", "Vérification des liaisons · $index/$total")) })) {
                 tr("First create a preview with non-degenerate passes", "Créez d'abord un aperçu avec des passes non dégénérées")
             }
@@ -99,7 +109,8 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
                 val cuttingIndex=mission.runningFold(-1) { k,leg -> if(leg.cutting) k+1 else k }.drop(1)
                 mission.indices.map { index ->
                     val path=if(mission[index].cutting) cuttingIndex[index] else cuttingIndex[index]+1
-                    preview.pathHeights.getOrNull(path.coerceAtMost(preview.pathHeights.lastIndex))
+                    val planned=sweep?.indices?.getOrNull(path) ?: path
+                    preview.pathHeights.getOrNull(planned.coerceAtMost(preview.pathHeights.lastIndex))
                 }
             }
             val all=mission.flatMapIndexed { index,leg -> leg.path.zipWithNext().mapNotNull { (a,b) ->

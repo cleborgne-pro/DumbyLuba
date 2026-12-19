@@ -550,6 +550,11 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     "approachX" to approach.x, "approachY" to approach.y, "radiusM" to radius,
                     "minDistanceM" to edges.filterNot { it.escape || (it.a == station || it.b == station) }.minOfOrNull { Geometry.distance(station,it.a,it.b) }))
             } ?: event("robot_route_base_zone", tr("No safety zone: station or docking axis unknown", "Aucune zone de sécurité : station ou axe d'accostage inconnu"))
+            // Sweep: what was given up rather than pivoting ([SweepJoins]).
+            engine.sweepJoins?.let { j -> event("route_sweep_joins", tr("Sweep without pivots: %.1f m of pass ends and %.1f m of passes left unmowed, %d reversed, %d pivot links left"
+                .format(java.util.Locale.ROOT, j.shortenedM, j.skippedM, j.reversed, j.pivotLinks), "Balayage sans pivot : %.1f m de bouts de passe et %.1f m de passes non tondus, %d inversées, %d liaisons à pivot restantes"
+                .format(java.util.Locale.ROOT, j.shortenedM, j.skippedM, j.reversed, j.pivotLinks)),
+                mapOf("shortenedM" to j.shortenedM, "skippedM" to j.skippedM, "reversed" to j.reversed, "pivotLinks" to j.pivotLinks)) }
             // Manoeuvres of the route (rolling U-turns, loops, curves) with their planned duration: the field log compares
             // directly with the execution bench ([RouteManoeuvres], turn tracking plan step C5).
             RouteManoeuvres.find(edges).takeIf { it.isNotEmpty() }?.let { manoeuvres ->

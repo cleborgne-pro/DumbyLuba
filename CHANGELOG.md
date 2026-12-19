@@ -1805,3 +1805,16 @@ Local corrections → Area names lists every area (robot, driven, drawn) with a 
 is remembered with its outline; a new area whose outline overlaps one that has disappeared (intersection over union at
 least 0.5: re-recorded in the Mammotion app, or replaced by the sync) takes its name and keeps it as an app name. Areas
 never renamed in the app follow the robot's name. Tests: `MapSyncRunnerTest` (4 new), `AreaNamesTest`.
+
+**Sweep route mode: as few pivots in place as possible**. A new Route mode tile, Sweep, for robots whose pivots tear the
+lawn, and kinder to the battery: no stop-spin-start at every pass end. It is planned as Zigzag with `TurnStyle.SWEEP`:
+passes in racetrack order (`Racetrack`, every U-turn wide enough to roll), outer loops driven as one spiral without the
+pivots between rings (`SpiralLoops`), oblique U-turns along slanted borders, and pass ends lying in the band of the outer
+loops given up rather than pivoting (`TurnContext.covered`, `noPivots`). The orientation is the one with the fewest pivots
+(`PivotCount`, shown as "Pivots in place" in the route summary). Choosing Sweep turns the perimeter loops on, at least 8
+(the band its turns use); the loop slider now goes up to 10. Lawn friendly is always on with Sweep. The links between runs,
+the departure, the return and the joins of a reordered resume are driven as rolling curves when one fits (`RollingLink`,
+Dubins paths of 0.3–0.8 m radius, meeting a pass up to 1.5 m after its start if needed), and the passes are arranged so
+that every link rolls (`SweepJoins`: entered a little later, reversed, or left out), with pivots only as the last resort.
+The mowing log reports what was given up (`route_sweep_joins`). Other modes are unchanged. Tests: `SweepPatternTest`,
+`RollingLinkTest`, `SweepJoinsTest`, `MowingTaskSettingsTest`, `DriftRecoveryTest`.
