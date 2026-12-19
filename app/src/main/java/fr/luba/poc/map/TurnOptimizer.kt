@@ -106,7 +106,7 @@ object TurnOptimizer {
 
     /** What the planner checks for a candidate: [drivable] the whole stretch, [roomy] the same with [RISK_MARGIN_M] more. */
     class TurnContext(val spacingM: Double, val speedMps: Double, val drivable: (List<Point>) -> Boolean,
-                      val roomy: (List<Point>) -> Boolean = drivable, val robot: RobotEnvelope = RobotEnvelope.LUBA2,
+                      val roomy: (List<Point>) -> Boolean = drivable, val robot: RobotEnvelope = RobotEnvelope.active,
                       /** Cut width: a shortened pass part is mowed if it lies within half of it of the manoeuvre. */
                       val cutWidthM: Double = spacingM,
                       /** Oblique U along a slanted border: pass end each pass may leave unswept (0: none, every shortened
@@ -347,7 +347,7 @@ object TurnOptimizer {
      * [PathFollower.CORNER_DEGREES], speed limited by the curvature elsewhere ([PathFollower.curveSpeed]) and after the
      * exit of a curve ([PathFollower.exitLimit]), as [PathFollower] does.
      */
-    fun drive(path: List<Point>, speedMps: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): Drive {
+    fun drive(path: List<Point>, speedMps: Double, robot: RobotEnvelope = RobotEnvelope.active): Drive {
         val speedPercent = (speedMps / (5 * DeadReckoning.DEFAULT_METERS_PER_UNIT)).roundToInt().coerceIn(10, 100)
         val angular = PathFollower.angularLimit(speedPercent)
         val turns = path.indices.map { i ->

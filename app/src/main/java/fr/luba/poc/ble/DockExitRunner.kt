@@ -106,7 +106,7 @@ internal class DockExitRunner(private val host: RobotBle) {
                         mapOf("x" to position.x,"y" to position.y,"heading" to step.heading,"baseDistanceM" to position.distance(base)))
                 }
             }
-            check(obstacles().none { obstacle -> Geometry.distance(Point(obstacle.x,obstacle.y),position,next.position) < obstacle.exclusionRadiusM+RobotEnvelope.LUBA2.turnClearanceM }) { tr("Obstacle on the station exit", "Obstacle sur la sortie de station") }
+            check(obstacles().none { obstacle -> Geometry.distance(Point(obstacle.x,obstacle.y),position,next.position) < obstacle.exclusionRadiusM+RobotEnvelope.active.turnClearanceM }) { tr("Obstacle on the station exit", "Obstacle sur la sortie de station") }
             host.send(commands.movement(step.linear,0),stopLabel)
             delay(200)
         }

@@ -35,7 +35,7 @@ object ManualContact {
      * non-zero joystick speed negative), on the robot when the heading is unknown (the contact stays visible and can be kept).
      */
     fun obstacleCenter(robot: Point, headingDeg: Double?, reversing: Boolean, radiusM: Double = CONTACT_RADIUS_M,
-                       envelope: RobotEnvelope = RobotEnvelope.LUBA2): Point {
+                       envelope: RobotEnvelope = RobotEnvelope.active): Point {
         if (headingDeg == null || !headingDeg.isFinite()) return robot
         val distance = if (reversing) -(envelope.rearM + radiusM) else envelope.frontM + radiusM
         return ahead(robot, headingDeg, distance)
@@ -48,5 +48,5 @@ object ManualContact {
     }
 
     /** Default distance of an obstacle pointed at in front of the robot: touching the bumper, centre one radius further. */
-    fun defaultAheadM(radiusM: Double, envelope: RobotEnvelope = RobotEnvelope.LUBA2): Double = envelope.frontM + radiusM
+    fun defaultAheadM(radiusM: Double, envelope: RobotEnvelope = RobotEnvelope.active): Double = envelope.frontM + radiusM
 }

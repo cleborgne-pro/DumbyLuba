@@ -1,5 +1,6 @@
 package fr.luba.poc.map
 
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.obstacles.ObstacleDisc
 import fr.luba.poc.obstacles.RobotEnvelope
@@ -180,8 +181,14 @@ data class Preview(val runs: List<List<Point>>, val meters: Double, val angle: I
     }
 }
 object Geometry {
-    /** Approximate cutting width of the LUBA 2 AWD 1000, in meters: used only for display (stripes). Adjustable in the interface. */
-    const val CUT_WIDTH_M = 0.40
+    /**
+     * Cutting width of the connected robot ([ModelSupport.cutWidthM], set by [useRobot]): coverage, simulation stripes
+     * and border loop insets. The LUBA 2's 40 cm until a robot connects; a Yuka mini cuts 19 cm, so 25 cm passes would
+     * have shown as full coverage while leaving a strip between them.
+     */
+    @Volatile var CUT_WIDTH_M = ModelSupport.LUBA_CUT_WIDTH_M; private set
+    /** Size and cutting width of the robot named [name], on the pilot and the gateway when it connects. */
+    fun useRobot(name: String?) { CUT_WIDTH_M = ModelSupport.cutWidthM(name); RobotEnvelope.use(name) }
     fun inside(p: Point, poly: List<Point>): Boolean {
         var yes=false
         for(i in poly.indices) { val a=poly[i]; val b=poly[(i+1)%poly.size]
@@ -206,7 +213,7 @@ object Geometry {
              mode:CoverageMode=CoverageMode.LINES,borders:Boolean=true,
              borderPasses:Int=1,noGoPasses:Int=1,
              obstacles:List<ObstacleDisc> = emptyList(),
-             robot:RobotEnvelope = RobotEnvelope.LUBA2,
+             robot:RobotEnvelope = RobotEnvelope.active,
              recordedBoundary:Boolean=false, basePoint:Point?=null,
              outerOffsetM:Double=CoveragePlanner.RECORDED_OUTER_OFFSET_M,
              turnStyle:TurnStyle=TurnStyle.FAST, speedMps:Double=0.3, cutWidthM:Double=spacing, onProgress:(Preview)->Unit={}):Preview =

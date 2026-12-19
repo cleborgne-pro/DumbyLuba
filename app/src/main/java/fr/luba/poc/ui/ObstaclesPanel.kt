@@ -256,7 +256,7 @@ private fun ProposalEditor(robot: RobotBle, state: RobotUi, proposal: TeachPropo
             ManualContact.AHEAD_RANGE_M.start.toFloat()..ManualContact.AHEAD_RANGE_M.endInclusive.toFloat(), valueLabel = "${Format.num(ahead.toDouble(), 2)} m", steps = 79)
         KeyValueRow(if (proposal.aheadM != null) "Robot" else "Contact", "${Format.num(proposal.contact.x, 2)} / ${Format.num(proposal.contact.y, 2)} m · ${Format.num(proposal.contact.headingDeg, 0)}°")
         KeyValueRow(tr("Estimated center", "Centre estimé"), "${Format.num(estimated.x, 2)} / ${Format.num(estimated.y, 2)} m")
-        KeyValueRow(tr("Avoided area", "Zone évitée"), tr("${Format.num(draft.keepOutDisc(RobotEnvelope.LUBA2).radiusM, 2)} m around", "${Format.num(draft.keepOutDisc(RobotEnvelope.LUBA2).radiusM, 2)} m autour"))
+        KeyValueRow(tr("Avoided area", "Zone évitée"), tr("${Format.num(draft.keepOutDisc(RobotEnvelope.active).radiusM, 2)} m around", "${Format.num(draft.keepOutDisc(RobotEnvelope.active).radiusM, 2)} m autour"))
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
             SecondaryPillButton(tr("Ignore", "Ignorer"), robot::dismissTeachProposal, Modifier.weight(1f))
             PrimaryPillButton(tr("Save", "Enregistrer"), {
@@ -298,7 +298,7 @@ private fun ObstacleListBench(robot: RobotBle, state: RobotUi, openSimulation: (
     var incidentFor by remember { mutableStateOf<LocalObstacle?>(null) }
     SettingsGroup(title = tr("Map", "Carte")) {
         ObstacleMap(state, state.obstacles)
-        InfoNote(tr("Avoided by all local routes at radius + margin + robot turning (${Format.num(RobotEnvelope.LUBA2.turnClearanceM, 2)} m).", "Évité par tous les trajets locaux à rayon + marge + rotation du robot (${Format.num(RobotEnvelope.LUBA2.turnClearanceM, 2)} m)."))
+        InfoNote(tr("Avoided by all local routes at radius + margin + robot turning (${Format.num(RobotEnvelope.active.turnClearanceM, 2)} m).", "Évité par tous les trajets locaux à rayon + marge + rotation du robot (${Format.num(RobotEnvelope.active.turnClearanceM, 2)} m)."))
     }
     SettingsGroup(title = tr("Saved obstacles (${state.obstacles.size})", "Obstacles enregistrés (${state.obstacles.size})")) {
         if (state.obstacles.isEmpty()) InfoNote(tr("No saved obstacle: learn one in Service → Obstacle tests, " +
@@ -390,7 +390,7 @@ private fun ObstacleEditor(obstacle: LocalObstacle, onDismiss: () -> Unit, onSav
         KeyValueRow(tr("New position", "Nouvelle position"), "${Format.num(obstacle.x + dx, 2)} / ${Format.num(obstacle.y + dy, 2)} m")
         SliderRow(tr("Obstacle radius", "Rayon de l'obstacle"), radius, { radius = it }, 0.05f..2f, valueLabel = "${Format.num(radius.toDouble(), 2)} m", steps = 38)
         SliderRow(tr("Safety margin", "Marge de sécurité"), margin, { margin = it }, 0f..2f, valueLabel = "${Format.num(margin.toDouble(), 2)} m", steps = 39)
-        KeyValueRow(tr("Avoided area", "Zone évitée"), tr("${Format.num(radius.toDouble() + margin.toDouble() + RobotEnvelope.LUBA2.turnClearanceM, 2)} m around", "${Format.num(radius.toDouble() + margin.toDouble() + RobotEnvelope.LUBA2.turnClearanceM, 2)} m autour"))
+        KeyValueRow(tr("Avoided area", "Zone évitée"), tr("${Format.num(radius.toDouble() + margin.toDouble() + RobotEnvelope.active.turnClearanceM, 2)} m around", "${Format.num(radius.toDouble() + margin.toDouble() + RobotEnvelope.active.turnClearanceM, 2)} m autour"))
     }, footer = {
         PrimaryPillButton(tr("Save", "Enregistrer"), {
             onSave(obstacle.edited(x = obstacle.x + dx, y = obstacle.y + dy, radiusM = radius.toDouble(), marginM = margin.toDouble(),
@@ -450,10 +450,10 @@ private fun CourseBench(robot: RobotBle, state: RobotUi, selected: LocalObstacle
         LubaCheckRow(tr("I am supervising on site, area cleared", "Je supervise sur place, zone dégagée"), supervised, onSupervised, enabled = !running)
     }
     InfoNote(tr("Start between ${Format.num(ObstacleCourse.keepOutM(selected) + ObstacleCourse.MIN_START_GAP_M, 1)} and " +
-        "${ObstacleCourse.MAX_START_DISTANCE_M.toInt()} m from the centre. Passed if the robot's side (${Format.num(RobotEnvelope.LUBA2.halfWidthM, 2)} m) " +
+        "${ObstacleCourse.MAX_START_DISTANCE_M.toInt()} m from the centre. Passed if the robot's side (${Format.num(RobotEnvelope.active.halfWidthM, 2)} m) " +
         "never reached the obstacle surface. Deviation from the route, footprint outside the safe area or contact: STOP.",
         "Départ entre ${Format.num(ObstacleCourse.keepOutM(selected) + ObstacleCourse.MIN_START_GAP_M, 1)} et " +
-        "${ObstacleCourse.MAX_START_DISTANCE_M.toInt()} m du centre. Réussi si le flanc du robot (${Format.num(RobotEnvelope.LUBA2.halfWidthM, 2)} m) " +
+        "${ObstacleCourse.MAX_START_DISTANCE_M.toInt()} m du centre. Réussi si le flanc du robot (${Format.num(RobotEnvelope.active.halfWidthM, 2)} m) " +
         "n'a jamais atteint la surface de l'obstacle. Écart au trajet, emprise hors surface sûre ou contact : STOP."))
     if (nav.courseObstacleId != null && nav.results.isNotEmpty()) SettingsGroup(title = tr("Results", "Résultats")) {
         nav.results.asReversed().take(30).forEach { ResultRow(it.outcome, it.title, detail = it.detail, meta = Format.duration(it.durationMs)) }

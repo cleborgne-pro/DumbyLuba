@@ -24,7 +24,7 @@ object FollowObstacleGuard {
     const val PLANNED_TOLERANCE_M = 0.15
 
     fun reachM(radiusM: Double, exclusionRadiusM: Double, planned: Boolean, escaping: Boolean,
-               robot: RobotEnvelope = RobotEnvelope.LUBA2): Double = robot.turnClearanceM + when {
+               robot: RobotEnvelope = RobotEnvelope.active): Double = robot.turnClearanceM + when {
         escaping -> radiusM
         planned -> max(radiusM, exclusionRadiusM - PLANNED_TOLERANCE_M)
         else -> exclusionRadiusM
@@ -37,7 +37,7 @@ object FollowObstacleGuard {
      * checked against the escape reserve (physical radius + turning envelope).
      */
     fun intrudes(center: Point, position: Point, next: Point, radiusM: Double, exclusionRadiusM: Double, planned: Boolean,
-                 escaping: Boolean, robot: RobotEnvelope = RobotEnvelope.LUBA2): Boolean {
+                 escaping: Boolean, robot: RobotEnvelope = RobotEnvelope.active): Boolean {
         if (Geometry.distance(center, position, next) >= reachM(radiusM, exclusionRadiusM, planned, escaping, robot)) return false
         if (!escaping) return true
         val here = center.distance(position)
@@ -51,7 +51,7 @@ object FollowObstacleGuard {
      * 1 cm): the obstacle counts as planned for the guard. Used for presumed obstacles, which may appear after the
      * preparation (recent contact during a mowing that is resumed afterwards).
      */
-    fun keptOut(obstacle: LocalObstacle, segments: List<Pair<Point, Point>>, robot: RobotEnvelope = RobotEnvelope.LUBA2): Boolean {
+    fun keptOut(obstacle: LocalObstacle, segments: List<Pair<Point, Point>>, robot: RobotEnvelope = RobotEnvelope.active): Boolean {
         val center = Point(obstacle.x, obstacle.y)
         val reserve = obstacle.exclusionRadiusM + robot.turnClearanceM - 0.01
         return segments.none { (a, b) -> Geometry.distance(center, a, b) < reserve }

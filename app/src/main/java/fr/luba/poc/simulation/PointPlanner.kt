@@ -67,7 +67,7 @@ object PointPlanner {
             require(zones.any { Geometry.inside(target, it.points) }) { tr("Choose a point inside a mapped zone", "Choisir un point dans une zone cartographiée") }
         }
         val passages = map.shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }
-        val margin = RobotEnvelope.LUBA2.halfWidthM + 0.05
+        val margin = RobotEnvelope.active.halfWidthM + 0.05
         val holes = holes(map, obstacles)
         val planner = RoutePlanning.navigation(map.copy(shapes = zones + passages), margin, holes, accesses, base = dock, recordedBoundary = true)
         val surface = planner.navigableSurface
@@ -121,7 +121,7 @@ object PointPlanner {
     fun stationRoutes(map: RobotMap, obstacles: List<LocalObstacle>, base: MapBase, accesses: List<List<Point>> = emptyList()): TrajectoryPlanner =
         RoutePlanning.navigation(map.copy(shapes = map.shapes.filter {
             (it.kind == ShapeKind.ZONE && it.points.size >= 3) || (it.kind == ShapeKind.PASSAGE && it.points.size >= 2) }),
-            RobotEnvelope.LUBA2.halfWidthM + 0.05, holes(map, obstacles), accesses, base = base, recordedBoundary = true)
+            RobotEnvelope.active.halfWidthM + 0.05, holes(map, obstacles), accesses, base = base, recordedBoundary = true)
 
     /** An element the moves cannot avoid as a hole (virtual wall, outline of fewer than 3 points) refuses them. */
     private fun requireInterpretedLines(map: RobotMap) { map.movesRefusal()?.let { throw IllegalArgumentException(it) } }
@@ -168,7 +168,7 @@ object PointPlanner {
         }
         if (tail.size < 2) return emptyList()
         val passages = map.shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }
-        val margin = RobotEnvelope.LUBA2.halfWidthM + 0.05
+        val margin = RobotEnvelope.active.halfWidthM + 0.05
         return try {
             val mapped = UnaryUnionOp.union(zones.map { polygon(it.points).let { area -> if (area.isValid) area else area.buffer(0.0) } } +
                 passages.map { line(it.points).buffer(margin + 0.4) })
@@ -193,7 +193,7 @@ object PointPlanner {
         val inner = innerCache?.takeIf { it.first === shapes }?.second ?: run {
             val zones = shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
             val built = if (zones.isEmpty()) null else try {
-                val margin = RobotEnvelope.LUBA2.halfWidthM + 0.05
+                val margin = RobotEnvelope.active.halfWidthM + 0.05
                 val mapped = UnaryUnionOp.union(zones.map { polygon(it.points).let { area -> if (area.isValid) area else area.buffer(0.0) } } +
                     shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }.map { line(it.points).buffer(margin + 0.4) })
                 org.locationtech.jts.geom.prep.PreparedGeometryFactory.prepare(mapped.buffer(-OffMapLatch.INSIDE_TOLERANCE_M))
@@ -243,7 +243,7 @@ object PointPlanner {
         val planner = routes ?: traceRoutes(map, obstacles, accesses)
         val zones = map.shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
         val passages = map.shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }
-        return build(zones, passages, holes(map, obstacles), RobotEnvelope.LUBA2.halfWidthM + 0.05, planner, points.first(), points.last(),
+        return build(zones, passages, holes(map, obstacles), RobotEnvelope.active.halfWidthM + 0.05, planner, points.first(), points.last(),
             planner.navigableSurface, preset = points)
     }
 
@@ -254,7 +254,7 @@ object PointPlanner {
         val zones = map.shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
         require(zones.isNotEmpty()) { tr("No mapped zone", "Aucune zone cartographiée") }
         val passages = map.shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }
-        return RoutePlanning.navigation(map.copy(shapes = zones + passages), RobotEnvelope.LUBA2.halfWidthM + 0.05,
+        return RoutePlanning.navigation(map.copy(shapes = zones + passages), RobotEnvelope.active.halfWidthM + 0.05,
             holes(map, obstacles), accesses, recordedBoundary = true)
     }
 

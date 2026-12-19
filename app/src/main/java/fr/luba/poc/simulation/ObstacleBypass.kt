@@ -101,13 +101,13 @@ object ObstacleBypass {
     }
 
     /** Robot centre → obstacle centre distance kept by the tracking (turning envelope included). */
-    fun keepOutM(obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.LUBA2) =
+    fun keepOutM(obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.active) =
         obstacle.exclusionRadiusM + robot.turnClearanceM
     /** Navigation exclusion: with the chassis half-width, the centre stays beyond [keepOutM]. */
-    fun holeRadiusM(obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.LUBA2) =
+    fun holeRadiusM(obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.active) =
         keepOutM(obstacle, robot) - robot.halfWidthM + SLACK_M
     /** Route clipping: a full pivot is still possible at the point where the bypass starts. */
-    fun clipRadiusM(obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.LUBA2) =
+    fun clipRadiusM(obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.active) =
         holeRadiusM(obstacle, robot) + robot.turnClearanceM + PIVOT_SLACK_M
 
     fun circle(center: Point, radius: Double, sides: Int = 64): List<Point> {
@@ -117,7 +117,7 @@ object ObstacleBypass {
 
     /** Unknown obstacle estimated from the pose stopped at the contact (front bumper, fused heading). */
     fun contactObstacle(id: String, position: Point, headingDegrees: Double, atMs: Long,
-                        robot: RobotEnvelope = RobotEnvelope.LUBA2, marginM: Double = CONTACT_MARGIN_M): LocalObstacle {
+                        robot: RobotEnvelope = RobotEnvelope.active, marginM: Double = CONTACT_MARGIN_M): LocalObstacle {
         val center = TeachObstacle.estimateCenter(
             TeachContact(position.x, position.y, headingDegrees, atMs), CONTACT_RADIUS_M, robot)
         return LocalObstacle(id, ObstacleKind.OTHER, center.x, center.y, CONTACT_RADIUS_M,

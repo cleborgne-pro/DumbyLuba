@@ -43,7 +43,7 @@ data class BorderFrontalPlan(
     val contact: Point, val normalX: Double, val normalY: Double,
     /** Robot centre at the end of a pass, from the outline (same rule as [CoveragePlanner]). */
     val passEndM: Double,
-    val robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    val robot: RobotEnvelope = RobotEnvelope.active,
 ) {
     init {
         require(contact.x.isFinite() && contact.y.isFinite() && passEndM.isFinite() && passEndM > 0) { tr("Invalid frontal test", "Essai frontal invalide") }
@@ -114,7 +114,7 @@ object BorderFrontal {
      * Outer limit: loop at half a width + margin, passes half a cut behind this loop. No-go zone: a quarter cut behind
      * its loop, and at least the pivot radius + margin + 1 cm.
      */
-    fun passEndM(kind: BorderKind, outerOffsetM: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): Double {
+    fun passEndM(kind: BorderKind, outerOffsetM: Double, robot: RobotEnvelope = RobotEnvelope.active): Double {
         require(outerOffsetM.isFinite() && outerOffsetM >= 0) { tr("Invalid margin", "Marge invalide") }
         val loop = RecordedBoundary.centerInsetM(robot) + outerOffsetM
         return when (kind) {
@@ -127,7 +127,7 @@ object BorderFrontal {
      * Point of outline [shapeId] closest to the robot centre, on a side long enough for a frontal test, and normal
      * towards the free side. Explicit refusal if the outline is missing or no side fits.
      */
-    fun plan(map: RobotMap, shapeId: Long, center: Point, outerOffsetM: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): BorderFrontalPlan {
+    fun plan(map: RobotMap, shapeId: Long, center: Point, outerOffsetM: Double, robot: RobotEnvelope = RobotEnvelope.active): BorderFrontalPlan {
         require(center.x.isFinite() && center.y.isFinite()) { tr("Invalid robot position", "Position du robot invalide") }
         val choice = choices(map).firstOrNull { it.shapeId == shapeId } ?: error(tr("Outline not found on the map", "Contour introuvable sur la carte"))
         val shape: MapShape = map.shapes.first { it.id == shapeId && (it.kind == ShapeKind.ZONE || it.kind == ShapeKind.NO_GO) }

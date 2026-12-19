@@ -1719,3 +1719,17 @@ waiting, the cutting test sends no height, and a single pass is planned. The app
 height or cutting passes in the task settings, none in the route summary, the running mowing, the live bar, the account
 status or the debug and blade test pages, and no "Cutting height" entry in Service. The LUBA 2 keeps them all. Tests:
 `LegRunnerTest.fixedHeightStartsCuttingWithoutAHeightReport`.
+
+**Yuka mini: its own 19 cm cutting width and a 12 cm pass spacing**. The planner assumed the LUBA 2's 40 cm deck for
+every robot, so the route preview's coverage and unmowed area for a Yuka mini (19 cm, single disc) were overstated: 25 cm
+passes would have shown full coverage while leaving a 6 cm strip between passes. The cutting width now follows the
+connected robot (`Geometry.CUT_WIDTH_M`, set on connection from `ModelSupport.cutWidthM`, on the pilot and the gateway):
+coverage, simulation stripes and border loop insets use 19 cm for a Yuka mini. A spacing above 13 cm on a Yuka mini (a
+LUBA default) is brought back to 12 cm, the LUBA's proportion (25 cm on 40 cm), when the robot connects; a narrower one
+is kept. The LUBA 2 is unchanged. Tests: `RobotCutWidthTest`.
+
+**Robot size of the connected model**. The Yuka mini is 413 mm wide (data sheet 525 × 413 × 281 mm), not the LUBA 2's
+513 mm. Its length is padded to 670 mm, 410 mm ahead of the position point, as where that point sits along the body is
+not measured. `RobotEnvelope.active`, set with `Geometry.useRobot` on the pilot and on the gateway when the robot
+connects, is now the default envelope of every check, plan and outline; the robot drawings keep their size. Until a
+robot connects, and for every other model, it is the LUBA 2. Tests: `RobotEnvelopeActiveTest`.

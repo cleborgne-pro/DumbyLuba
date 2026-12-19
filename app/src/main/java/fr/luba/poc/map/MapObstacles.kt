@@ -19,7 +19,7 @@ fun DrawScope.drawLocalObstacles(
     screen: (Point) -> Offset,
     scale: Double,
     colors: LubaColors,
-    robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    robot: RobotEnvelope = RobotEnvelope.active,
     unit: Float = 1f,
 ) {
     obstacles.forEach { obstacle ->
@@ -40,7 +40,7 @@ fun DrawScope.drawLocalObstacles(
 }
 
 /** Extent taken by the obstacles (center ± reserve radius), to frame the map. */
-fun List<LocalObstacle>.extentPoints(robot: RobotEnvelope = RobotEnvelope.LUBA2): List<Point> = flatMap { obstacle ->
+fun List<LocalObstacle>.extentPoints(robot: RobotEnvelope = RobotEnvelope.active): List<Point> = flatMap { obstacle ->
     val radius = obstacle.exclusionRadiusM + robot.turnClearanceM
     listOf(Point(obstacle.x - radius, obstacle.y - radius), Point(obstacle.x + radius, obstacle.y + radius))
 }

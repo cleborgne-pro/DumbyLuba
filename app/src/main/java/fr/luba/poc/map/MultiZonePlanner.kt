@@ -37,7 +37,7 @@ object MultiZonePlanner {
     fun plan(zones: List<MapShape>, holes: List<List<Point>>, spacing: Double, margin: Double,
              mode: CoverageMode, borders: Boolean, borderPasses: Int = 1, noGoPasses: Int = 1,
              obstacles: List<ObstacleDisc> = emptyList(),
-             robot: RobotEnvelope = RobotEnvelope.LUBA2,
+             robot: RobotEnvelope = RobotEnvelope.active,
              recordedBoundary: Boolean = false, basePoint: Point? = null, bordersFirst: Boolean? = null, nearbyNoGo: Boolean = false, progress: (Int,Int,String)->Unit = { _,_,_-> }, onLive: (Preview)->Unit = {},
              outerOffsetM: Double = CoveragePlanner.RECORDED_OUTER_OFFSET_M,
              turnStyle: TurnStyle = TurnStyle.FAST, speedMps: Double = 0.3, cutWidthM: Double = spacing): Preview {

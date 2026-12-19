@@ -53,6 +53,23 @@ object ModelSupport {
      */
     fun fixedCutHeight(name: String?): Boolean = name?.trim()?.startsWith("Yuka-MN", ignoreCase = true) == true
 
+    /**
+     * Cutting width (m) of the robot named [name]: the Yuka mini cuts 19 cm with a single disc (retail specifications),
+     * the LUBA 2 AWD 40 cm. Used for coverage, simulation and border loops ([fr.luba.poc.map.Geometry]).
+     */
+    fun cutWidthM(name: String?): Double = if (casterFront(name)) YUKA_MINI_CUT_WIDTH_M else LUBA_CUT_WIDTH_M
+    const val LUBA_CUT_WIDTH_M = 0.40
+    const val YUKA_MINI_CUT_WIDTH_M = 0.19
+
+    /**
+     * Pass spacing for [name]: about 62 % of the cutting width, the proportion of the LUBA 2's 25 cm on 40 cm (15 cm of
+     * overlap), so 12 cm on the Yuka mini (7 cm of overlap). A spacing above [maxSpacingM] leaves too little overlap for
+     * the tracking error and is brought back to this one ([fr.luba.poc.map.MowingTaskForm.fitRobot]).
+     */
+    fun defaultSpacingM(name: String?): Double = if (casterFront(name)) 0.12 else 0.25
+    /** Widest sensible spacing: 6 cm of overlap left for the Yuka mini (13 cm); the LUBA keeps its whole slider. */
+    fun maxSpacingM(name: String?): Double = if (casterFront(name)) 0.13 else Double.MAX_VALUE
+
     /** True when [name] is a validated model: motion and blade commands may be sent. */
     fun motionValidated(name: String?): Boolean =
         name?.trim()?.let { n -> VALIDATED_PREFIXES.any { n.startsWith(it, ignoreCase = true) } } == true

@@ -879,7 +879,7 @@ internal class NavigationRunner(private val host: RobotBle) {
         val courseGap = course?.let { o -> ObstacleCourse.observedSurfaceGap(state.value.navTest.trail.map { Point(it.x, it.y) }, o) }
         if (course != null) recordNavSegment(state.value.navTest.segmentCount, tr("Distance to the obstacle", "Distance à l'obstacle"),
             if (ObstacleCourse.passed(courseGap)) "PASS" else "FAILED", elapsed,
-            courseGap?.let { tr("Minimum observed gap %.2f m between the robot reference point and the surface (robot flank: %.2f m)", "Écart minimal observé %.2f m entre le repère robot et la surface (flanc du robot : %.2f m)").format(it, RobotEnvelope.LUBA2.halfWidthM) } ?: tr("No position observed", "Aucune position observée"))
+            courseGap?.let { tr("Minimum observed gap %.2f m between the robot reference point and the surface (robot flank: %.2f m)", "Écart minimal observé %.2f m entre le repère robot et la surface (flanc du robot : %.2f m)").format(it, RobotEnvelope.active.halfWidthM) } ?: tr("No position observed", "Aucune position observée"))
         val courseOutcome = if (course != null && outcome == "PASS" && !ObstacleCourse.passed(courseGap)) "FAILED" else outcome
         clearNavCourse()
         val result = TestResult(navTestId,

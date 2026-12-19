@@ -1,5 +1,6 @@
 package fr.luba.poc.map
 
+import fr.luba.poc.protocol.ModelSupport
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -126,6 +127,15 @@ internal class MowingTaskForm(saved: MowingTaskSettings) {
     var mowingMode by mutableStateOf(saved.mode)
     var borders by mutableStateOf(true)
     var cutWidth by mutableFloatStateOf(Geometry.CUT_WIDTH_M.toFloat())
+
+    /**
+     * Cutting width and spacing of the robot [name] ([ModelSupport]), on connection. A spacing too wide for its deck (a
+     * LUBA's 25 cm on a Yuka mini) is brought back to the model's default; a narrower one is kept.
+     */
+    fun fitRobot(name: String?) {
+        cutWidth = Geometry.CUT_WIDTH_M.toFloat()
+        if (spacing > ModelSupport.maxSpacingM(name) + 1e-6) spacing = ModelSupport.defaultSpacingM(name).toFloat()
+    }
 
     /** Settings written for the next task ([MowingTaskStore]). */
     fun settings(): MowingTaskSettings = MowingTaskSettings(heightMm = mowingHeight, speedMps = mowingSpeed, mode = mowingMode,

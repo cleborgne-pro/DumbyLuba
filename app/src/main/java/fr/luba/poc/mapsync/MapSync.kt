@@ -116,7 +116,7 @@ object MapSyncPlanner {
      * [station]: charging station kept at [STATION_CLEARANCE_M]; [check]: drivability of a trace on the corrected map
      * (null when it can be driven, otherwise the reason), [fr.luba.poc.simulation.PointPlanner.tracePlan] in the app.
      */
-    fun differences(raw: RobotMap, corrected: CorrectedMap, corrections: List<MapCorrection>, robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    fun differences(raw: RobotMap, corrected: CorrectedMap, corrections: List<MapCorrection>, robot: RobotEnvelope = RobotEnvelope.active,
                     station: Point? = null, check: (List<Point>) -> String? = { null }, stationClearanceM: Double = STATION_CLEARANCE_M): List<SyncItem> {
         if (!raw.complete || raw.source.contains("DÉMONSTRATION", true)) return emptyList()
         val applied = corrections.filter { it.enabled && corrected.status[it.id]?.applied == true }
@@ -141,7 +141,7 @@ object MapSyncPlanner {
     fun ordered(items: List<SyncItem>): List<SyncItem> = items.sortedBy { listOf(SyncKind.ZONE, SyncKind.PASSAGE, SyncKind.NO_GO).indexOf(it.kind) }
 
     /** Element removed by the robot with a replaced zone ([lost]): recorded again from its former outline. */
-    fun recreate(shape: MapShape, robot: RobotEnvelope = RobotEnvelope.LUBA2, station: Point? = null,
+    fun recreate(shape: MapShape, robot: RobotEnvelope = RobotEnvelope.active, station: Point? = null,
                  check: (List<Point>) -> String? = { null }, stationClearanceM: Double = STATION_CLEARANCE_M): SyncItem? {
         val kind = SyncKind.of(shape) ?: return null
         val item = item("recreate:${shape.id}", SyncAction.CREATE, kind, shape, null, emptyList(), robot, station, check, stationClearanceM)
@@ -187,7 +187,7 @@ object MapSyncPlanner {
      * (centre half a width plus [TRACE_MARGIN_M] inside), a no-go zone is driven around (centre as much outside), a
      * passage along its axis. Closed outlines end on their first point. Throws when the robot cannot follow it.
      */
-    fun trace(kind: SyncKind, outline: List<Point>, robot: RobotEnvelope = RobotEnvelope.LUBA2): List<Point> {
+    fun trace(kind: SyncKind, outline: List<Point>, robot: RobotEnvelope = RobotEnvelope.active): List<Point> {
         if (kind == SyncKind.PASSAGE) {
             val axis = outline.fold(mutableListOf<Point>()) { acc, p -> if (acc.isEmpty() || acc.last().distance(p) > 0.01) acc.add(p); acc }
             require(axis.size >= 2 && length(axis) >= 1.0) { tr("Passage too short", "Passage trop court") }

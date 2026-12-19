@@ -87,7 +87,7 @@ data class EncounterContact(val pose: RobotPose, val estimated: LocalObstacle, v
 class ObstacleEncounterSimulation(
     private val routes: TrajectoryPlanner, private val physical: TrajectoryPlanner?, original: List<SimEdge>,
     private val obstacle: ProbeObject, private val zones: List<List<Point>>, startIndex: Int = 0,
-    private val robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    private val robot: RobotEnvelope = RobotEnvelope.active,
     /** Route forward speed (robot setting, 30 % by default). */
     private val speedPercent: Int = 30,
     /** Base approach point, if the route ends there: arrival within 5 cm without [RangeArrival], return drift tolerated. */
@@ -139,7 +139,7 @@ class ObstacleEncounterSimulation(
         }
 
         /** Start a few metres before the first pass near the object (shorter playback), otherwise 0. */
-        fun startNear(edges: List<SimEdge>, obstacle: ProbeObject, leadM: Double = 4.0, robot: RobotEnvelope = RobotEnvelope.LUBA2): Int {
+        fun startNear(edges: List<SimEdge>, obstacle: ProbeObject, leadM: Double = 4.0, robot: RobotEnvelope = RobotEnvelope.active): Int {
             val reach = obstacle.extentM + robot.turnClearanceM + 0.1
             val hit = edges.indexOfFirst { Geometry.distance(obstacle.center, it.a, it.b) <= reach }
             if (hit <= 0) return 0

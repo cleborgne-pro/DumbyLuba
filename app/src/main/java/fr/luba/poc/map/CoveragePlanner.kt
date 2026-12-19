@@ -138,11 +138,11 @@ object CoveragePlanner {
     const val RECORDED_OUTER_OFFSET_M = 0.08
     const val MAX_OUTER_OFFSET_M = 1.0
     /** Distance between the outer loop and the end of the passes: half a cut, adjoining cuts. */
-    const val ZIGZAG_LOOP_INSET_M = Geometry.CUT_WIDTH_M / 2
+    val ZIGZAG_LOOP_INSET_M: Double get() = Geometry.CUT_WIDTH_M / 2
     fun plan(zone: List<Point>, holes: List<List<Point>>, spacing: Double, margin: Double,
              mode: CoverageMode, includeBorders: Boolean,
              borderPasses: Int = 1, noGoPasses: Int = 1, obstacles: List<ObstacleDisc> = emptyList(),
-             robot: RobotEnvelope = RobotEnvelope.LUBA2, recordedBoundary: Boolean = false, basePoint: Point? = null, onProgress: (Preview) -> Unit = {}, sweepOptions: SweepOptions? = null,
+             robot: RobotEnvelope = RobotEnvelope.active, recordedBoundary: Boolean = false, basePoint: Point? = null, onProgress: (Preview) -> Unit = {}, sweepOptions: SweepOptions? = null,
              continuous: Boolean = false, candidateCost: ((Preview) -> Double)? = null,
              /** Called in the order of the orientations, on the calling thread. */
              observeCandidate: ((Preview) -> Unit)? = null,

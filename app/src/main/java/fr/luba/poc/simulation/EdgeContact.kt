@@ -108,7 +108,7 @@ object EdgeContact {
      * Drawn border of the task area: zones and passages (passage corridors widened like
      * [PointPlanner.beyondMapped]); no-go zones are not part of it ([PointPlanner.atExclusion] handles them).
      */
-    class Border(zones: List<List<Point>>, passages: List<List<Point>> = emptyList(), robot: RobotEnvelope = RobotEnvelope.LUBA2) {
+    class Border(zones: List<List<Point>>, passages: List<List<Point>> = emptyList(), robot: RobotEnvelope = RobotEnvelope.active) {
         private val area = run {
             val parts = zones.filter { it.size >= 3 }.map { p ->
                 factory.createPolygon((p + p.first()).map { Coordinate(it.x, it.y) }.toTypedArray()).let { if (it.isValid) it else it.buffer(0.0) }
@@ -136,7 +136,7 @@ object EdgeContact {
     }
 
     /** Border of [map] (zones and passages), or null when the map is incomplete, a demonstration, or has no zone. */
-    fun border(map: RobotMap, robot: RobotEnvelope = RobotEnvelope.LUBA2): Border? {
+    fun border(map: RobotMap, robot: RobotEnvelope = RobotEnvelope.active): Border? {
         if (!map.complete || map.source.contains("DÉMONSTRATION", true)) return null
         val zones = map.shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }.map(MapShape::points)
         if (zones.isEmpty()) return null
@@ -144,7 +144,7 @@ object EdgeContact {
     }
 
     /** Front bumper point of the robot at [position], heading [headingDegrees]. */
-    fun bumper(position: Point, headingDegrees: Double, robot: RobotEnvelope = RobotEnvelope.LUBA2): Point {
+    fun bumper(position: Point, headingDegrees: Double, robot: RobotEnvelope = RobotEnvelope.active): Point {
         val r = Math.toRadians(headingDegrees)
         return Point(position.x + robot.frontM * cos(r), position.y + robot.frontM * sin(r))
     }
@@ -207,7 +207,7 @@ object EdgeContact {
      */
     fun classify(coded: Boolean, selfCheck: Long?, sensors: Int?, position: Point, headingDegrees: Double, border: Border?,
                  path: List<SimEdge>, index: Int, trail: List<Point>, previousLimits: List<Point> = emptyList(),
-                 discovered: List<LocalObstacle> = emptyList(), robot: RobotEnvelope = RobotEnvelope.LUBA2): EdgeContactClass {
+                 discovered: List<LocalObstacle> = emptyList(), robot: RobotEnvelope = RobotEnvelope.active): EdgeContactClass {
         val bumper = bumper(position, headingDegrees, robot)
         if (border == null || !position.x.isFinite() || !position.y.isFinite() || !headingDegrees.isFinite())
             return EdgeContactClass(EdgeContactKind.OBJECT, "no_border", bumper, null, null, 0.0, null, false)

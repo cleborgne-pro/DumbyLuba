@@ -81,7 +81,7 @@ object FinishingPass {
      * Distance between a temporary zone edge and the centre of its lap in the planner ([PlanningTerrain], recorded
      * outline with a border lap: half width + outer margin).
      */
-    fun targetInsetM(robot: RobotEnvelope = RobotEnvelope.LUBA2, outerOffsetM: Double = OuterOffsetSetting.meters): Double =
+    fun targetInsetM(robot: RobotEnvelope = RobotEnvelope.active, outerOffsetM: Double = OuterOffsetSetting.meters): Double =
         RecordedBoundary.centerInsetM(robot) + outerOffsetM
 
     /** Planner target: gaps widened by [targetInsetM] + [OVERLAP_M] (clipped to the zones by [PaintedZone.pieces]). */
