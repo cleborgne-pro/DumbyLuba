@@ -555,7 +555,10 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
             // halo, comet on the planned route, wave at the start, flash of the chosen zone.
             val fxRoute = (sim.engine?.preview ?: preview)?.takeIf { sim.state == null && !showingRobotRoute }?.cuttingPaths.orEmpty()
             // Point published 8 cm behind the rotation center: silhouette centered on that center (pivot without apparent skid).
-            val fxRobot = marker?.takeIf { !mapView.demo }?.let { m -> DisplayPose.published(m.point, m.heading).let { it.copy(heading = it.heading ?: 0.0) } }
+            // On its dock: drawn along the base's entry axis, not the stored pose the robot publishes there ([DockedHeading]).
+            val fxRobot = marker?.takeIf { !mapView.demo }?.let { m ->
+                val heading = if (args.cloud) m.heading else DockedHeading.shown(m.heading, m.point, telemetry.chargeState, mapBase)
+                DisplayPose.published(m.point, heading).let { it.copy(heading = it.heading ?: 0.0) } }
             MapFxLayer({ frame.camera }, { mapScreenProjection(bounds, it, viewportTop, viewportBottom) }, Modifier.fillMaxSize().mapAppear(map.shapes),
                 robot = fxRobot, robotFresh = marker?.fresh == true,
                 route = fxRoute.takeIf { MapDisplaySettings.current.routeAnimation }.orEmpty(), routeStart = fxRoute.firstOrNull { it.size >= 2 }?.first(), map = map, selected = frame.selected,

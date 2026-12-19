@@ -1740,3 +1740,8 @@ corridor. For a Yuka mini (`ModelSupport.casterFront`) the dock exit corridor is
 (`TrackingTolerance`, set on connection on the pilot and on the gateway, which runs the tracking). The chassis envelope,
 obstacle reserves and base safety zone are unchanged, so the robot is still stopped as soon as its body leaves the safe
 surface; the LUBA 2 keeps 10 cm and 30 cm. Tests: `TrackingToleranceTest`.
+
+**Robot drawn along its dock**. On the dock a Yuka mini publishes a stored 173.5° whatever way the dock faces, so the map
+drew it turned across its station. Charging within 0.4 m of a base whose entry axis is known, the robot is now drawn
+along that axis (`DockedHeading`); off the dock, or without an axis, the reported heading is kept. Tests:
+`DockedHeadingTest`.
