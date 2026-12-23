@@ -6,8 +6,8 @@ description: [task history → real coverage](features/mowing-history.md#real-co
 
 | | |
 |---|---|
-| **Code** | `history/CoverageMap.kt` (`CoverageMap`, `CoverageBuilder`, `ZoneCoverage`, `CoverageGap`), `history/RealCoverage.kt` (published layer, image, labels), `planning/RasterCoverage.kt` (`RasterCoverage.Grid`, shared with the planner measure), `ble/RobotBle.kt` (`coverageBegin`, `coverageAdd`, `coveragePublish`, `coverageRestore`), `map/PaintedZone.kt` (`prepare(map, area, …)`) |
-| **Tests** | `CoverageMapTest` (stripes, skipped stripes, phases and track breaks, zones and no-go, incremental builder, image, gaps planned and closed on the reference map), `HistoryComposeTest` (task detail), `MapSettingsTest` (layer defaults) |
+| **Code** | `history/CoverageMap.kt` (`CoverageMap`, `CoverageBuilder`, `ZoneCoverage`, `CoverageGap`), `history/CumulativeCoverage.kt` (map layer accumulated over the mowings), `history/RealCoverage.kt` (published layer, image, labels), `ble/TaskHistoryRecorder.kt` (`coverageBegin`, `coverageRestore`, `previousCoverage`), `planning/RasterCoverage.kt` (`RasterCoverage.Grid`, shared with the planner measure), `ble/RobotBle.kt` (`coverageBegin`, `coverageAdd`, `coveragePublish`, `coverageRestore`), `map/PaintedZone.kt` (`prepare(map, area, …)`) |
+| **Tests** | `CumulativeCoverageTest` (mowings adding up, cycle restarted after a complete mowing, zones kept apart, finishing pass, history absorbed into a started mowing, other map, live share), `CoverageMapTest` (stripes, skipped stripes, phases and track breaks, zones and no-go, incremental builder, image, gaps planned and closed on the reference map), `HistoryComposeTest` (task detail), `MapSettingsTest` (layer defaults) |
 
 ## Measure
 
@@ -70,16 +70,35 @@ band (empty target after the inset).
 
 ## Live layer
 
-At the start of a mowing (`historyBegin` → `trackBegin`, `TaskKind.MOW` only), `RobotBle` creates a `CoverageBuilder`
-on the task map and zones; on a resume, the positions already saved are swept in a separate run (`addRun`). Every
-position kept by the track sampler is added on the main thread (a few cells per segment); an immutable snapshot is
-published to `RealCoverage.flow` at most every 2 s, and once more, marked finished, when the track stops. At launch,
-the coverage of the latest finished mowing with a recorded context is recomputed in the background and published
-unless a mowing already published its own.
+The map layer is a `CumulativeCoverage`: one `CoverageBuilder` over all the zones of the map, fed by the successive
+mowings. Mowing cycle per zone:
+
+- `begin(zoneIds)` at the start of a mowing: the zones of the map it targets join the measured zones; those whose last
+  mowing went to the end (`MowingOutcome.COMPLETE`, `end(complete = true)`) are cleared first. Ids that are not zones of
+  the map (temporary zones of a finishing pass or a painted zone) clear nothing: such a task adds to the zones already
+  measured.
+- Its positions are swept like a task coverage, on a new run (never joined to the previous mowing). A cell mowed by two
+  mowings of the cycle becomes repeated.
+- `snapshot()` measures only the zones of their current cycle (`CoverageBuilder.snapshot(ids)`): a zone never mowed
+  is neither a target nor a gap.
+
+At the start of a mowing (`historyBegin` → `trackBegin`, `TaskKind.MOW` only), `TaskHistoryRecorder.coverageBegin`
+reuses the coverage already held when it has the same zones and no-go zones as the task map (`sameZones`): it already
+holds the previous mowings and, on a resume, the positions saved before the interruption. Otherwise (first mowing
+since launch before the restoration, other map, outline changed) it starts a new one, then reads back in the
+background the finished mowings recorded on the same zones (`previousCoverage`, oldest first) and the positions saved
+for a resume, and `absorb`s them: a zone begun by the running mowing after a complete one keeps only the running
+mowing. Every position kept by the track sampler is added on the main thread (a few cells per segment); an immutable
+snapshot is published to `RealCoverage.flow` at most every 2 s, and once more, marked finished, when the track stops.
+At launch, the coverage of the mowings recorded on the map of the latest finished mowing is rebuilt in the background
+(at most `TaskTrackStore.MAX_TRACKS` tracks) and published unless a mowing already published its own. The live label
+(`CoverageView.taskFraction`) is the share of the task zones mowed in their cycle, all the measured zones for a
+finishing pass.
 
 The map (`MapScreen`, in its isolated content: register limit) and the replay map (`MapLive(coverage = …)`) draw the
 snapshot as an ARGB image of one pixel per cell (`CoverageLayerStyle.image`, nearest-neighbour scaling), over the
-planned stripes: covered in translucent dark green, repeated darker, gaps in orange only once the task has ended.
+planned stripes: covered in translucent dark green, repeated darker, gaps in orange only once the task has ended. The
+replay map draws the coverage of its task alone (`CoverageMap.of`), the main map the accumulated one.
 The layer is shown only when one of its zones belongs to the displayed map, and never in the demo.
 
 ## Limits

@@ -50,8 +50,13 @@ object ModelSupport {
     /** Note shown under the robot card for a known robot that is not validated, null for a validated or no robot. */
     fun readOnlyNote(name: String?, modelLabel: String): String? {
         if (name.isNullOrBlank() || motionValidated(name)) return null
-        return tr("Read-only mode: $modelLabel is not validated yet. Telemetry, map, camera and diagnostics work; motion and blades are disabled. Help support this model: $SUPPORT_PAGE",
-            "Mode lecture seule : $modelLabel n'est pas encore validé. Télémétrie, carte, caméra et diagnostics fonctionnent ; mouvements et lames sont désactivés. Aidez à prendre en charge ce modèle : $SUPPORT_PAGE")
+        return tr(
+            "Read-only mode: $modelLabel is not validated yet. ",
+            "Mode lecture seule : $modelLabel n'est pas encore validé. ",
+        ) + tr(
+            "Telemetry, map, camera and diagnostics work; motion and blades are disabled. Help support this model: $SUPPORT_PAGE",
+            "Télémétrie, carte, caméra et diagnostics fonctionnent ; mouvements et lames sont désactivés. Aidez à prendre en charge ce modèle : $SUPPORT_PAGE",
+        )
     }
 
     /** Refusal shown when a motion or blade action is requested on a model that is not validated, null otherwise. */
@@ -193,7 +198,12 @@ object ReadOnlyPolicy {
                 }
             }
             LubaMsg.LubaSubMsgCase.MUL -> when (message.mul.subMulCase) {
-                SocMul.SubMulCase.SET_VIDEO, SocMul.SubMulCase.REQ_ENCODE -> true
+                SocMul.SubMulCase.SET_VIDEO, SocMul.SubMulCase.REQ_ENCODE, SocMul.SubMulCase.GET_LAMP -> true
+                // Headlamp: manual on/off only (no automatic night mode, no brightness).
+                SocMul.SubMulCase.SET_LAMP -> message.mul.setLamp.let {
+                    it.lampPowerCtrl == 2 && !it.ctrlLampBright &&
+                        it.setIds in setOf(Commands.HEADLAMP_ON_IDS, Commands.HEADLAMP_OFF_IDS)
+                }
                 else -> false
             }
             else -> false

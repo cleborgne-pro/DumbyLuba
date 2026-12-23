@@ -217,7 +217,7 @@ validated: plans validated with chains are unchanged. Such a zone has `Preview.z
 the U-turns were costed at the tracking speed and followed the border, `ZamboniDeadEndTest`). Other modes are unchanged (same `planHash` on the seven zones in Zigzag fast and Lawn
 friendly, Checkerboard and Optimized at 25 and 35 cm, and on the seven zones in one Zigzag task).
 
-Reference map, 25 cm, recorded boundaries, production entry point (`ZamboniReferenceTest`, 2026-10-27). Zigzag with
+Reference map, 25 cm, recorded boundaries, production entry point (`ZamboniReferenceBenchmarkTest`, `tools/check.sh bench`, 2026-10-27). Zigzag with
 fast U-turns / Lawn friendly / Zamboni, each at its own orientation; pass duration and wear from `TurnOptimizer.drive`
 on the cutting runs; U-turns without pivot counted between the passes of the regular cells (2 m + 2 passes or more):
 
@@ -293,17 +293,17 @@ Measured (25 cm, recorded boundaries): a 14 × 8 m trapezoid whose side is slant
 15 → 27 of 27 U-turns without pivot (2,160° → 0° pivoted, `ZamboniSlantedBorderTest`); reference map with Zamboni
 blocks All, 178 of 300 → 216 of 312 U-turns without pivot in the ordered blocks, pivoted 25,967° → 21,674°, mission
 19,088 → 19,095 s, coverage 99.87 to 99.96 % (same or higher on every zone); with the default blocks
-(`ZamboniReferenceTest`) pivots ×0.59 → ×0.53 of Zigzag, wear ×0.86 → ×0.82, 155 of 224 → 172 of 227 U-turns without
+(`ZamboniReferenceBenchmarkTest`) pivots ×0.59 → ×0.53 of Zigzag, wear ×0.86 → ×0.82, 155 of 224 → 172 of 227 U-turns without
 pivot in the regular cells (76 %), mission −2.3 to +1.7 % per zone, contiguous share of the map 0.92 (unchanged).
 Piscine moves from 75° to 59°, cheaper for the ranking (wear), where the order of its blocks leaves the mowed part in
 pieces after a stop (contiguous share 1.00 → 0.58) and the mission is 1.4 % longer; the ranking estimates the links,
-and the evaluated mission would keep 75° (5,154 s against 5,319 s): its floor in `ZamboniReferenceTest` is 0.55
+and the evaluated mission would keep 75° (5,154 s against 5,319 s): its floor in `ZamboniReferenceBenchmarkTest` is 0.55
 (0.65 elsewhere).
 What still pivots: acute corners slanted more than about 40° (stagger over 0.6 m between passes three rows apart),
 where an arc of 0.35 m cannot reach the corner even with the chassis at the loop margin, and passes shorter than
 `OBLIQUE_MIN_PASS_M`.
 
-Reference map, same test and settings (`ZamboniReferenceTest`, 2026-10-30), Zamboni with the oblique U-turns:
+Reference map, same test and settings (`ZamboniReferenceBenchmarkTest`, 2026-10-30), Zamboni with the oblique U-turns:
 
 | Zone | Angle | Pivoted in place | Wear | Pass duration | No pivot (regular cells) | Coverage | Mission |
 |---|---|---|---|---|---|---|---|
@@ -424,7 +424,7 @@ the edge / from the centre:
 Every plan valid, no geometric violation; synthetic rectangle 12 × 8 m and 14 × 10 m with a 3 × 2 m no-go zone (one root
 chain, two chains inside its split): same chains and coverage, cores and inner chains first.
 
-Reference map, 25 cm, recorded boundaries, production entry point (`SpiralReferenceTest`, 2026-10-27), Zigzag / Spiral;
+Reference map, 25 cm, recorded boundaries, production entry point (`SpiralReferenceBenchmarkTest`, `tools/check.sh bench`, 2026-10-27), Zigzag / Spiral;
 pivots, wear and pass duration from `TurnOptimizer.drive` on the cutting runs, mission duration from the planner model
 (every degree of heading change at 45°/s, rolling or not):
 

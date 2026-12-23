@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -153,10 +152,7 @@ fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.Md),
     ) {
-        if (icon != null) Box(Modifier.size(38.dp).background(MammotionColors.SurfaceMuted, RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = MammotionColors.TextPrimary, modifier = Modifier.size(20.dp))
-        }
+        if (icon != null) RowIconTile(icon)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge,
                 color = if (enabled) MammotionColors.TextPrimary else MammotionColors.TextTertiary)

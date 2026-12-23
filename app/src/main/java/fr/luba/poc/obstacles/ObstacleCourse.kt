@@ -26,8 +26,14 @@ object ObstacleCourse {
     fun startFailure(start: Point, obstacle: LocalObstacle, robot: RobotEnvelope = RobotEnvelope.LUBA2): String? {
         val distance = start.distance(Point(obstacle.x, obstacle.y))
         val keepOut = keepOutM(obstacle, robot)
-        if (distance < keepOut + MIN_START_GAP_M) return tr("Robot too close to the obstacle: move it more than %.1f m from the center", "Robot trop près de l'obstacle : l'éloigner à plus de %.1f m du centre").format(keepOut + MIN_START_GAP_M)
-        if (distance > MAX_START_DISTANCE_M) return tr("Obstacle %.1f m away: bring the robot within %.0f m", "Obstacle à %.1f m : approcher le robot à moins de %.0f m").format(distance, MAX_START_DISTANCE_M)
+        if (distance < keepOut + MIN_START_GAP_M) {
+            return tr("Robot too close to the obstacle: move it more than %.1f m from the center", "Robot trop près de l'obstacle : l'éloigner à plus de %.1f m du centre")
+                .format(keepOut + MIN_START_GAP_M)
+        }
+        if (distance > MAX_START_DISTANCE_M) {
+            return tr("Obstacle %.1f m away: bring the robot within %.0f m", "Obstacle à %.1f m : approcher le robot à moins de %.0f m")
+                .format(distance, MAX_START_DISTANCE_M)
+        }
         return null
     }
 

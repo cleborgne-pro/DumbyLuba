@@ -16,8 +16,6 @@ import androidx.compose.ui.test.performClick
 import fr.luba.poc.ble.ConnectionState
 import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.MowPhase
-import fr.luba.poc.mowing.MowUi
 import fr.luba.poc.protocol.Telemetry
 import fr.luba.poc.simulation.SimulationSession
 import fr.luba.poc.ui.theme.LubaTheme
@@ -35,8 +33,9 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 /**
- * During mowing, opening "Map" must neither shift the map nor move the modal on every position
- * reading. System animations off: effects frozen, pixel-exact comparison.
+ * While the robot moves (a task started from the Mammotion app, for instance: the app shows its action bar), opening
+ * "Map" must neither shift the map nor move the modal on every position reading. System animations off: effects
+ * frozen, pixel-exact comparison.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -55,8 +54,7 @@ class MapCarteStabilityTest {
         RobotMap(shapes, true, "reference-station", MapStation(Point(0.142, 1.286), 152.86, "Transmise par le robot"))
     }
 
-    private fun mowing(at: Long, x: Double) = RobotUi(robotMap = map, connection = ConnectionState.Receiving, ready = true,
-        mowing = MowUi(phase = MowPhase.WORKING, status = MowPhase.WORKING.label),
+    private fun moving(at: Long, x: Double) = RobotUi(robotMap = map, connection = ConnectionState.Receiving, ready = true,
         telemetry = Telemetry(battery = 87, x = x, y = 3.0, heading = 40.0, rtkStatus = 4, positioningLevel = 0,
             lastPositionAt = at, lastRtkAt = at, lastReportAt = at))
 
@@ -68,9 +66,9 @@ class MapCarteStabilityTest {
     }
     private fun changed(a: IntArray, b: IntArray) = a.indices.count { a[it] != b[it] }
 
-    @Test fun carteOpenedDuringMowingKeepsMapAndDialogStill() {
+    @Test fun carteOpenedWhileTheRobotMovesKeepsMapAndDialogStill() {
         Settings.Global.putFloat(compose.activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
-        var state by mutableStateOf(mowing(System.currentTimeMillis(), 2.0))
+        var state by mutableStateOf(moving(System.currentTimeMillis(), 2.0))
         // Manual clock: the map runs clock loops (position, effects) that never leave the UI idle.
         compose.mainClock.autoAdvance = false
         compose.setContent { LubaTheme(false) { Box(Modifier.fillMaxSize()) {
@@ -78,7 +76,7 @@ class MapCarteStabilityTest {
         } } }
         // The position display clock follows real time: a reading at the same point, dated now, before each
         // capture (otherwise the robot switches to "old position" when the machine is slow).
-        fun fresh() { state = mowing(System.currentTimeMillis(), 2.0); compose.mainClock.advanceTimeBy(100) }
+        fun fresh() { state = moving(System.currentTimeMillis(), 2.0); compose.mainClock.advanceTimeBy(100) }
         compose.mainClock.advanceTimeBy(1500)
         val main = compose.activity.window.decorView
         fresh()
@@ -96,7 +94,7 @@ class MapCarteStabilityTest {
         repeat(5) { if (shown.toSet().size <= 10) { compose.mainClock.advanceTimeBy(1000); fresh(); shown = dialog.window!!.decorView.pixels() } }
         assert(shown.toSet().size > 10) { "Capture de la modale vide" }
         for (k in 1..4) {
-            state = mowing(System.currentTimeMillis(), 2.0 + k * 0.3)
+            state = moving(System.currentTimeMillis(), 2.0 + k * 0.3)
             compose.mainClock.advanceTimeBy(1000)
             val next = dialog.window!!.decorView.pixels()
             assertEquals("The modal stays still at reading $k", 0, changed(shown, next))

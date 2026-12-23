@@ -34,7 +34,7 @@ class RouteDeviationTest {
         assertEquals(1, d.offRoute)
         assertEquals(RouteDeviation.SEARCH_M, d.maxM, 1e-9)
         assertEquals("35 cm · 300 cm · ≥ 300 cm", TrackingText.deviation(d))
-        assertEquals("2 sur 3 (67 %)", TrackingText.beyond(d))
+        assertEquals("2 sur 3 (67\u00A0%)", TrackingText.beyond(d))
     }
 
     @Test fun `holes off charge are counted, recharges are not`() {

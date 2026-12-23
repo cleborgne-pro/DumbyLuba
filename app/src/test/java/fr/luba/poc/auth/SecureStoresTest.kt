@@ -42,6 +42,15 @@ class SecureStoresTest {
         }
     }
 
+    @Test fun `a Keystore unavailable for now keeps the session`() {
+        FakeMammotionServer.store(context, "s3", key).save("valeur")
+        for (failure in listOf(java.security.ProviderException("keystore busy"), java.security.KeyStoreException("locked"))) {
+            assertNull(SessionStore(context, "s3") { throw failure }.read())
+            assertTrue("kept after ${failure.javaClass.simpleName}", prefs("s3").contains("session"))
+        }
+        assertEquals("valeur", FakeMammotionServer.store(context, "s3", key).read())
+    }
+
     @Test fun `remembered credentials separate from the session`() {
         val session = FakeMammotionServer.store(context, "session", key)
         val accounts = AccountStore(FakeMammotionServer.store(context, "account", key))

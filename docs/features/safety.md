@@ -29,8 +29,8 @@ return are refused before they start. See [supported models](supported-models.md
 The STOP button in the [global bar](interface.md#global-stop-bar), the panels and the "robot connected"
 notification:
 
-1. cancels all activities (route, mowing, tests, manual control, Bluetooth diagnostics) and empties the send queue,
-   keeping only the end of a message already being written;
+1. cancels all activities (route, mowing, tests including the frontal border test, manual control, back-offs,
+   Bluetooth diagnostics) and empties the send queue, keeping only the end of a message already being written;
 2. stops the blades if they may be spinning (or if the robot is in manual mode, state 20);
 3. cancels the Mammotion return of a route being docked (state 14), then pauses a native Mammotion task;
 4. sends zero speed;
@@ -40,8 +40,17 @@ If the STOP is not confirmed by the link within 2 s, the link is closed anyway w
 closing — check that the robot has physically stopped". A confirmed STOP only proves the write, not the mechanical
 stop.
 
-Stops triggered by a guard (below) use the same sequence without closing the link, and raise a critical
-**Unexpected stop** alert when a route, a test or manual control was running.
+The stop sequence (blades OFF, Mammotion return or task cancelled, zero speed) stays in the send queue until it is
+written: an activity that purges its own commands keeps it, a motion setpoint sent meanwhile is refused
+(`motion_refused_stop_pending` in the log), and a write that fails or that Bluetooth refuses no longer holds it back:
+the rest of the sequence, the zero speed included, is still written before the link closes. A refused frame gives its
+BluFi sequence number to the next one, so the robot does not drop the frames that follow. The STOP button also
+cancels an automatic resume still waiting (after a gateway update, a recharge with the gateway lost or a rain
+return): the mowing is then resumed by hand, even if the robot is reconnected in the meantime.
+
+Stops triggered by a guard (below) use the same sequence without closing the link; every activity that moves the
+robot ends with them, the frontal border test and the back-offs included. They raise a critical **Unexpected stop**
+alert when a route, a test or manual control was running.
 
 ## Continuous guards
 
@@ -70,6 +79,18 @@ in every mode controlled by the app:
 
 When triggered: critical "Robot lifted" alert, STOP and end of the activity. Detection by progress takes about 3 s and
 cannot see a carried robot moving at the commanded speed.
+
+- **Stale lift errors**: the robot dates its error history in Unix seconds. A lift or tilt error dated before the
+  current tracking started while the robot does not report itself lifted now (`self_check != 14`) is logged
+  (`lift_stale`) and ignored on both the pilot and the gateway, so old tilts from unlocking a stopped robot do not
+  interrupt a fresh resume.
+- **Optional resume after a brief lift**: Map → **Mow** → **Task settings** → **Smart features** → **Resume after a
+  brief lift** (off by default, as it overrides a safety stop). When the robot's lift or tilt sensor stops a mowing,
+  once the robot is level and still for 10 s (within a 2 min window), the lifted segment is deferred to the end of the
+  mowing like a blockage (and given up if lifted again while retrying it) and mowing resumes automatically, at most
+  5 times per mowing and never twice at the same place before moving away. **STOP** (app or robot button), **Pause**
+  and disconnection cancel it; a refused or failed resume raises an alert.
+
 [Details](../LIFT_DETECTION.md).
 
 ## Robot error codes

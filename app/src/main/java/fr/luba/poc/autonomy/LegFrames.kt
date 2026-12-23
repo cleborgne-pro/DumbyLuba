@@ -79,12 +79,17 @@ object LegFrames {
     fun obstacles(legId: Int, list: List<LegObstacle>): ByteArray = ByteArrayOutputStream().also { bytes ->
         DataOutputStream(bytes).use { out ->
             out.writeInt(legId); out.writeShort(list.size)
-            list.forEach { o -> out.writeUTF(o.id); out.writeDouble(o.x); out.writeDouble(o.y); out.writeDouble(o.radiusM); out.writeDouble(o.exclusionRadiusM); out.writeBoolean(o.planned) }
+            list.forEach { o ->
+                out.writeUTF(o.id); out.writeDouble(o.x); out.writeDouble(o.y)
+                out.writeDouble(o.radiusM); out.writeDouble(o.exclusionRadiusM); out.writeBoolean(o.planned)
+            }
         }
     }.toByteArray()
     fun parseObstacles(payload: ByteArray): Pair<Int, List<LegObstacle>> = DataInputStream(ByteArrayInputStream(payload)).use { input ->
         val legId = input.readInt()
-        legId to (0 until input.readUnsignedShort()).map { LegObstacle(input.readUTF(), input.readDouble(), input.readDouble(), input.readDouble(), input.readDouble(), input.readBoolean()) }
+        legId to (0 until input.readUnsignedShort()).map {
+            LegObstacle(input.readUTF(), input.readDouble(), input.readDouble(), input.readDouble(), input.readDouble(), input.readBoolean())
+        }
     }
 
     /** Route tracking state, handed to the pilot when it connects: [state] see STATE_*, [samples] signal survey samples already taken. */

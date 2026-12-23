@@ -8,7 +8,9 @@ import org.junit.Test
 
 /**
  * Direction of the passes on the seven zones of the reference map, through the production entry point
- * ([RoutePlanning.calculate]), recorded boundaries, 25 cm. Printed per zone: angle, validity, duration, coverage and
+ * ([RoutePlanning.calculate]), recorded boundaries, 25 cm, in Zigzag, Checkerboard and Zamboni: the only per-zone check of
+ * the manual angle and of "Change every session" (the multi-zone task is [OrientationAcceptanceTest]; the geometry alone,
+ * angles and row phases, is in ReferenceMapPlannerTest). Printed per zone: angle, validity, duration, coverage and
  * computation time against Automatic in the same JVM.
  */
 class OrientationReferenceTest {
@@ -38,7 +40,7 @@ class OrientationReferenceTest {
         for (mode in listOf(CoverageMode.LINES, CoverageMode.CHECKERBOARD)) for (zone in zones) {
             val (auto, tAuto) = timed { RoutePlanning.calculate(request(zone), mode) }
             autoTime += tAuto
-            for (angle in listOf(0, 37, 90, 143)) {
+            for (angle in MANUAL_ANGLES) {
                 val (result, t) = timed { RoutePlanning.calculate(request(zone, OrientationMode.MANUAL, angle), mode) }
                 manualTime += t; manualRuns++
                 val s = result.selected
@@ -106,5 +108,51 @@ class OrientationReferenceTest {
             sessionTime / sessions, autoTime / sessions, ratio))
         // Measured ×0.96 to ×1.10; wide bound for the wall-clock time under load.
         assertTrue("computation ×%.2f of automatic".format(ratio), ratio < 3.0)
+    }
+
+    /**
+     * Zamboni with the angles of the zigzag check, among them Aire de jeux at 0° (a manual angle that Zigzag mowed and
+     * Zamboni refused, fixed on 2026-10-27): valid wherever Zigzag is, angle kept, every driven path inside the chassis
+     * envelope; then three "Change every session" sessions, deterministic, each moving away from the last mowing.
+     */
+    @Test(timeout = 900_000) fun zamboniManualAngleAndChangeEverySessionOnEveryZone() {
+        val failures = mutableListOf<String>()
+        for (zone in zones) {
+            val name = zone.name.trim()
+            for (angle in MANUAL_ANGLES) {
+                val req = request(zone, OrientationMode.MANUAL, angle)
+                val z = runCatching { RoutePlanning.calculate(req, CoverageMode.LINES).selected }.getOrNull()
+                val r = try { RoutePlanning.calculate(req, CoverageMode.ZAMBONI).selected } catch (e: IllegalArgumentException) {
+                    println("ORIENTATION ZAMBONI $name manual $angle°: refused ${e.message} (zigzag ${z?.status})")
+                    if (z?.valid == true) failures += "$name manual $angle°: Zamboni refused (${e.message}), zigzag valid"; continue }
+                println("ORIENTATION ZAMBONI $name manual $angle°: Zamboni ${r.status} ${r.diagnostics}, zigzag ${z?.status}")
+                if (r.preview != null && r.preview?.zoneAngles != listOf(angle)) failures += "$name manual $angle°: ${r.preview?.zoneAngles}"
+                if (!r.valid || r.metrics?.geometricViolations != 0) { if (z?.valid == true) failures += "$name manual $angle°: Zamboni ${r.status} ${r.diagnostics}, zigzag valid" }
+                else failures += envelopeFailures(req, r.preview!!).map { "$name manual $angle°: $it" }
+            }
+            val first = RoutePlanning.calculate(request(zone), CoverageMode.ZAMBONI).selected
+            var memory = ZoneProgress.update(emptyMap(), first.preview!!, map, Double.MAX_VALUE, 0L)
+            var previous = first.preview!!
+            for (session in 1..3) {
+                val req = request(zone, OrientationMode.EACH_SESSION, memory = memory)
+                val next = RoutePlanning.calculate(req, CoverageMode.ZAMBONI).selected
+                val again = if (session == 1) RoutePlanning.calculate(req, CoverageMode.ZAMBONI).selected else next
+                val p = next.preview!!
+                if (!next.valid || next.metrics?.geometricViolations != 0) failures += "$name session $session: ${next.status}"
+                if (next.planHash != again.planHash) failures += "$name session $session: not deterministic"
+                if (p.zoneModes != listOf(CoverageMode.ZAMBONI)) failures += "$name session $session: ${p.zoneModes}"
+                failures += envelopeFailures(req, p).map { "$name session $session: $it" }
+                val sep = OrientationRule(memory.getValue(zone.id).directions, 0.5).separation(p.zoneAngles.single(), 180)
+                if (sep < 45 && p.zonePhases.single() == previous.zonePhases.singleOrNull()) failures += "$name session $session: ${previous.zoneAngles} → ${p.zoneAngles}, same phase"
+                println("ORIENTATION ZAMBONI $name session $session: ${previous.zoneAngles}/${previous.zonePhases} → ${p.zoneAngles}/${p.zonePhases}")
+                memory = ZoneProgress.update(memory, p, map, Double.MAX_VALUE, session * 1000L); previous = p
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private companion object {
+        /** Axis-aligned and oblique manual angles, the same for every mode. */
+        val MANUAL_ANGLES = listOf(0, 37, 90, 143)
     }
 }

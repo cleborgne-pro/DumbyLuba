@@ -9,7 +9,7 @@ on the phone are replaced by their corrected outline.
 | **Access** | Map → **Map** sheet → *Local corrections* → **Sync with the Mammotion app** (with at least one active correction) |
 | **Status** | Implemented and checked end to end on the simulated robot of the test bench (real `RobotBle`, BLE frames, moves, map reading); **not yet tried on the robot** (first real recording to supervise, blades stopped) |
 | **Models** | LUBA 2 AWD (`Luba-VS…`, X series `Luba-VP…`) only; every other model is in read-only mode and its writes are refused |
-| **Code** | `mapsync/MapSync.kt` (differences, outlines driven, recognition of the recorded element), `mapsync/MapSyncRunner.kt` (sequence, stop on failure), `mapsync/MapSyncPage.kt` (page), `ble/RobotBle.kt` (`MapSyncLink`, outline drive in recording mode), `protocol/Commands.kt` (`startMapRecording`, `endMapRecording`, `cancelMapRecording`, `deleteMapElement`), `simulation/PointPlanner.kt` (`tracePlan`) |
+| **Code** | `mapsync/MapSync.kt` (differences, outlines driven, recognition of the recorded element), `mapsync/MapSyncRunner.kt` (sequence, stop on failure), `mapsync/MapSyncPage.kt` (page), `ble/MapSyncLink.kt` (robot side: checks, outline drive in recording mode, recording commands), `protocol/Commands.kt` (`startMapRecording`, `endMapRecording`, `cancelMapRecording`, `deleteMapElement`), `simulation/PointPlanner.kt` (`tracePlan`) |
 | **Tests** | `MapSyncTest`, `MapSyncRunnerTest`, `MapSyncPageTest`, `ReadOnlyPolicyTest`, end to end `ble/MapSyncBenchTest` (robot `ble/SimRobot`) |
 
 <p align="center"><img src="../images/map-sync.png" width="220" alt="Sync with the Mammotion app"></p>
@@ -112,6 +112,11 @@ saved) and ends the sync; the elements already done stay in the robot and disapp
 of a replacement is only deleted once the new one is found in the robot map: a failed recording never loses a zone.
 If the new element is recorded but the former one cannot be deleted, the page says so (delete it in the Mammotion
 app); the corrections are then kept.
+The global STOP and the protection stops (lift, robot error, link lost) end the sync on the spot with their reason:
+when the robot may be recording, the record cancel is written in the stop sequence, before the zero-speed STOP, so it
+still leaves when the STOP closes the link (sent afterwards, it was refused by the closing link and the robot kept its
+element open in recording state). The global STOP bar stays on screen, labelled "Sync with the Mammotion app", for
+the whole sync, between two drives too, and the screen stays on.
 
 **Before starting**, the robot must be a LUBA 2 connected over Bluetooth or through the gateway, its map read, no other
 activity running, battery above 40 %. Writing to the map only goes through the robot link, never through the cloud.

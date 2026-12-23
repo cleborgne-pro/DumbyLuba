@@ -39,13 +39,28 @@ internal fun MaintenancePage(state: RobotUi, back: () -> Unit, modifier: Modifie
     PushedPage(ServicePage.MAINTENANCE.title, back, modifier, bottomBar = {
         PrimaryPillButton(tr("Blades replaced", "Lames changées"), { confirm = true }, Modifier.fillMaxWidth(), enabled = m != null && robotId != null)
     }) {
-        if (m == null) InfoNote(if (state.ready) tr("Waiting for the robot's maintenance counters (sent about every second).", "En attente des compteurs d'entretien du robot (envoyés environ chaque seconde).")
-            else tr("Connect the robot (gateway or direct Bluetooth) to read its maintenance counters.", "Connectez le robot (passerelle ou Bluetooth direct) pour lire ses compteurs d'entretien."))
+        if (m == null) InfoNote(
+            if (state.ready) {
+                tr(
+                    "Waiting for the robot's maintenance counters (sent about every second).",
+                    "En attente des compteurs d'entretien du robot (envoyés environ chaque seconde).",
+                )
+            } else {
+                tr(
+                    "Connect the robot (gateway or direct Bluetooth) to read its maintenance counters.",
+                    "Connectez le robot (passerelle ou Bluetooth direct) pour lire ses compteurs d'entretien.",
+                )
+            },
+        )
         m?.let { counters ->
             val status = BladeWear.status(counters, settings.changes[robotId], settings.intervalHours)
             SettingsGroup(title = tr("Blades", "Lames")) {
                 val ratio = status.ratio
-                KeyValueRow(tr("Used since the change", "Utilisées depuis le changement").takeIf { status.source == BladeLimitSource.LOCAL } ?: tr("Robot blade counter", "Compteur lames du robot"),
+                val bladeLabel = tr("Used since the change", "Utilisées depuis le changement")
+                    .takeIf { status.source == BladeLimitSource.LOCAL }
+                    ?: tr("Robot blade counter", "Compteur lames du robot")
+                KeyValueRow(
+                    bladeLabel,
                     "${Format.num(status.usedHours, 1)} h" + (status.limitSeconds?.let { " / ${(it / 3600.0).roundToInt()} h" } ?: ""),
                     valueColor = if (status.due) MammotionColors.Danger else MammotionColors.TextPrimary)
                 ratio?.let { LubaProgress(it.toFloat().coerceIn(0f, 1f), Modifier.fillMaxWidth()) }
@@ -54,8 +69,15 @@ internal fun MaintenancePage(state: RobotUi, back: () -> Unit, modifier: Modifie
                         SimpleDateFormat("dd/MM/yyyy", I18n.locale).format(Date(requireNotNull(status.changedAt))))
                     BladeLimitSource.ROBOT -> InfoNote(tr("Threshold set in the Mammotion app. Tap Blades replaced after a change to follow your own interval.",
                         "Seuil réglé dans l'app Mammotion. Appuyez sur Lames changées après un changement pour suivre votre propre intervalle."))
-                    BladeLimitSource.NONE -> InfoNote(tr("Date of the last change unknown: tap Blades replaced when you replace them; a reminder is then sent after the interval below.",
-                        "Date du dernier changement inconnue : appuyez sur Lames changées quand vous les remplacez ; un rappel est ensuite envoyé après l'intervalle ci-dessous."))
+                    BladeLimitSource.NONE -> InfoNote(
+                        tr(
+                            "Date of the last change unknown: tap Blades replaced when you replace them; ",
+                            "Date du dernier changement inconnue : appuyez sur Lames changées quand vous les remplacez ; ",
+                        ) + tr(
+                            "a reminder is then sent after the interval below.",
+                            "un rappel est ensuite envoyé après l'intervalle ci-dessous.",
+                        ),
+                    )
                 }
                 if (status.due) SafetyNotice(status.detail + tr(": replace them (robot off, gloves).", " : changez-les (robot éteint, gants)."))
                 SliderRow(tr("Change every", "Changer toutes les"), settings.intervalHours.toFloat(), { BladeMaintenanceSettings.setInterval((it / 10).roundToInt() * 10) },
@@ -68,15 +90,28 @@ internal fun MaintenancePage(state: RobotUi, back: () -> Unit, modifier: Modifie
                 KeyValueRow(tr("Working time", "Temps de travail"), "${Format.num(counters.workSeconds / 3600.0, 1)} h")
                 KeyValueRow(tr("Battery cycles", "Cycles de batterie"), "${counters.batteryCycles}")
                 KeyValueRow(tr("Blade counter (robot)", "Compteur lames (robot)"), "${Format.num(counters.bladeUsedSeconds / 3600.0, 1)} h" +
-                    if (counters.bladeWarnSeconds > 0) tr(" / alert at ${(counters.bladeWarnSeconds / 3600.0).roundToInt()} h", " / alerte à ${(counters.bladeWarnSeconds / 3600.0).roundToInt()} h") else "")
+                    if (counters.bladeWarnSeconds > 0) {
+                        val warnH = (counters.bladeWarnSeconds / 3600.0).roundToInt()
+                        tr(" / alert at $warnH h", " / alerte à $warnH h")
+                    } else {
+                        ""
+                    },
+                )
                 state.telemetry.lastMaintenanceAt?.let { KeyValueRow(tr("Read at", "Lu à"), SimpleDateFormat("HH:mm:ss", I18n.locale).format(Date(it))) }
             }
         }
     }
     if (confirm && m != null && robotId != null) LubaDialog({ confirm = false }, title = tr("Blades replaced?", "Lames changées ?"),
         content = {
-            Text(tr("The robot's blade counter (${Format.num(m.bladeUsedSeconds / 3600.0, 1)} h) becomes the reference: the reminder comes back after ${settings.intervalHours} h of rotation. Nothing is sent to the robot.",
-                "Le compteur lames du robot (${Format.num(m.bladeUsedSeconds / 3600.0, 1)} h) devient la référence : le rappel revient après ${settings.intervalHours} h de rotation. Rien n'est envoyé au robot."),
+            val bladeRefHours = Format.num(m.bladeUsedSeconds / 3600.0, 1)
+            Text(
+                tr(
+                    "The robot's blade counter ($bladeRefHours h) becomes the reference: ",
+                    "Le compteur lames du robot ($bladeRefHours h) devient la référence : ",
+                ) + tr(
+                    "the reminder comes back after ${settings.intervalHours} h of rotation. Nothing is sent to the robot.",
+                    "le rappel revient après ${settings.intervalHours} h de rotation. Rien n'est envoyé au robot.",
+                ),
                 style = MaterialTheme.typography.bodyMedium, color = MammotionColors.TextPrimary)
         },
         footer = {

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import fr.luba.poc.history.CoverageMap
 import fr.luba.poc.history.drawRealCoverage
 import fr.luba.poc.obstacles.LocalObstacle
+import fr.luba.poc.simulation.MissionTrail
 import fr.luba.poc.ui.theme.MammotionColors
 import java.util.IdentityHashMap
 
@@ -331,12 +332,13 @@ internal class LiveGeometry {
         return if (out.op(area, shape, operation)) out else if (operation == PathOperation.Union && area.isEmpty) shape else area
     }
 
-    /** Projected path; a non-finite point (NaN/infinite) is skipped instead of reaching Skia. */
+    /** Projected path; a trace break ([MissionTrail.BREAK]) or non-finite point starts a new sub-path instead of reaching Skia. */
     private fun build(points: List<Point>, close: Boolean): Path {
         val projection = fit ?: return Path()
         val out = Path()
         var first = true
         points.forEach { p ->
+            if (MissionTrail.isBreak(p)) { first = true; return@forEach }
             val o = projection.screen(p)
             if (!o.x.isFinite() || !o.y.isFinite()) return@forEach
             if (first) out.moveTo(o.x, o.y) else out.lineTo(o.x, o.y)

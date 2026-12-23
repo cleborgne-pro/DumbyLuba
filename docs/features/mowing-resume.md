@@ -97,8 +97,9 @@ stays a plain "from the interrupted point" progress).
   automatic resume) of a mowing whose robot is charging on the base. Not applied with height passes (a lower pass
   never comes before a higher one). Spiral from the centre: never starts with a block that would drive a chain before
   a part of its centre or of the chains inside it still to mow.
-- **After a blockage** (wheels turning without the robot moving, for 3 s or 15 s without progress), the place is
-  memorised: "Blockage" on the map (difficulties) and an estimated obstacle in front of the robot, bypassed like after
+- **After a blockage** (wheels turning without the robot moving, for 3 s or 15 s without progress), the robot first
+  backs off at least 30 cm and drives the same route again with a run-up ([obstacles](obstacles.md)); stalled again at
+  the same place, the place is memorised: "Blockage" on the map (difficulties) and an estimated obstacle in front of the robot, bypassed like after
   a bumper contact (straight back-off, tight detour, the rest of the route repaired around it). When the bypass is
   impossible (object too large: 5th contact within 2.5 m, no detour, repeated exits from the route at the same
   place), the **segment is deferred** instead of stopping the mowing: from the progress to 1.5 m past the blocked
@@ -119,7 +120,8 @@ panel shows "Automatic resume as soon as the robot is charging on the base and t
 restarts as with **Resume** (charging up to the resume threshold if needed, straight-line exit, link to the
 interrupted point). Conditions: connection back and stable for 8 s, fresh robot report, charging contact and Mammotion
 return complete, working hours open; at most 3 attempts in 15 min. Otherwise an "Automatic resume failed" alert asks
-for a manual resume. **Discard** or a requested disconnection cancels the automatic resume. Only connection causes are
+for a manual resume. **Discard**, the global **STOP** or a requested disconnection cancels the automatic resume; after a
+STOP it stays cancelled even if the robot is reconnected to watch it charge. Only connection causes are
 resumed: a robot protection, a contact or a refused docking leave the resume to the user.
 
 ## Resume refused

@@ -161,8 +161,8 @@ class MowingHistoryTest {
     @Test fun summaryShowsDurationDeltaAndProgress() {
         val r = record("a", MowingTotals(activeSeconds = 1800.0), outcome = MowingOutcome.INTERRUPTED, done = 50.0)
         val text = MowingText.summary(r)
-        assertTrue(text, text.startsWith("30 min"))
-        assertTrue(text, text.contains("50 % tondus"))
+        assertTrue(text, text.startsWith("30\u00A0min"))
+        assertTrue(text, text.contains("50\u00A0% tondus"))
     }
 
     /** Decision during mowing: shortest runtime and longest duration factor (estimate or running mowing). */
@@ -185,7 +185,7 @@ class MowingHistoryTest {
         assertEquals(60.0, MowingCalibration.from(listOf(mow, survey), "AA").autonomyMinutes!!, 1e-9)
         assertTrue(MowingCalibration.from(listOf(survey), "AA").empty)
         val follow = record("f", MowingTotals(activeSeconds = 600.0), outcome = MowingOutcome.INTERRUPTED, done = 40.0).copy(kind = TaskKind.FOLLOW)
-        assertTrue(MowingText.summary(follow), MowingText.summary(follow).contains("40 % parcourus"))
+        assertTrue(MowingText.summary(follow), MowingText.summary(follow).contains("40\u00A0% parcourus"))
     }
 
     @Test fun taskKindSurvivesStorageAndOldRecordsAreMowings() {

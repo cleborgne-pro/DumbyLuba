@@ -30,8 +30,8 @@ android {
         applicationId = "fr.luba.poc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 189
-        versionName = "1.19.0"
+        versionCode = 190
+        versionName = "1.20.0"
         testInstrumentationRunner = "fr.luba.poc.planning.PlannerDeviceBenchmark"
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -125,13 +125,17 @@ dependencies {
 // more each, 170 s of the 600 s of quick test classes (2026-10-31). A branch that does not touch those packages
 // cannot change their result; tools/deploy.sh runs them, with the sweeps, as soon as it does.
 val plannerSweeps = listOf("**/ReferenceMapPlannerTest*", "**/ReferenceMapPlannerZamboniSpiralTest*", "**/ReferenceTransitTest*",
-    "**/ReferenceSimulationTest*", "**/ZamboniQaTest*", "**/ZamboniQaSpacingTest*", "**/ZamboniManualAngleReproTest*", "**/ZamboniReferenceTest*", "**/ZamboniOrderPropertyTest*",
+    "**/ReferenceSimulationTest*", "**/ZamboniQaTest*", "**/ZamboniQaSpacingTest*", "**/ZamboniOrderPropertyTest*",
     "**/OrientationAcceptanceTest*", "**/OrientationReferenceTest*", "**/SpiralReferenceTest*", "**/SpiralDirectionTest*", "**/NarrowPassageReferenceTest*",
     "**/StartTransitTest*", "**/TurnStyleReferenceTest*", "**/OuterOffsetCoverageTest*",
     "**/FastPipelineTest*", "**/OptimizedModeTest*", "**/DockObstaclePreviewTest*", "**/ZamboniDeadEndTest*", "**/SpiralCentreResumeTest*",
     "**/ObstacleBypassTest*", "**/BorderMarginChassisTest*", "**/ReturnReserveTest*", "**/SmartResumeReferenceTest*", "**/BorderClearanceTest*",
     "**/ZoneExit20261014Test*", "**/ZamboniExecutionTest*", "**/EdgeContactSimulationTest*", "**/NoGoPivotMarginTest*", "**/OuterOffsetTest*",
     "**/RollingTurnExecutionTest*")
+// Planner benchmarks: quality measured on the reference map (pivots, wear, duration, spiral kept) against bounds taken
+// from the values measured on 2026-10-27, not correctness. Their own test<Variant>PlannerBenchmarks task, run by
+// tools/check.sh bench and by the publication (export-public.sh --verifier), never by the other checks.
+val plannerBenchmarks = listOf("**/*ReferenceBenchmarkTest*")
 // Test slots shared by every worktree of the machine: sessions that ran their full suite at the same time loaded
 // 10 cores up to 43 and made each run two to four times slower (30 to 60 minutes instead of about 19). A test task waits for a
 // free slot (lock files in /tmp/dumbyluba-test-slots, released at the end of the build, or by the system if Gradle
@@ -167,6 +171,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // execution time (which the configuration cache cannot serialize).
     val slots = testSlots
     val sweeps = name.endsWith("PlannerSweeps")
+    val benchmarks = name.endsWith("PlannerBenchmarks")
     // Sweeps, two processes by default: the route preparations of each one already use up to 8 threads (PreparationPool), so the
     // 10 cores are full. Measured on 2026-10-29: 5 processes, with or without capping the pool, made the long
     // sweep classes (reference map, Zamboni) up to three times slower and the full run longer (28 to 31 minutes).
@@ -176,7 +181,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // 2026-10-29), so that another machine does not have to be recalibrated by hand.
     val cpus = Runtime.getRuntime().availableProcessors()
     maxParallelForks = providers.gradleProperty("testForks").orNull?.toInt()
-        ?: if (sweeps) (cpus / 5).coerceIn(1, 4) else (cpus / 2.5).toInt().coerceIn(2, 6)
+        ?: if (sweeps || benchmarks) (cpus / 5).coerceIn(1, 4) else (cpus / 2.5).toInt().coerceIn(2, 6)
     // Stop at the first failing class (-PtestFailFast), instead of running the remaining ones.
     if (providers.gradleProperty("testFailFast").isPresent) failFast = true
     // 1 GB per fork instead of 512 MB (fewer G1 cycles on the large sweeps).
@@ -203,7 +208,17 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         ?: if (providers.gradleProperty("uiShots").isPresent) "en" else "fr")
     // Opt-in screenshots: -PuiShots=output/directory
     providers.gradleProperty("uiShots").orNull?.let { systemProperty("uiShots", it); systemProperty("robolectric.graphicsMode", "NATIVE"); systemProperty("roborazzi.test.record", "true") }
-    if (sweeps) include(plannerSweeps) else exclude(plannerSweeps)
+    when {
+        sweeps -> include(plannerSweeps)
+        benchmarks -> include(plannerBenchmarks)
+        else -> exclude(plannerSweeps + plannerBenchmarks)
+    }
+}
+fun org.gradle.api.tasks.testing.Test.sameTestsAs(base: org.gradle.api.tasks.testing.Test) {
+    testClassesDirs = base.testClassesDirs
+    classpath = base.classpath
+    jvmArgumentProviders.addAll(base.jvmArgumentProviders)
+    javaLauncher.set(base.javaLauncher)
 }
 // One Test task is a single unit for the up-to-date check and the build cache: when the sweeps were a filter of
 // test<Variant>UnitTest, a quick check followed by the full suite ran the 2 200 other tests a second time. In a task of
@@ -212,15 +227,17 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 afterEvaluate {
     for (variant in listOf("Debug", "Fold", "Release")) {
         val unitTests = tasks.named<org.gradle.api.tasks.testing.Test>("test${variant}UnitTest")
-        tasks.register<org.gradle.api.tasks.testing.Test>("test${variant}PlannerSweeps") {
+        val sweeps = tasks.register<org.gradle.api.tasks.testing.Test>("test${variant}PlannerSweeps") {
             group = "verification"
             description = "Planner sweeps on the reference map (${variant.lowercase()} variant)."
-            val base = unitTests.get()
-            testClassesDirs = base.testClassesDirs
-            classpath = base.classpath
-            jvmArgumentProviders.addAll(base.jvmArgumentProviders)
-            javaLauncher.set(base.javaLauncher)
+            sameTestsAs(unitTests.get())
             mustRunAfter(unitTests)
+        }
+        tasks.register<org.gradle.api.tasks.testing.Test>("test${variant}PlannerBenchmarks") {
+            group = "verification"
+            description = "Planner benchmarks on the reference map (${variant.lowercase()} variant)."
+            sameTestsAs(unitTests.get())
+            mustRunAfter(unitTests, sweeps)
         }
     }
 }

@@ -7,6 +7,7 @@
 #include <deque>
 #include <string>
 
+#include "gw_admission.h"
 #include "gw_leg_frames.h"
 #include "gw_ota.h"
 #include "journal.h"
@@ -23,6 +24,7 @@ struct Session {
   int id = 0;
   WiFiClient client;
   IPAddress peer;
+  uint32_t address = 0;  // IPv4 address of the peer: handshakes and wrong codes are counted per address
   bool waiting = false;  // same phone coming back: waits for its previous session to end
   // The pilot announced the autonomous tracking frames (LEG_HELLO): an older pilot receives none (it would take them
   // for a fault).
@@ -34,9 +36,9 @@ SemaphoreHandle_t mtx;
 WiFiServer server(P::PORT);
 String code;
 std::function<P::Health()> healthProvider;
-P::AttemptLimiter limiter;
-Session *active = nullptr;
-bool waiter = false;
+P::AttemptLimiter limiter;  // under the lock
+P::Admission admission;     // under the lock: the place goes to the first session that proves the code
+Session *active = nullptr;  // session holding the place (claimed after the code), under the lock
 int nextId = 1;
 Info stats;
 String kickReason;  // close requested from outside (update)
@@ -119,11 +121,11 @@ bool readFrame(Session *s, P::Parser &parser, P::Frame &frame, uint32_t &lastRx)
 [[noreturn]] void finish(Session *s) {
   {
     Lock l;
+    admission.release(s->id);
     if (active == s) {
       active = nullptr;
       stats.active = false;
     }
-    if (s->waiting) waiter = false;
   }
   s->client.stop();
   delete s;
@@ -145,9 +147,7 @@ void run(void *arg) {
       if (!send(s, P::PING)) break;
       vTaskDelay(pdMS_TO_TICKS(P::PING_MS));
       Lock l;
-      if (!active) {
-        active = s;
-        waiter = false;
+      if (admission.enter(s->id, s->address) == P::Admission::Entry::ADMITTED) {
         s->waiting = false;
         admitted = true;
         break;
@@ -157,12 +157,6 @@ void run(void *arg) {
       refuse(s, P::BUSY);
       finish(s);
     }
-  }
-  {
-    Lock l;
-    stats.active = true;
-    stats.peer = s->peer.toString();
-    stats.sinceMs = millis();
   }
 
   // Challenge, HMAC-SHA256 response with the six-digit code.
@@ -176,7 +170,12 @@ void run(void *arg) {
   uint32_t lastRx = millis();
   if (!readFrame(s, parser, frame, lastRx)) finish(s);
   const uint32_t now = millis();
-  if (limiter.blocked(now)) {
+  bool tooMany;
+  {
+    Lock l;
+    tooMany = limiter.blocked(now, s->address);
+  }
+  if (tooMany) {
     refuse(s, P::wire::TOO_MANY_ATTEMPTS);
     finish(s);
   }
@@ -187,8 +186,27 @@ void run(void *arg) {
   uint8_t expected[32];
   proof(nonce, sizeof(nonce), expected);
   if (frame.payload.size() != 33 || !sameProof(expected, frame.payload.data() + 1, 32)) {
-    limiter.failed(now);
+    {
+      Lock l;
+      limiter.failed(now, s->address);
+    }
     refuse(s, P::wire::WRONG_CODE);
+    finish(s);
+  }
+  // Code proved: the place is this session's unless another pilot proved its code first.
+  bool claimed;
+  {
+    Lock l;
+    claimed = admission.claim(s->id);
+    if (claimed) {
+      active = s;
+      stats.active = true;
+      stats.peer = s->peer.toString();
+      stats.sinceMs = millis();
+    }
+  }
+  if (!claimed) {
+    refuse(s, P::BUSY);
     finish(s);
   }
   // "autonomy": the pilot hands the routes over (frames 0x80..0x97) and the robot carries on through a Wi-Fi outage;
@@ -351,31 +369,22 @@ void poll() {
   Session *s = new Session();
   s->client = incoming;
   s->peer = incoming.remoteIP();
+  s->address = static_cast<uint32_t>(s->peer);
+  String closedFor;
   bool start = false;
   {
     Lock l;
     s->id = nextId++;
-    if (!active) {
-      active = s;
-      start = true;
-    } else if (active->peer == s->peer && !waiter) {
-      s->waiting = true;
-      waiter = true;
-      start = true;
-    }
-  }
-  String closedFor;
-  {
-    Lock l;
     closedFor = blocked;
+    if (closedFor.isEmpty()) {
+      // Handshake registered (bounded, one per address); the place itself is claimed once the code is proved.
+      const P::Admission::Entry entry = admission.enter(s->id, s->address);
+      s->waiting = entry == P::Admission::Entry::WAIT;
+      start = entry != P::Admission::Entry::BUSY;
+    }
   }
   if (!closedFor.isEmpty()) {
-    // Update in progress: explicit refusal (the pilot retries), already reserved session released.
-    {
-      Lock l;
-      if (active == s) active = nullptr;
-      if (s->waiting) waiter = false;
-    }
+    // Update in progress: explicit refusal (the pilot retries).
     refuse(s, closedFor);
     s->client.stop();
     delete s;
@@ -388,9 +397,10 @@ void poll() {
     return;
   }
   if (xTaskCreatePinnedToCore(run, "pilot", 8192, s, 2, nullptr, 1) != pdPASS) {
-    Lock l;
-    if (active == s) active = nullptr;
-    if (s->waiting) waiter = false;
+    {
+      Lock l;
+      admission.release(s->id);
+    }
     s->client.stop();
     delete s;
   }

@@ -55,7 +55,9 @@ data class PlanningConfig(val spacingM: Double = 0.25, val marginM: Double = 0.6
         require(stopSeconds.isFinite() && stopSeconds >= 0 && uncertaintyM.isFinite() && uncertaintyM >= 0)
         require(borderPasses in 0..20 && noGoPasses in 0..20 && candidateBudget in 1..64 && localSearchBudget in 0..256)
         require(coverageCellM.isFinite() && coverageCellM in 0.0..0.1)
-        require(outerOffsetM.isFinite() && outerOffsetM in 0.0..CoveragePlanner.MAX_OUTER_OFFSET_M) { tr("Outer loop inset out of range 0–1 m", "Retrait du tour extérieur hors plage 0–1 m") }
+        require(outerOffsetM.isFinite() && outerOffsetM in 0.0..CoveragePlanner.MAX_OUTER_OFFSET_M) {
+            tr("Outer loop inset out of range 0–1 m", "Retrait du tour extérieur hors plage 0–1 m")
+        }
         require(verifiedMaxSlopeDegrees == null || verifiedMaxSlopeDegrees.isFinite() && verifiedMaxSlopeDegrees in 0.0..89.0)
         require(manualAngleDeg in 0..179) { tr("Manual angle out of range 0–179°", "Angle manuel hors plage 0–179°") }
     }

@@ -1,9 +1,10 @@
 package fr.luba.poc.auth
 
+import fr.luba.poc.Clock
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.StationPresence
-import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.proto.DevNetProto.DrvUpgradeReport
+import fr.luba.poc.protocol.ModelSupport
 import org.json.JSONObject
 
 /*
@@ -33,32 +34,44 @@ data class CloudReturnUi(val phase: CloudReturnPhase = CloudReturnPhase.IDLE, va
  * latency (a report every few seconds).
  */
 class CloudReturnTracker(private val requestedAt: Long, alreadyReturning: Boolean = false) {
-    var value = CloudReturnUi(CloudReturnPhase.REQUESTED, tr("Native Mammotion return requested through the account; waiting for the return state", "Retour natif Mammotion demandé par le compte ; attente de l’état retour"), requestedAt)
+    var value = CloudReturnUi(CloudReturnPhase.REQUESTED,
+        tr("Native Mammotion return requested through the account; waiting for the return state",
+            "Retour natif Mammotion demandé par le compte ; attente de l’état retour"), requestedAt)
         private set
     private var returning = alreadyReturning
     private var cancelRequested = false
-    init { if (alreadyReturning) value = CloudReturnUi(CloudReturnPhase.RETURNING, tr("Mammotion return already in progress · followed through the account", "Retour Mammotion déjà en cours · suivi par le compte"), requestedAt) }
+    init {
+        if (alreadyReturning) value = CloudReturnUi(CloudReturnPhase.RETURNING,
+            tr("Mammotion return already in progress · followed through the account", "Retour Mammotion déjà en cours · suivi par le compte"), requestedAt)
+    }
 
     val done: Boolean get() = !value.active
 
     @Synchronized fun cancelRequested(now: Long) {
         if (done) return
         cancelRequested = true
-        value = value.copy(status = tr("Return cancellation sent through the account; waiting for the robot", "Annulation du retour envoyée par le compte ; attente du robot"), updatedAt = now)
+        value = value.copy(updatedAt = now,
+            status = tr("Return cancellation sent through the account; waiting for the robot", "Annulation du retour envoyée par le compte ; attente du robot"))
     }
 
     /** State report received at [reportAt] (wall clock). Ignores reports older than the request. */
     @Synchronized fun accept(sysStatus: Int?, chargeState: Int?, reportAt: Long, now: Long = reportAt): CloudReturnUi {
         if (done || reportAt < requestedAt) return value
         value = when {
-            chargeState in CHARGING -> CloudReturnUi(CloudReturnPhase.DOCKED, tr("Native return finished: charging contact confirmed", "Retour natif terminé : contact de charge confirmé"), now)
+            chargeState in CHARGING -> CloudReturnUi(CloudReturnPhase.DOCKED,
+                tr("Native return finished: charging contact confirmed", "Retour natif terminé : contact de charge confirmé"), now)
             sysStatus == RETURNING_STATE && !returning -> {
                 returning = true
-                CloudReturnUi(CloudReturnPhase.RETURNING, tr("Native Mammotion return in progress · can be canceled here", "Retour natif Mammotion en cours · annulation possible ici"), now)
+                CloudReturnUi(CloudReturnPhase.RETURNING,
+                    tr("Native Mammotion return in progress · can be canceled here", "Retour natif Mammotion en cours · annulation possible ici"), now)
             }
             sysStatus == RETURNING_STATE -> value.copy(updatedAt = now)
-            returning && sysStatus != null && cancelRequested -> CloudReturnUi(CloudReturnPhase.CANCELLED, tr("Return canceled: robot stopped (${RobotStates.label(sysStatus, chargeState)})", "Retour annulé : robot arrêté (${RobotStates.label(sysStatus, chargeState)})"), now)
-            returning && sysStatus != null -> CloudReturnUi(CloudReturnPhase.FAILED, tr("Native return interrupted (${RobotStates.label(sysStatus, chargeState)}) without charging contact", "Retour natif interrompu (${RobotStates.label(sysStatus, chargeState)}) sans contact de charge"), now)
+            returning && sysStatus != null && cancelRequested -> CloudReturnUi(CloudReturnPhase.CANCELLED,
+                tr("Return canceled: robot stopped (${RobotStates.label(sysStatus, chargeState)})",
+                    "Retour annulé : robot arrêté (${RobotStates.label(sysStatus, chargeState)})"), now)
+            returning && sysStatus != null -> CloudReturnUi(CloudReturnPhase.FAILED,
+                tr("Native return interrupted (${RobotStates.label(sysStatus, chargeState)}) without charging contact",
+                    "Retour natif interrompu (${RobotStates.label(sysStatus, chargeState)}) sans contact de charge"), now)
             else -> value
         }
         return value
@@ -68,9 +81,13 @@ class CloudReturnTracker(private val requestedAt: Long, alreadyReturning: Boolea
     @Synchronized fun tick(now: Long): CloudReturnUi {
         if (done) return value
         value = when {
-            cancelRequested && !returning && now - requestedAt > START_TIMEOUT_MS -> CloudReturnUi(CloudReturnPhase.CANCELLED, tr("Return canceled before it started", "Retour annulé avant son démarrage"), now)
-            !returning && now - requestedAt > START_TIMEOUT_MS -> CloudReturnUi(CloudReturnPhase.FAILED, tr("Native return not started by the robot (no return state within ${START_TIMEOUT_MS / 1000} s)", "Retour natif non démarré par le robot (aucun état retour en ${START_TIMEOUT_MS / 1000} s)"), now)
-            now - requestedAt > MAX_DURATION_MS -> CloudReturnUi(CloudReturnPhase.FAILED, tr("Native return taking too long: check the robot", "Retour natif trop long : vérifier le robot"), now)
+            cancelRequested && !returning && now - requestedAt > START_TIMEOUT_MS ->
+                CloudReturnUi(CloudReturnPhase.CANCELLED, tr("Return canceled before it started", "Retour annulé avant son démarrage"), now)
+            !returning && now - requestedAt > START_TIMEOUT_MS -> CloudReturnUi(CloudReturnPhase.FAILED,
+                tr("Native return not started by the robot (no return state within ${START_TIMEOUT_MS / 1000} s)",
+                    "Retour natif non démarré par le robot (aucun état retour en ${START_TIMEOUT_MS / 1000} s)"), now)
+            now - requestedAt > MAX_DURATION_MS ->
+                CloudReturnUi(CloudReturnPhase.FAILED, tr("Native return taking too long: check the robot", "Retour natif trop long : vérifier le robot"), now)
             else -> value
         }
         return value
@@ -147,7 +164,8 @@ data class FirmwareUpdateUi(val phase: FirmwarePhase = FirmwarePhase.IDLE, val t
  */
 class FirmwareUpdateTracker(private val target: String?, private val startedAt: Long, alreadyRunning: Boolean = false) {
     var value = FirmwareUpdateUi(if (alreadyRunning) FirmwarePhase.RUNNING else FirmwarePhase.REQUESTED, target, null, "",
-        if (alreadyRunning) tr("Update in progress on the robot · followed through the account", "Mise à jour en cours sur le robot · suivi par le compte") else tr("Update requested; waiting for the robot to download it", "Mise à jour demandée ; attente du téléchargement par le robot"),
+        if (alreadyRunning) tr("Update in progress on the robot · followed through the account", "Mise à jour en cours sur le robot · suivi par le compte")
+        else tr("Update requested; waiting for the robot to download it", "Mise à jour demandée ; attente du téléchargement par le robot"),
         startedAt, startedAt)
         private set
     private var otaId = ""
@@ -164,9 +182,11 @@ class FirmwareUpdateTracker(private val target: String?, private val startedAt: 
         val version = p.version.ifBlank { target.orEmpty() }
         value = when {
             p.complete -> value.copy(phase = FirmwarePhase.DONE, progress = 100, stage = "",
-                status = tr("Update finished", "Mise à jour terminée") + (version.takeIf { it.isNotBlank() }?.let { tr(": version $it installed", " : version $it installée") } ?: ""), updatedAt = now)
+                status = tr("Update finished", "Mise à jour terminée") +
+                    (version.takeIf { it.isNotBlank() }?.let { tr(": version $it installed", " : version $it installée") } ?: ""), updatedAt = now)
             p.failed -> value.copy(phase = FirmwarePhase.FAILED, progress = maxOf(floor, p.progress), stage = p.message,
-                status = tr("Update failed (code ${p.result})", "Échec de la mise à jour (code ${p.result})") + (p.message.takeIf { it.isNotBlank() }?.let { tr(": $it", " : $it") } ?: ""), updatedAt = now)
+                status = tr("Update failed (code ${p.result})", "Échec de la mise à jour (code ${p.result})") +
+                    (p.message.takeIf { it.isNotBlank() }?.let { tr(": $it", " : $it") } ?: ""), updatedAt = now)
             else -> value.copy(phase = FirmwarePhase.RUNNING, progress = maxOf(floor, p.progress), stage = stage(p),
                 status = tr("Update in progress", "Mise à jour en cours"), updatedAt = now)
         }
@@ -178,8 +198,14 @@ class FirmwareUpdateTracker(private val target: String?, private val startedAt: 
         if (done || sysStatus == null) return value
         value = when (sysStatus) {
             UPGRADING -> { lastSignal = now; value.copy(phase = FirmwarePhase.RUNNING, status = tr("Update in progress", "Mise à jour en cours"), updatedAt = now) }
-            UPGRADE_OK -> { lastSignal = now; value.copy(phase = FirmwarePhase.DONE, progress = 100, stage = "", status = tr("Update succeeded (robot)", "Mise à jour réussie (robot)"), updatedAt = now) }
-            UPGRADE_FAILED -> { lastSignal = now; value.copy(phase = FirmwarePhase.FAILED, status = tr("Update failed (robot)", "Échec de la mise à jour (robot)"), updatedAt = now) }
+            UPGRADE_OK -> {
+                lastSignal = now
+                value.copy(phase = FirmwarePhase.DONE, progress = 100, stage = "", status = tr("Update succeeded (robot)", "Mise à jour réussie (robot)"), updatedAt = now)
+            }
+            UPGRADE_FAILED -> {
+                lastSignal = now
+                value.copy(phase = FirmwarePhase.FAILED, status = tr("Update failed (robot)", "Échec de la mise à jour (robot)"), updatedAt = now)
+            }
             else -> value
         }
         return value
@@ -191,7 +217,8 @@ class FirmwareUpdateTracker(private val target: String?, private val startedAt: 
         value = when {
             target != null && c.current == target && !c.upgrading -> {
                 lastSignal = now
-                value.copy(phase = FirmwarePhase.DONE, progress = 100, stage = "", status = tr("Update finished: version $target installed", "Mise à jour terminée : version $target installée"), updatedAt = now)
+                value.copy(phase = FirmwarePhase.DONE, progress = 100, stage = "",
+                    status = tr("Update finished: version $target installed", "Mise à jour terminée : version $target installée"), updatedAt = now)
             }
             c.upgrading -> {
                 lastSignal = now
@@ -206,11 +233,15 @@ class FirmwareUpdateTracker(private val target: String?, private val startedAt: 
     fun tick(now: Long): FirmwareUpdateUi {
         if (done) return value
         value = when {
-            now - startedAt > MAX_DURATION_MS -> value.copy(phase = FirmwarePhase.LOST, status = tr("Tracking stopped after ${MAX_DURATION_MS / 60_000} min: check the version in the Mammotion app", "Suivi arrêté après ${MAX_DURATION_MS / 60_000} min : vérifier la version dans l’app Mammotion"), updatedAt = now)
+            now - startedAt > MAX_DURATION_MS -> value.copy(phase = FirmwarePhase.LOST,
+                status = tr("Tracking stopped after ${MAX_DURATION_MS / 60_000} min: check the version in the Mammotion app",
+                    "Suivi arrêté après ${MAX_DURATION_MS / 60_000} min : vérifier la version dans l’app Mammotion"), updatedAt = now)
             value.phase == FirmwarePhase.REQUESTED && now - lastSignal > START_TIMEOUT_MS -> value.copy(phase = FirmwarePhase.LOST,
-                status = tr("No progress received within ${START_TIMEOUT_MS / 60_000} min: the update may have been refused (battery, network, robot busy)", "Aucune progression reçue en ${START_TIMEOUT_MS / 60_000} min : mise à jour peut-être refusée (batterie, réseau, robot occupé)"), updatedAt = now)
+                status = tr("No progress received within ${START_TIMEOUT_MS / 60_000} min: the update may have been refused (battery, network, robot busy)",
+                    "Aucune progression reçue en ${START_TIMEOUT_MS / 60_000} min : mise à jour peut-être refusée (batterie, réseau, robot occupé)"), updatedAt = now)
             now - lastSignal > SILENCE_TIMEOUT_MS -> value.copy(phase = FirmwarePhase.LOST,
-                status = tr("No news from the robot for ${SILENCE_TIMEOUT_MS / 60_000} min: check the installed version", "Plus de nouvelles du robot depuis ${SILENCE_TIMEOUT_MS / 60_000} min : vérifier la version installée"), updatedAt = now)
+                status = tr("No news from the robot for ${SILENCE_TIMEOUT_MS / 60_000} min: check the installed version",
+                    "Plus de nouvelles du robot depuis ${SILENCE_TIMEOUT_MS / 60_000} min : vérifier la version installée"), updatedAt = now)
             else -> value
         }
         return value
@@ -238,15 +269,24 @@ class FirmwareUpdateTracker(private val target: String?, private val startedAt: 
 }
 
 object FirmwareUpdatePolicy {
-    /** States where the robot is working or moving: no update (mowing, return, pause, corridor, update). */
-    private val BUSY = setOf(13, 14, 16, 19, 20, 39, 45, 46, 47)
+    /**
+     * States where an update may start: robot ready or charging. A list of the busy states let through an unknown
+     * state, the map recording states (the robot driving, DumbyLuba's own map sync included), erasing, map backup and
+     * restore, a locked robot or a system error (audit of 2026-11-05).
+     */
+    private val IDLE = setOf(11, 15)
+    /** A robot state older than this is not trusted: the robot may have started a task since it was read. */
+    const val STATE_MAX_AGE_MS = 2 * 60_000L
 
-    /** Reason for refusal, or null if the update can be started. */
-    fun refusal(check: FirmwareCheck?, details: RobotDetails): String? = when {
+    /** Reason for refusal, or null if the update can be started at [now] (wall clock, as [RobotDetails.statusAt]). */
+    fun refusal(check: FirmwareCheck?, details: RobotDetails, now: Long = Clock.now()): String? = when {
         check == null -> tr("Read the account first (Refresh from the account)", "Lisez d’abord le compte (Actualiser depuis le compte)")
         check.upgrading -> tr("An update is already in progress", "Une mise à jour est déjà en cours")
         !check.upgradeable || check.latest.isNullOrBlank() -> tr("No update available", "Aucune mise à jour disponible")
-        details.sysStatus in BUSY -> tr("Robot busy (${RobotStates.label(details.sysStatus, details.chargeState)}): wait for the task to finish", "Robot occupé (${RobotStates.label(details.sysStatus, details.chargeState)}) : attendre la fin de la tâche")
+        details.sysStatus == null || details.statusAt == null || now - details.statusAt !in 0..STATE_MAX_AGE_MS ->
+            tr("Robot state unknown or older than 2 min: refresh from the account first", "État du robot inconnu ou de plus de 2 min : actualisez d’abord depuis le compte")
+        details.sysStatus !in IDLE -> tr("Robot busy (${RobotStates.label(details.sysStatus, details.chargeState)}): an update starts with the robot ready or charging",
+            "Robot occupé (${RobotStates.label(details.sysStatus, details.chargeState)}) : une mise à jour démarre robot prêt ou en charge")
         else -> null
     }
 
@@ -256,7 +296,8 @@ object FirmwareUpdatePolicy {
      */
     fun offerRefusal(offersEnabled: Boolean, robotName: String?): String? = when {
         !offersEnabled -> tr("Not offered: firmware updates are turned off", "Non proposée : mises à jour du firmware désactivées")
-        robotName != null && ModelSupport.refusal(robotName) != null -> tr("Not offered: read-only model, update its firmware from the Mammotion app", "Non proposée : modèle en lecture seule, mettre à jour son firmware depuis l’app Mammotion")
+        robotName != null && ModelSupport.refusal(robotName) != null -> tr("Not offered: read-only model, update its firmware from the Mammotion app",
+            "Non proposée : modèle en lecture seule, mettre à jour son firmware depuis l’app Mammotion")
         else -> null
     }
 }

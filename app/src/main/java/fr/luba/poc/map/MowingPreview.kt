@@ -27,7 +27,10 @@ import fr.luba.poc.ui.theme.MammotionColors
 import kotlin.math.ceil
 
 @Composable
-fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>, estimate: MowingEstimate?, speedMps: Float, autonomyMinutes: Float = 60f, chargeMinutes: Float = 30f, initialBattery: Float = 100f, chargeLow: Float = 20f, chargeHigh: Float = 90f,
+fun MowingPreview(
+    map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>, estimate: MowingEstimate?,
+    speedMps: Float, autonomyMinutes: Float = 60f, chargeMinutes: Float = 30f,
+    initialBattery: Float = 100f, chargeLow: Float = 20f, chargeHigh: Float = 90f,
     computing: Boolean = false, validating: Boolean = false, stage: String = tr("Computing the route", "Calcul du trajet"), zoneIds: Set<Long> = plan?.zoneIds.orEmpty().toSet(),
     /** Requested start point (chosen or saved), marked on the map; null = nearest to the robot. */
     requestedStart: Point? = null,
@@ -41,7 +44,10 @@ fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>,
     val cameraState = remember(map) { mutableStateOf(MapCamera()) }
     var camera by cameraState
     val simplified = plan?.takeIf { !computing && estimate == null }?.let {
-        MowingEstimate.fromDistance(it.meters, speedMps.toDouble(), autonomyMinutes.toDouble(), chargeMinutes.toDouble(), initialBattery.toDouble(), chargeLow.toDouble(), chargeHigh.toDouble())
+        MowingEstimate.fromDistance(
+            it.meters, speedMps.toDouble(), autonomyMinutes.toDouble(), chargeMinutes.toDouble(),
+            initialBattery.toDouble(), chargeLow.toDouble(), chargeHigh.toDouble(),
+        )
     }
     val area = remember(map, zoneIds) { CoveragePlanner.selectedArea(map, zoneIds) }
     // Route traced progressively in mowing order as soon as it is computed, rather than shown all at once.
@@ -59,8 +65,11 @@ fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>,
     val overlays = remember(requestedStart) { listOfNotNull(requestedStart?.let { MapOverlay(listOf(it), colors.Info, widthDp = 3f, dots = true) }) }
     val firstPass = remember(plan) { plan?.cuttingPaths?.firstOrNull { it.size >= 2 } }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-        PreviewMetric(Icons.Rounded.Schedule, tr("Total time", "Temps total"), estimate?.let { "≈ ${durationLabel(it.totalSeconds)}" } ?: simplified?.let { "≈ ${durationLabel(it.totalSeconds)}" } ?: "…",
-            Modifier.weight(1f), loading = computing)
+        PreviewMetric(
+            Icons.Rounded.Schedule, tr("Total time", "Temps total"),
+            estimate?.let { "≈ ${durationLabel(it.totalSeconds)}" } ?: simplified?.let { "≈ ${durationLabel(it.totalSeconds)}" } ?: "…",
+            Modifier.weight(1f), loading = computing,
+        )
         PreviewMetric(Icons.Rounded.BatteryChargingFull, "Recharges", estimate?.recharges?.let { "≈ $it" } ?: simplified?.let { "≈ ${it.recharges}" } ?: "…",
             Modifier.weight(1f), loading = computing)
     }
@@ -78,7 +87,10 @@ fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>,
         style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
     if (slowed.isNotEmpty()) Text(AdaptiveSpeed.summary(slowed), style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
     if ((plan?.skippedBorderLoops ?: 0) > 0) Text(
-        tr("${plan?.skippedBorderLoops} border fragment(s) too narrow to maneuver: not driven.", "${plan?.skippedBorderLoops} fragment(s) de bordure trop étroit(s) pour manœuvrer : non parcouru(s)."),
+        tr(
+            "${plan?.skippedBorderLoops} border fragment(s) too narrow to maneuver: not driven.",
+            "${plan?.skippedBorderLoops} fragment(s) de bordure trop étroit(s) pour manœuvrer : non parcouru(s).",
+        ),
         style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
     if (computing) Text(stage, style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
     if (validating) {
@@ -86,8 +98,15 @@ fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>,
         Text(tr("$stage. The buttons will be available once preparation is finished.", "$stage. Les boutons seront disponibles à la fin de la préparation."),
             style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
     }
-    Text(if (plan?.mode?.isSurvey == true) tr("White: grid and merged boundary · blades stopped", "Blanc : quadrillage et contour fusionné · lames arrêtées") else tr("White: passes and border loops (light edging) · Numbers: zone order", "Blanc : passes et tours de bordure (liseré clair) · Numéros : ordre des zones"),
-        style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
+    Text(
+        if (plan?.mode?.isSurvey == true) {
+            tr("White: grid and merged boundary · blades stopped", "Blanc : quadrillage et contour fusionné · lames arrêtées")
+        } else tr(
+            "White: passes and border loops (light edging) · Numbers: zone order",
+            "Blanc : passes et tours de bordure (liseré clair) · Numéros : ordre des zones",
+        ),
+        style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary,
+    )
     Box(Modifier.fillMaxWidth().height(360.dp).clip(MaterialTheme.shapes.large).background(colors.MapBackground)) {
         MapLive(map = map, cuttingZoneIds = zoneIds, zoneOrder = order, cuttingPasses = reveal?.runs ?: plan?.passes.orEmpty(), plannedBands = reveal?.runs ?: plan?.runs.orEmpty(),
             plannedBorders = reveal?.borders ?: plan?.borders.orEmpty(), obstacles = obstacles,
@@ -115,8 +134,11 @@ fun MowingPreview(map: RobotMap, plan: Preview?, obstacles: List<LocalObstacle>,
             }
         }
         Surface(Modifier.align(Alignment.BottomStart).padding(10.dp), color = colors.Surface.copy(alpha = 0.95f), shape = MaterialTheme.shapes.small) {
-            Text(if (onPickStart != null) tr("Tap the start point · pinch to zoom", "Touchez le point de départ · pincer pour zoomer") else tr("Drag · pinch to zoom · rotate with two fingers", "Glisser · pincer pour zoomer · tourner à deux doigts"),
-                Modifier.padding(8.dp), style = MaterialTheme.typography.labelSmall)
+            Text(
+                if (onPickStart != null) tr("Tap the start point · pinch to zoom", "Touchez le point de départ · pincer pour zoomer")
+                else tr("Drag · pinch to zoom · rotate with two fingers", "Glisser · pincer pour zoomer · tourner à deux doigts"),
+                Modifier.padding(8.dp), style = MaterialTheme.typography.labelSmall,
+            )
         }
 
     }
@@ -131,14 +153,15 @@ private fun durationLabel(seconds: Double): String {
 @Composable
 private fun PreviewMetric(icon: ImageVector, label: String, value: String, modifier: Modifier, loading: Boolean = false) {
     val colors = MammotionColors
-    Surface(modifier, shape = MaterialTheme.shapes.medium, color = colors.GreenSoft) {
+    // Neutral tile: the figures carry the summary, green stays for the selection and the actions.
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = colors.SurfaceMuted) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(icon, contentDescription = null, tint = colors.GreenDeep, modifier = Modifier.size(16.dp))
+                Icon(icon, contentDescription = null, tint = colors.TextSecondary, modifier = Modifier.size(16.dp))
                 Text(label, style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary, modifier = Modifier.weight(1f))
-                if (loading) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.GreenDeep)
+                if (loading) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.TextSecondary)
             }
-            Text(value, style = MaterialTheme.typography.titleMedium, color = colors.GreenDeep)
+            Text(value, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), color = colors.TextPrimary)
         }
     }
 }

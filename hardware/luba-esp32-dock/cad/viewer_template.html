@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#eef1f4">
 <meta name="mobile-web-app-capable" content="yes">
-<title>LUBA 2 — ESP32 enclosure charged by contacts</title>
+<title>LUBA 2 — ESP32 enclosure charged without contact</title>
 <style>
   :root {
     --bg: #eef1f4; --ink: #1d2329; --muted: #5b6670; --line: #d5dce2; --panel: #fff;
@@ -146,7 +146,7 @@
         <div class="seg" id="modes">
           <button data-mode="ensemble">On the robot</button>
           <button data-mode="boitier">Enclosure</button>
-          <button data-mode="support">+ Blade mount</button>
+          <button data-mode="support">+ Coil mount</button>
         </div>
         <div id="tools">
           <button class="round" id="fit" title="Fit to view" aria-label="Fit to view">⤢</button>
@@ -223,7 +223,7 @@
       <h2>Remaining back-off before the base</h2>
       <div class="slider"><input id="pos" type="range" min="0" max="900" step="1" value="0" aria-label="Remaining back-off"><output id="posV">0 mm</output></div>
       <div id="status"></div>
-      <p class="foot">The LUBA 2 docks in reverse: the ramp lifts the blades onto the lid, which passes under the fixed blade holder; the camera stays in front. The blades are drawn in their docked pose (their flexion is not animated yet).</p>
+      <p class="foot">The LUBA 2 docks in reverse: the lid passes under the fixed coil housing without touching it; the camera stays in front.</p>
     </div>
 
     <div class="tab" data-tab="cotes">
@@ -254,13 +254,13 @@ const GLB = "__GLB_BASE64__";
 
 const $ = id => document.getElementById(id);
 const stage = $("stage"), panel = $("panel");
-const CAT_ORDER = [["boitier", "Printed enclosure"], ["quincaillerie", "Plates, seal, screws and bonding"], ["electronique", "Electronics"],
-  ["support", "Blade mount (under the roof)"], ["robot", "Landmarks on the robot"]];
+const CAT_ORDER = [["boitier", "Printed parts of the enclosure"], ["quincaillerie", "Vent and bonding"], ["electronique", "Electronics and receiver"],
+  ["support", "Coil mount (under the roof)"], ["robot", "Landmarks on the robot"]];
 const BOX_CATS = new Set(["boitier", "quincaillerie", "electronique"]);
 // part that must be visible for the annotation to be shown
-const NEED = { plate: "ct_plate", ramp: "ramp", oring: "oring", cord: "cord", groove: "base", lip: "lid", screw: "screw", nut: "nut_m3",
-  vent: "vent", vhb: "vhb", battery: "battery", esp: "esp_module", usb: "usb_c", adapter: "adapter", tvs: "tvs", antenna: "antenna",
-  cradle: "base", blade: "blade", sgap: "blade_holder", chamfer: "blade_holder", rod: "rod", gland: "gland", ptc: "cable",
+const NEED = { ring: "seal_ring", spigot: "base", skirt: "lid", arm: "base", vent: "vent", vhb: "vhb", battery: "battery",
+  esp: "esp_module", usb: "usb_c", adapter: "adapter", tvs: "tvs", antenna: "antenna", rx_coil: "rx_coil", rx_board: "rx_board",
+  ferrite: "rx_ferrite", gap: "lid", tx_coil: "tx_coil", rod: "rod", gland: "gland", psu: "cable", chamfer: "house_body",
   camera: "camera", rain: "rain_sensor", sole: "sole" };
 
 // ---------------------------------------------------------------- rendering
@@ -399,9 +399,9 @@ function placeAll() {
   $("explode").value = Math.round(state.explode * 100); $("explodeV").textContent = Math.round(state.explode * 100) + "%";
   const under = state.pos < META.underMax;
   $("status").textContent = state.pos < 0.5
-    ? `Docked: each blade bent ${mm(META.deltaNom)} mm, about ${META.forceNom.toFixed(2)} N on its plate; holder ${mm(META.sNom)} mm above the lid `
-      + `(height window +${mm(META.windowUp)} / −${mm(META.windowDown)} mm).`
-    : under ? `The ramp lifts the blades onto the lid, which passes under the holder with ${mm(META.sNom)} mm of clearance.`
+    ? `Docked: coils ${mm(META.gapNom)} mm apart, ${mm(META.airNom)} mm of air above the lid; about ${META.currentWorst.toFixed(2)} A even `
+      + `${mm(META.offsetWorst)} mm off center (height window +${mm(META.windowUp)} / −${mm(META.windowDown)} mm).`
+    : under ? `The lid passes under the coil housing with ${mm(META.airNom)} mm of air: nothing touches.`
     : `Reversing in: nothing moves under the roof (minimum gap ${mm(META.sweepGap)} mm with the robot at the top of the window).`;
   invalidate();
 }

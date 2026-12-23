@@ -75,6 +75,7 @@ internal object LocalMowingOrder {
             }
         }
     }
+    /** Order of the passes and border loops of [preview], entered from [from] (see [LocalMowingOrder]); computed by [LocalSchedule]. */
     fun schedule(preview: Preview,from: Point,bordersFirst: Boolean,nearbyNoGo: Boolean,
         link: (List<Point>?,List<Point>) -> Double, safe: (List<Point>) -> Boolean,
         checkpoint: () -> Unit = {}, entryDistance: ((List<Point>) -> Double)? = null,
@@ -89,39 +90,109 @@ internal object LocalMowingOrder {
         /** Checkerboard: direction mowed first (0 = the computed one, 1 = the perpendicular); null = the nearest. */
         firstLayer: Int? = null,
         /** Zamboni: false, the runs of a cell are not chained (order of the Zigzag mode), fallback of [AutomaticPlanner]. */
-        chained: Boolean = true): Preview {
+        chained: Boolean = true): Preview =
+        LocalSchedule(preview,from,bordersFirst,nearbyNoGo,link,safe,checkpoint,entryDistance,limit,rotateLoops,loopSafe,loopEntrySafe,
+            reserveAllLoopEntries,entryLowerBound,noGoLoopLead,sweepBar,firstLayer,chained).run()
+
+    /**
+     * One order computed by [schedule], with its parameters (documented there): the passes and loops left to mow, the
+     * paths ordered so far, the cell, direction and Zamboni chain being mowed, the side the sweep bar advances from. The
+     * entry of each block is chosen by [choose].
+     */
+    private class LocalSchedule(
+        private val preview: Preview,private val from: Point,private val bordersFirst: Boolean,private val nearbyNoGo: Boolean,
+        private val link: (List<Point>?,List<Point>) -> Double,private val safe: (List<Point>) -> Boolean,
+        private val checkpoint: () -> Unit,private val entryDistance: ((List<Point>) -> Double)?,private val limit: Int,
+        private val rotateLoops: Boolean,private val loopSafe: ((List<Point>) -> Boolean)?,
+        private val loopEntrySafe: ((Point) -> Boolean)?,private val reserveAllLoopEntries: Boolean,
+        private val entryLowerBound: ((List<Point>) -> Double)?,
+        private val noGoLoopLead: ((List<Point>) -> NoGoLoopLeads.Leaded?)?,private val sweepBar: SweepBar?,
+        private val firstLayer: Int?,private val chained: Boolean,
+    ) {
         // Spiral from the centre ([Preview.outwardRuns]): each chain entered at its centre end only, once its core and the
         // chains inside it are mowed.
-        val outward=preview.outwardRuns
-        val rows=preview.runs.mapIndexed { i,path -> Task(i,path,preview.runCellIds.getOrNull(i) ?: i,oneWay=i in outward) }.toMutableList()
-        fun ready(task: Task)=outward[task.index]?.let { before -> rows.none { it.index in before } } ?: true
-        fun List<Task>.ready()=if(outward.isEmpty()) this else filter(::ready)
-        val outer=mutableListOf<Task>(); val holes=mutableListOf<Task>()
-        preview.borders.forEachIndexed { i,path ->
-            (if(preview.borderKinds.getOrElse(i) { i>=preview.outerLoops }) holes else outer)
-                .add(Task(preview.runs.size+i,path,null))
+        private val outward=preview.outwardRuns
+        private val rows=preview.runs.mapIndexed { i,path -> Task(i,path,preview.runCellIds.getOrNull(i) ?: i,oneWay=i in outward) }.toMutableList()
+        private val outer=mutableListOf<Task>()
+        private val holes=mutableListOf<Task>()
+
+        init {
+            preview.borders.forEachIndexed { i,path ->
+                (if(preview.borderKinds.getOrElse(i) { i>=preview.outerLoops }) holes else outer)
+                    .add(Task(preview.runs.size+i,path,null))
+            }
         }
-        val result=mutableListOf<List<Point>>()
-        val verified=mutableMapOf<List<Point>,Boolean>()
-        val verifiedLoops=mutableMapOf<List<Point>,Boolean>()
-        var previous: List<Point>?=null
-        val holeTasks=holes.map { it.index }.toSet()
+
+        private val result=mutableListOf<List<Point>>()
+        private val verified=mutableMapOf<List<Point>,Boolean>()
+        private val verifiedLoops=mutableMapOf<List<Point>,Boolean>()
+        private var previous: List<Point>?=null
+        private val holeTasks=holes.map { it.index }.toSet()
         // No-go loop extended with an entry and an exit at a distance: the pivot no longer happens on the loop.
-        val leads=mutableMapOf<Triple<Int,Point?,Point>,NoGoLoopLeads.Leaded?>()
+        private val leads=mutableMapOf<Triple<Int,Point?,Point>,NoGoLoopLeads.Leaded?>()
         // Extended path → (extension, loop in its original direction, checked once per direction).
-        val leaded=mutableMapOf<List<Point>,Pair<NoGoLoopLeads.Leaded,List<Point>>>()
-        val plainOf=mutableMapOf<List<Point>,LoopEntries.Entry>()
-        fun withLead(task: Task,entry: LoopEntries.Entry): LoopEntries.Entry {
-            if(noGoLoopLead==null || task.index !in holeTasks || entry.validationPath.first()!=entry.validationPath.last()) return entry
-            val lead=leads.getOrPut(Triple(task.index,entry.validationPath.getOrNull(1),entry.point)) { noGoLoopLead(entry.path) } ?: return entry
-            val path=lead.path
-            leaded[path]=lead to entry.validationPath
-            plainOf[path]=entry
-            return LoopEntries.Entry(path.first(),path) { path }
+        private val leaded=mutableMapOf<List<Point>,Pair<NoGoLoopLeads.Leaded,List<Point>>>()
+        private val plainOf=mutableMapOf<List<Point>,LoopEntries.Entry>()
+        // Checkerboard: orientation of a pass (0 = the computed one, 1 = the perpendicular).
+        private val layered=preview.mode==CoverageMode.CHECKERBOARD
+        private val layers=rows.associate { task -> task.index to if(layered) layerOf(preview,preview.runCellIds.getOrNull(task.index),task.path) else 0 }
+        private var activeCell: Int?=null
+        private var activeLayer: Int?=null
+        // Zamboni: the runs of a cell are one front-advancing order cut by breaks. The cell is entered at its first run
+        // forwards or at its last run backwards, then driven run after run in that order ([chainStep] +1 or -1); a run
+        // without a safe link falls back to the nearest one of the cell. Without [chained], the order of the Zigzag mode.
+        private val chains=if(preview.mode!=CoverageMode.ZAMBONI || !chained) emptyMap() else rows.groupBy { it.cell }.filterValues { it.size>1 }
+        private var chainAt=-1
+        private var chainStep=0
+        private var sign=sweepBar?.sign ?: 1
+        // Position in [result] of each run scheduled, for the constraints of [outward] once ordered.
+        private val placed=HashMap<Int,Int>()
+
+        fun run(): Preview {
+            if(!nearbyNoGo && bordersFirst) { take(holes); take(outer) }
+            else if(bordersFirst) take(outer)
+            orderRows()
+            if(!bordersFirst) { take(holes); take(outer) }
+            // Zones of the paths kept only if every path is still found whole (split or rotated loop: unknown).
+            return preview.copy(scheduledPaths=result,localOnly=true,pathZoneIds=preview.zonesOf(result),outwardPaths=outwardPaths())
         }
-        /** Extended entry, then, if it has neither a passing check nor a safe link, the loop alone (former behaviour). */
-        fun options(entry: LoopEntries.Entry): List<LoopEntries.Entry> = listOfNotNull(entry,plainOf[entry.validationPath])
-        fun choose(pool: List<Task>): Pair<Task,List<Point>> {
+
+        /** Passes in order: the cell being mowed finished (its Zamboni chain followed), then the nearest open block. */
+        private fun orderRows() {
+            while(result.size<limit && (rows.isNotEmpty() || nearbyNoGo && holes.isNotEmpty())) {
+                val active=rows.filter { it.cell==activeCell }.ready()
+                val (task,path)=if(activeCell!=null && active.isNotEmpty()) chainNext() ?: choose(active).also { chainStep=0 } else {
+                    val pool=open()
+                    val all=rows.ready()+if(nearbyNoGo) holes else emptyList()
+                    // Bar or orientation without a safe link: fall back to all remaining blocks rather than refuse.
+                    val entry=if(pool.size==all.size) chosenEntry(pool) else try { chosenEntry(pool) } catch(e: IllegalArgumentException) { chosenEntry(all) }
+                    chains[entry.first.cell]?.let { chain -> chainStep=if(!entry.first.oneWay) 0
+                        else if(entry.first.index==chain.first().index && entry.first.path==chain.first().path) 1 else -1 }
+                    entry
+                }
+                if(task.cell==null) { holes.remove(task); activeCell=null }
+                else {
+                    rows.removeAll { it.index==task.index }; activeCell=task.cell
+                    placed[task.index]=result.size
+                    activeLayer=layers.getValue(task.index)
+                    chainAt=chains[task.cell]?.indexOfFirst { it.index==task.index } ?: -1
+                }
+                result.add(path); previous=path
+            }
+        }
+
+        private fun ready(task: Task)=outward[task.index]?.let { before -> rows.none { it.index in before } } ?: true
+        private fun List<Task>.ready()=if(outward.isEmpty()) this else filter(::ready)
+        private fun take(pool: MutableList<Task>) {
+            while(pool.isNotEmpty() && result.size<limit) {
+                val (task,path)=choose(pool)
+                pool.remove(task); result.add(path); previous=path
+            }
+        }
+
+        /** Entry of a block of [pool] and its oriented path: for the first block, the nearest safe access ([firstEntry]);
+         * then the cheapest safe link from the last path ([linkedEntry]). */
+        private fun choose(pool: List<Task>): Pair<Task,List<Point>> {
             checkpoint()
             val position=previous?.last() ?: from
             val variants=pool.flatMap { task ->
@@ -133,48 +204,59 @@ internal object LocalMowingOrder {
             }
                 .sortedWith(compareBy<Pair<Task,LoopEntries.Entry>> { it.second.point.distance(position) }
                     .thenBy { it.first.index })
-            fun safeEntry(task: Task,entry: LoopEntries.Entry): Boolean =
-                leaded[entry.validationPath]?.let { (lead,loop) ->
-                    // Whole loop checked once per direction; entry and exit checked with their loop segment.
-                    verifiedLoops.getOrPut(loop) { loopSafe?.invoke(loop) ?: safe(loop) } &&
-                        verified.getOrPut(lead.entryCheck) { safe(lead.entryCheck) } && verified.getOrPut(lead.exitCheck) { safe(lead.exitCheck) }
-                } ?: if(task.cell==null && loopSafe!=null && entry.validationPath.first()==entry.validationPath.last())
-                    // Check of the WHOLE loop, closure included, for each
-                    // direction. The cyclic rotation/collinear subdivision keeps the
-                    // same translations and turns; the link is still checked separately.
-                    verifiedLoops.getOrPut(entry.validationPath) { loopSafe(entry.validationPath) }
-                else verified.getOrPut(entry.path) { safe(entry.path) }
-            // Extra reserve at the initial start. The following steps
-            // keep the directed links and the full mission validation.
-            fun admissible(task: Task,entry: LoopEntries.Entry) = previous!=null && !reserveAllLoopEntries || task.cell!=null || loopEntrySafe==null ||
-                entry.point.distance(entry.validationPath.first())<1e-8 || loopEntrySafe(entry.point)
-            if(previous==null && entryDistance!=null) {
-                var best: Triple<Task,List<Point>,Double>?=null
-                var bestCost=Double.POSITIVE_INFINITY
-                for((task,first) in variants) for(entry in options(first)) {
-                    checkpoint()
-                    // The Euclidean distance bounds the actual link:
-                    // no farther candidate can beat the best access.
-                    if(entry===first && entry.point.distance(position)>(best?.third ?: Double.POSITIVE_INFINITY)+1e-8) break
-                    if(!admissible(task,entry)) continue
-                    val path=entry.path
-                    // A candidate whose lower bound already exceeds the best access would be rejected
-                    // by the next test: no need to compute its full oriented link.
-                    if(best.let { b -> b!=null && entryLowerBound!=null && entryLowerBound(path)>b.third+1e-8 }) continue
-                    val distance=entryDistance(path)
-                    if(!distance.isFinite() || distance>(best?.third ?: Double.POSITIVE_INFINITY)+1e-8) continue
-                    if(!safeEntry(task,entry)) continue
-                    val cost=link(null,path)
-                    if(cost.isFinite() && best.let { b -> b==null || distance<b.third-1e-8 || cost<bestCost && distance<=b.third+1e-8 }) {
-                        best=Triple(task,path,distance); bestCost=cost
-                    }
-                    // Extended entry chosen or possible: the loop alone is only a fallback.
-                    if(cost.isFinite()) break
+            if(previous==null && entryDistance!=null) return firstEntry(variants,position,entryDistance)
+            return linkedEntry(variants)
+        }
+
+        /** Extra reserve at the initial start. The following steps keep the directed links and the full mission validation. */
+        private fun admissible(task: Task,entry: LoopEntries.Entry) = previous!=null && !reserveAllLoopEntries || task.cell!=null || loopEntrySafe==null ||
+            entry.point.distance(entry.validationPath.first())<1e-8 || loopEntrySafe(entry.point)
+
+        private fun safeEntry(task: Task,entry: LoopEntries.Entry): Boolean =
+            leaded[entry.validationPath]?.let { (lead,loop) ->
+                // Whole loop checked once per direction; entry and exit checked with their loop segment.
+                verifiedLoops.getOrPut(loop) { loopSafe?.invoke(loop) ?: safe(loop) } &&
+                    verified.getOrPut(lead.entryCheck) { safe(lead.entryCheck) } && verified.getOrPut(lead.exitCheck) { safe(lead.exitCheck) }
+            } ?: if(task.cell==null && loopSafe!=null && entry.validationPath.first()==entry.validationPath.last())
+                // Check of the WHOLE loop, closure included, for each
+                // direction. The cyclic rotation/collinear subdivision keeps the
+                // same translations and turns; the link is still checked separately.
+                verifiedLoops.getOrPut(entry.validationPath) { loopSafe(entry.validationPath) }
+            else verified.getOrPut(entry.path) { safe(entry.path) }
+
+        /** First block: the entry with the nearest safe access ([entryDistance]), the cheaper link on a tie. */
+        private fun firstEntry(variants: List<Pair<Task,LoopEntries.Entry>>,position: Point,
+                               entryDistance: (List<Point>) -> Double): Pair<Task,List<Point>> {
+            var best: Triple<Task,List<Point>,Double>?=null
+            var bestCost=Double.POSITIVE_INFINITY
+            for((task,first) in variants) for(entry in options(first)) {
+                checkpoint()
+                // The Euclidean distance bounds the actual link:
+                // no farther candidate can beat the best access.
+                if(entry===first && entry.point.distance(position)>(best?.third ?: Double.POSITIVE_INFINITY)+1e-8) break
+                if(!admissible(task,entry)) continue
+                val path=entry.path
+                // A candidate whose lower bound already exceeds the best access would be rejected
+                // by the next test: no need to compute its full oriented link.
+                if(best.let { b -> b!=null && entryLowerBound!=null && entryLowerBound(path)>b.third+1e-8 }) continue
+                val distance=entryDistance(path)
+                if(!distance.isFinite() || distance>(best?.third ?: Double.POSITIVE_INFINITY)+1e-8) continue
+                if(!safeEntry(task,entry)) continue
+                val cost=link(null,path)
+                if(cost.isFinite() && best.let { b -> b==null || distance<b.third-1e-8 || cost<bestCost && distance<=b.third+1e-8 }) {
+                    best=Triple(task,path,distance); bestCost=cost
                 }
-                return requireNotNull(best) { tr("No reachable safe entry", "Aucune entrée sûre accessible") }.let { it.first to it.second }
+                // Extended entry chosen or possible: the loop alone is only a fallback.
+                if(cost.isFinite()) break
             }
-            // Three neighbouring ends at a time. Widen only if no
-            // safe directed link exists, without building a dense n² graph.
+            return requireNotNull(best) { tr("No reachable safe entry", "Aucune entrée sûre accessible") }.let { it.first to it.second }
+        }
+
+        /**
+         * Cheapest safe link from the last path, three neighbouring ends at a time. Widen only if no safe directed link
+         * exists, without building a dense n² graph.
+         */
+        private fun linkedEntry(variants: List<Pair<Task,LoopEntries.Entry>>): Pair<Task,List<Point>> {
             for(batch in variants.chunked(3)) {
                 val choices=batch.mapNotNull { (task,first) ->
                     options(first).firstNotNullOfOrNull { entry ->
@@ -190,46 +272,39 @@ internal object LocalMowingOrder {
             }
             throw IllegalArgumentException(tr("No safe link to the remaining blocks", "Aucun raccord sûr vers les blocs restants"))
         }
-        fun take(pool: MutableList<Task>) {
-            while(pool.isNotEmpty() && result.size<limit) {
-                val (task,path)=choose(pool)
-                pool.remove(task); result.add(path); previous=path
-            }
+
+        private fun withLead(task: Task,entry: LoopEntries.Entry): LoopEntries.Entry {
+            if(noGoLoopLead==null || task.index !in holeTasks || entry.validationPath.first()!=entry.validationPath.last()) return entry
+            val lead=leads.getOrPut(Triple(task.index,entry.validationPath.getOrNull(1),entry.point)) { noGoLoopLead(entry.path) } ?: return entry
+            val path=lead.path
+            leaded[path]=lead to entry.validationPath
+            plainOf[path]=entry
+            return LoopEntries.Entry(path.first(),path) { path }
         }
-        if(!nearbyNoGo && bordersFirst) { take(holes); take(outer) }
-        else if(bordersFirst) take(outer)
-        // Checkerboard: orientation of a pass (0 = the computed one, 1 = the perpendicular).
-        val layered=preview.mode==CoverageMode.CHECKERBOARD
-        val layers=rows.associate { task -> task.index to if(layered) layerOf(preview,preview.runCellIds.getOrNull(task.index),task.path) else 0 }
-        var activeCell: Int?=null
-        var activeLayer: Int?=null
-        // Zamboni: the runs of a cell are one front-advancing order cut by breaks. The cell is entered at its first run
-        // forwards or at its last run backwards, then driven run after run in that order ([chainStep] +1 or -1); a run
-        // without a safe link falls back to the nearest one of the cell. Without [chained], the order of the Zigzag mode.
-        val chains=if(preview.mode!=CoverageMode.ZAMBONI || !chained) emptyMap() else rows.groupBy { it.cell }.filterValues { it.size>1 }
-        var chainAt=-1; var chainStep=0
-        fun chainEntries(pool: List<Task>): List<Task> = if(chains.isEmpty()) pool else pool.flatMap { task ->
+        /** Extended entry, then, if it has neither a passing check nor a safe link, the loop alone (former behaviour). */
+        private fun options(entry: LoopEntries.Entry): List<LoopEntries.Entry> = listOfNotNull(entry,plainOf[entry.validationPath])
+
+        private fun chainEntries(pool: List<Task>): List<Task> = if(chains.isEmpty()) pool else pool.flatMap { task ->
             val chain=chains[task.cell] ?: return@flatMap listOf(task)
             listOfNotNull(task.copy(oneWay=true).takeIf { task.index==chain.first().index },
                 task.copy(path=task.path.reversed(),oneWay=true).takeIf { task.index==chain.last().index })
         }
         /** Next run of the active Zamboni cell, in its order, or null (no chain, or no safe link to it). */
-        fun chainNext(): Pair<Task,List<Point>>? {
+        private fun chainNext(): Pair<Task,List<Point>>? {
             val chain=chains[activeCell] ?: return null
             val next=chain.getOrNull(chainAt+chainStep)?.takeIf { t -> chainStep!=0 && rows.any { it.index==t.index } } ?: return null
             return try { choose(listOf(next.copy(path=if(chainStep>0) next.path else next.path.reversed(),oneWay=true))) }
                 catch(e: IllegalArgumentException) { null }
         }
-        fun chosenEntry(pool: List<Task>): Pair<Task,List<Point>> =
+        private fun chosenEntry(pool: List<Task>): Pair<Task,List<Point>> =
             if(chains.isEmpty()) choose(pool) else try { choose(chainEntries(pool).ifEmpty { pool }) } catch(e: IllegalArgumentException) { choose(pool) }
-        var sign=sweepBar?.sign ?: 1
         /** Projection of a block (whole cell or no-go loop) onto the bar's axis of advance. */
-        fun span(tasks: List<Task>,axis: Double): Pair<Double,Double> {
+        private fun span(tasks: List<Task>,axis: Double): Pair<Double,Double> {
             val c=cos(axis); val s=sin(axis)
             val values=tasks.flatMap { t -> t.path.map { it.x*c+it.y*s } }
             return values.min() to values.max()
         }
-        fun open(): List<Task> {
+        private fun open(): List<Task> {
             val loops=if(nearbyNoGo) holes.toList() else emptyList()
             // Started orientation finished before the other; no-go loops stay open to both. Before the
             // first pass, the requested direction, otherwise all: the start stays as close as possible.
@@ -254,40 +329,20 @@ internal object LocalMowingOrder {
             val position=units.minOf { it.second.second }
             return units.filter { (_,range) -> range.first<position+bar.windowM || range.second<=position+1e-9 }.flatMap { it.first }
         }
-        // Position in [result] of each run scheduled, for the constraints of [outward] once ordered.
-        val placed=HashMap<Int,Int>()
-        while(result.size<limit && (rows.isNotEmpty() || nearbyNoGo && holes.isNotEmpty())) {
-            val active=rows.filter { it.cell==activeCell }.ready()
-            val (task,path)=if(activeCell!=null && active.isNotEmpty()) chainNext() ?: choose(active).also { chainStep=0 } else {
-                val pool=open()
-                val all=rows.ready()+if(nearbyNoGo) holes else emptyList()
-                // Bar or orientation without a safe link: fall back to all remaining blocks rather than refuse.
-                val entry=if(pool.size==all.size) chosenEntry(pool) else try { chosenEntry(pool) } catch(e: IllegalArgumentException) { chosenEntry(all) }
-                chains[entry.first.cell]?.let { chain -> chainStep=if(!entry.first.oneWay) 0
-                    else if(entry.first.index==chain.first().index && entry.first.path==chain.first().path) 1 else -1 }
-                entry
-            }
-            if(task.cell==null) { holes.remove(task); activeCell=null }
-            else {
-                rows.removeAll { it.index==task.index }; activeCell=task.cell
-                placed[task.index]=result.size
-                activeLayer=layers.getValue(task.index)
-                chainAt=chains[task.cell]?.indexOfFirst { it.index==task.index } ?: -1
-            }
-            result.add(path); previous=path
+
+        /**
+         * Spiral from the centre: each outward chain with the paths to mow before it, as positions in the order: its
+         * constraints, and every path mowed before it within a core's reach of its centre end (pocket passes whichever
+         * chain their pocket was given to, loops), so that a reordered resume keeps them first.
+         */
+        private fun outwardPaths(): Map<Int,Set<Int>> {
+            val reach=preview.outwardReachM
+            return outward.entries.mapNotNull { (chain,before) -> placed[chain]?.let { at ->
+                val start=preview.runs[chain].first()
+                val near=if(reach<=0.0) emptyList() else (0 until at).filter { k ->
+                    result[k].zipWithNext().any { (a,b) -> Geometry.distance(start,a,b)<=reach+1e-6 } }
+                at to (before.mapNotNull { placed[it] }+near).toSet() }
+            }.filter { it.second.isNotEmpty() }.toMap()
         }
-        if(!bordersFirst) { take(holes); take(outer) }
-        // Zones of the paths kept only if every path is still found whole (split or rotated loop: unknown).
-        // Spiral from the centre: each outward chain with the paths to mow before it, as positions in the order: its
-        // constraints, and every path mowed before it within a core's reach of its centre end (pocket passes whichever
-        // chain their pocket was given to, loops), so that a reordered resume keeps them first.
-        val reach=preview.outwardReachM
-        val outwardPaths=outward.entries.mapNotNull { (chain,before) -> placed[chain]?.let { at ->
-            val start=preview.runs[chain].first()
-            val near=if(reach<=0.0) emptyList() else (0 until at).filter { k ->
-                result[k].zipWithNext().any { (a,b) -> Geometry.distance(start,a,b)<=reach+1e-6 } }
-            at to (before.mapNotNull { placed[it] }+near).toSet() }
-        }.filter { it.second.isNotEmpty() }.toMap()
-        return preview.copy(scheduledPaths=result,localOnly=true,pathZoneIds=preview.zonesOf(result),outwardPaths=outwardPaths)
     }
 }

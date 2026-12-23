@@ -20,9 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -67,17 +67,26 @@ internal fun EditorHeader(active: Int, onBack: () -> Unit, onOriginal: (Boolean)
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr("Back", "Retour")) }
             Column(Modifier.weight(1f)) {
                 Text(tr("Correct the map", "Corriger la carte"), style = MaterialTheme.typography.titleMedium)
-                Text(tr("Local correction · the Mammotion map is not modified", "Correction locale · la carte Mammotion n'est pas modifiée"), style = MaterialTheme.typography.bodySmall,
-                    color = colors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    tr("Local correction · the Mammotion map is not modified", "Correction locale · la carte Mammotion n'est pas modifiée"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             // Press and hold: the original Mammotion map, to compare.
             Surface(shape = CircleShape, color = colors.SurfaceMuted, modifier = Modifier.size(40.dp).pointerInput(Unit) {
                 detectTapGestures(onPress = { onOriginal(true); tryAwaitRelease(); onOriginal(false) })
-            }) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Visibility, contentDescription = tr("Hold to see the original", "Maintenir pour voir l'original")) } }
+            }) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Visibility, contentDescription = tr("Hold to see the original", "Maintenir pour voir l'original"))
+                }
+            }
             Spacer(Modifier.width(4.dp))
             IconButton(onClick = onList) {
                 Box {
-                    Icon(Icons.Rounded.FormatListBulleted, contentDescription = "Corrections")
+                    Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = "Corrections")
                     if (active > 0) Surface(shape = CircleShape, color = colors.Green, modifier = Modifier.align(Alignment.TopEnd).size(16.dp)) {
                         Box(contentAlignment = Alignment.Center) { Text("$active", style = MaterialTheme.typography.labelSmall, color = Color.White) }
                     }
@@ -141,11 +150,20 @@ private fun PreviewLine(preview: EditorPreview?, emptyHint: String) {
     val text = when {
         after == null -> c.label
         before == null || c is AddedNoGo && before == after -> tr("Area: ${MapCorrections.squareMeters(after)}", "Surface : ${MapCorrections.squareMeters(after)}")
-        else -> tr("Area: ${MapCorrections.squareMeters(before)} → ${MapCorrections.squareMeters(after)}", "Surface : ${MapCorrections.squareMeters(before)} → ${MapCorrections.squareMeters(after)}")
+        else -> tr(
+            "Area: ${MapCorrections.squareMeters(before)} → ${MapCorrections.squareMeters(after)}",
+            "Surface : ${MapCorrections.squareMeters(before)} → ${MapCorrections.squareMeters(after)}",
+        )
     }
     Text(text, style = MaterialTheme.typography.bodyMedium)
-    if (preview.outsideM2 >= 0.05) Text(tr("Including ${MapCorrections.squareMeters(preview.outsideM2)} outside the Mammotion boundary: mowed under your responsibility", "Dont ${MapCorrections.squareMeters(preview.outsideM2)} hors du contour Mammotion : tondu sous votre responsabilité"),
-        style = MaterialTheme.typography.bodySmall, color = colors.Warning)
+    if (preview.outsideM2 >= 0.05) Text(
+        tr(
+            "Including ${MapCorrections.squareMeters(preview.outsideM2)} outside the Mammotion boundary: mowed under your responsibility",
+            "Dont ${MapCorrections.squareMeters(preview.outsideM2)} hors du contour Mammotion : tondu sous votre responsabilité",
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.Warning,
+    )
 }
 
 private fun validCandidate(preview: EditorPreview?): MapCorrection? {
@@ -156,7 +174,9 @@ private fun validCandidate(preview: EditorPreview?): MapCorrection? {
 @Composable
 private fun ValidateRow(preview: EditorPreview?, onCancel: () -> Unit, onValidate: (MapCorrection) -> Unit, undo: (() -> Unit)? = null, undoEnabled: Boolean = false) {
     Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm), verticalAlignment = Alignment.CenterVertically) {
-        if (undo != null) IconButton(onClick = undo, enabled = undoEnabled) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = tr("Undo the last gesture", "Annuler le dernier geste")) }
+        if (undo != null) IconButton(onClick = undo, enabled = undoEnabled) {
+            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = tr("Undo the last gesture", "Annuler le dernier geste"))
+        }
         SecondaryPillButton(tr("Discard", "Abandonner"), onCancel, Modifier.weight(1f))
         val c = validCandidate(preview)
         PrimaryPillButton(tr("Validate", "Valider"), { c?.let(onValidate) }, Modifier.weight(1f), enabled = c != null)
@@ -181,15 +201,24 @@ internal fun CreatePanel(
     when (creating) {
         Creating.TRACE -> {
             Text(if (reopened) tr("Edit the no-go zone", "Modifier la no-go") else tr("New drawn no-go zone", "Nouvelle no-go tracée"), style = MaterialTheme.typography.titleSmall)
-            Hint(tr("Tap the map to place each point; drag a point to move it, \"+\" adds one between two.", "Touchez la carte pour poser chaque point ; glissez un point pour le déplacer, « + » en ajoute un entre deux."))
+            Hint(
+                tr(
+                    "Tap the map to place each point; drag a point to move it, \"+\" adds one between two.",
+                    "Touchez la carte pour poser chaque point ; glissez un point pour le déplacer, « + » en ajoute un entre deux.",
+                ),
+            )
             PreviewLine(preview, tr("${draft?.size ?: 0} point(s): at least 3", "${draft?.size ?: 0} point(s) : 3 au moins"))
             ValidateRow(preview, onCancel, onValidate, onUndo, (draft?.size ?: 0) > 0)
         }
         Creating.SHAPE -> {
             Text(if (reopened) tr("Edit the no-go zone", "Modifier la no-go") else tr("New no-go zone", "Nouvelle no-go"), style = MaterialTheme.typography.titleSmall)
             KindChips(PrimitiveKind.entries, primitive?.kind, onKind)
-            Hint(tr("Drag the shape to move it, the white square to resize it, the top circle to rotate it.", "Glissez la forme pour la déplacer, le carré blanc pour la redimensionner, le rond du haut pour la tourner.") +
-                (primitive?.let { " ${it.sizeText()}" } ?: ""))
+            Hint(
+                tr(
+                    "Drag the shape to move it, the white square to resize it, the top circle to rotate it.",
+                    "Glissez la forme pour la déplacer, le carré blanc pour la redimensionner, le rond du haut pour la tourner.",
+                ) + (primitive?.let { " ${it.sizeText()}" } ?: ""),
+            )
             PreviewLine(preview, tr("Place the shape", "Placez la forme"))
             ValidateRow(preview, onCancel, onValidate)
         }
@@ -199,7 +228,10 @@ internal fun CreatePanel(
                 ObstacleKind.entries.forEach { k -> FilterChip(selected = k == obstacleKind, onClick = { onObstacle(k) }, label = { Text(k.label) }) }
             }
             val radius = (primitive?.widthM ?: 0.5) / 2
-            Text(tr("Radius: ${MapCorrections.meters(radius)} m · tap the map to place it", "Rayon : ${MapCorrections.meters(radius)} m · touchez la carte pour le placer"), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                tr("Radius: ${MapCorrections.meters(radius)} m · tap the map to place it", "Rayon : ${MapCorrections.meters(radius)} m · touchez la carte pour le placer"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             LubaSlider(radius.toFloat(), { onRadius(((it * 20).toInt() / 20.0).coerceAtLeast(0.1)) }, valueRange = 0.1f..2f)
             PreviewLine(preview, tr("Place the obstacle", "Placez l'obstacle"))
             ValidateRow(preview, onCancel, onValidate)
@@ -220,17 +252,32 @@ internal fun ShapePanel(
     if (!reopened) Segmented(EditTool.entries.map { it to it.label }, tool, onTool)
     when (tool) {
         EditTool.POINTS -> {
-            Hint(tr("Drag a point to move it; \"+\" adds a point; zoom in to see all the points.", "Glissez un point pour le déplacer ; « + » ajoute un point ; zoomez pour voir tous les points."))
+            Hint(
+                tr(
+                    "Drag a point to move it; \"+\" adds a point; zoom in to see all the points.",
+                    "Glissez un point pour le déplacer ; « + » ajoute un point ; zoomez pour voir tous les points.",
+                ),
+            )
             if (selectedVertex != null) SecondaryPillButton(tr("Delete this point", "Supprimer ce point"), { onDeleteVertex(selectedVertex) }, Modifier.fillMaxWidth(),
                 enabled = (draft?.size ?: 0) > 3, icon = Icons.Rounded.Delete)
             PreviewLine(preview, tr("No change", "Aucun changement"))
             ValidateRow(preview, onCancel, onValidate, onUndo, canUndo)
         }
         EditTool.EDGE -> {
-            Hint(tr("Tap the boundary at the start of the edge, the points of the new edge, then the boundary at the end: the part in between is replaced.", "Touchez le contour au début du bord, les points du nouveau bord, puis le contour à la fin : la partie entre les deux est remplacée."))
+            Hint(
+                tr(
+                    "Tap the boundary at the start of the edge, the points of the new edge, then the boundary at the end: the part in between is replaced.",
+                    "Touchez le contour au début du bord, les points du nouveau bord, puis le contour à la fin : la partie entre les deux est remplacée.",
+                ),
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
                 SecondaryPillButton(tr("Previous point", "Point précédent"), onEdgeUndo, Modifier.weight(1f), enabled = edgeLine.isNotEmpty())
-                SecondaryPillButton(if (otherSide) tr("Side: other", "Côté : autre") else tr("Side: short", "Côté : court"), onOtherSide, Modifier.weight(1f), enabled = edgeLine.size >= 2)
+                SecondaryPillButton(
+                    if (otherSide) tr("Side: other", "Côté : autre") else tr("Side: short", "Côté : court"),
+                    onOtherSide,
+                    Modifier.weight(1f),
+                    enabled = edgeLine.size >= 2,
+                )
             }
             PrimaryPillButton(tr("Apply this edge", "Appliquer ce bord"), onEdgeApply, Modifier.fillMaxWidth(), enabled = edgeLine.size >= 2)
             PreviewLine(preview, if (draft == draftBase) tr("No edge applied", "Aucun bord appliqué") else tr("Edge applied", "Bord appliqué"))
@@ -239,7 +286,12 @@ internal fun ShapePanel(
         EditTool.SHAPE -> {
             Segmented(listOf(false to tr("Add", "Ajouter"), true to tr("Remove", "Retirer")), removing, onRemoving)
             KindChips(PrimitiveKind.entries, primitive?.kind, onKind)
-            Hint(tr("Drag the shape, the white square for the size, the top circle for the rotation.", "Glissez la forme, le carré blanc pour la taille, le rond du haut pour la rotation.") + (primitive?.let { " ${it.sizeText()}" } ?: ""))
+            Hint(
+                tr(
+                    "Drag the shape, the white square for the size, the top circle for the rotation.",
+                    "Glissez la forme, le carré blanc pour la taille, le rond du haut pour la rotation.",
+                ) + (primitive?.let { " ${it.sizeText()}" } ?: ""),
+            )
             PreviewLine(preview, tr("Place the shape", "Placez la forme"))
             ValidateRow(preview, onCancel, onValidate)
         }

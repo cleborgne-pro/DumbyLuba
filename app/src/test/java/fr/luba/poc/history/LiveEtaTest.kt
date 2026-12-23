@@ -49,7 +49,7 @@ class LiveEtaTest {
     @Test fun barTextGivesTheEndTimeTheRemainderAndTheRecharges() {
         val eta = LiveEta.Eta(3900.0, 3_900_000L, 1, true, 0.2)
         val text = fr.luba.poc.ui.MowingLiveStats.etaText(eta, java.time.ZoneOffset.UTC)
-        assertTrue(text, text.contains("01:05") && text.contains("1 h 05") && text.contains("1 recharge"))
+        assertTrue(text, text.contains("01:05") && text.contains("1\u00A0h\u00A005") && text.contains("1 recharge"))
         val estimated = fr.luba.poc.ui.MowingLiveStats.etaText(eta.copy(rechargesLeft = 0, measuredSpeed = false), java.time.ZoneOffset.UTC)
         assertFalse(estimated, estimated.contains("recharge"))
     }

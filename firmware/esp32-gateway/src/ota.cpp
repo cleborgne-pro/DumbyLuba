@@ -22,7 +22,7 @@ namespace G = gw::ota;
 WebServer *server = nullptr;
 Hooks hooks;
 Preferences prefs;
-G::NonceBook nonces;
+G::ProofGate proofs;
 bool allowPiloted = false;
 bool running = false;      // write in progress
 bool accepted = false;     // this request passed the checks
@@ -95,7 +95,7 @@ void handleNonce() {
   uint8_t raw[16];
   esp_fill_random(raw, sizeof(raw));
   const String nonce = hex(raw, sizeof(raw));
-  nonces.issue(nonce.c_str(), millis());
+  proofs.issue(nonce.c_str(), millis());
   const std::string refused = G::refusal(situation());
   String j = "{\"nonce\":\"" + nonce + "\",\"allowed\":" + String(refused.empty() ? "true" : "false") +
              ",\"reason\":" + jsonText(refused.c_str()) + ",\"partition_size\":" +
@@ -114,14 +114,19 @@ void start() {
     failure = "Image MD5 missing or invalid";
     return;
   }
-  if (!nonces.consume(nonce.c_str(), millis())) {
-    failure = "Unknown or expired challenge: request /ota/nonce again";
-    return;
-  }
-  if (!G::sameHex(proof(nonce, md5).c_str(), auth.c_str())) {
-    failure = "Wrong gateway code";
-    journal::console.println("[ota] refused: wrong code proof");
-    return;
+  switch (proofs.check(nonce.c_str(), proof(nonce, md5).c_str(), auth.c_str(), millis())) {
+    case G::ProofCheck::TOO_MANY_WRONG:
+      failure = "Wrong gateway code too many times: try again in a minute";
+      return;
+    case G::ProofCheck::BAD_NONCE:
+      failure = "Unknown or expired challenge: request /ota/nonce again";
+      return;
+    case G::ProofCheck::WRONG_CODE:
+      failure = "Wrong gateway code";
+      journal::console.println("[ota] refused: wrong code proof");
+      return;
+    case G::ProofCheck::ACCEPTED:
+      break;
   }
   const std::string refused = G::refusal(situation());
   if (!refused.empty()) {
@@ -141,6 +146,14 @@ void start() {
     if (hooks.announce) hooks.announce("Gateway update: restarting in a few seconds");
     delay(G::PILOT_STOP_WAIT_MS);
     if (hooks.closePilot && !hooks.closePilot(5000)) journal::console.println("[ota] pilot session not closed in time");
+  }
+  // A route started by the pilot during the announcement (its next leg sent within these 3 s) keeps running after
+  // the session closes: the restart would cut it with no safety stop, so the update is given up.
+  if (hooks.autonomyRunning && hooks.autonomyRunning()) {
+    failure = "Autonomous route tracking started during the update announcement: update given up";
+    journal::console.println("[ota] given up: autonomous tracking started during the announcement");
+    abandon();
+    return;
   }
   if (!Update.begin(size, U_FLASH)) {
     failure = String("Cannot open the partition: ") + Update.errorString();
@@ -182,7 +195,8 @@ void handleDone() {
                           failure.startsWith("Autonomous route tracking");
     server->send(auth ? 403 : (conflict ? 409 : 400), "text/plain; charset=utf-8",
                  failure.isEmpty() ? String("No image received") : failure);
-    if (!failure.isEmpty()) remember("refused: " + failure);
+    // Refusals of the code are not stored: written to flash at each try, a loop of wrong proofs would wear it.
+    if (!failure.isEmpty() && !auth) remember("refused: " + failure);
     return;
   }
   remember("image written (" + String(imageSize) + " bytes), restarting");

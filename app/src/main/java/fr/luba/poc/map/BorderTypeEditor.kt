@@ -28,7 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,76 +147,135 @@ fun BorderTypeEditor(
 ) {
     val colors = MammotionColors
     val density = LocalDensity.current
-    var camera by remember { mutableStateOf(MapCamera()) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    var startShape by remember { mutableStateOf<Long?>(null) }
-    var startPoint by remember { mutableStateOf<Point?>(null) }
-    var endPoint by remember { mutableStateOf<Point?>(null) }
-    var whole by remember { mutableStateOf(false) }
-    var otherSide by remember { mutableStateOf(false) }
-    var type by remember { mutableStateOf<BorderType?>(null) }
-    var editingId by remember { mutableStateOf<Long?>(null) }
-    var editTap by remember { mutableStateOf<Point?>(null) }
-    var listOpen by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var undoList by remember { mutableStateOf<List<BorderAnnotation>?>(null) }
-
+    val edit = remember { BorderEditorState() }
     val contours = remember(map) { BorderTypes.contours(map) }
     val resolved = remember(map, annotations) { BorderTypes.resolveAll(map, annotations) }
     val portions = remember(map, annotations) { BorderTypes.portions(map, annotations) }
-    val shape = contours.firstOrNull { it.id == startShape }
-    val start = startPoint
-    val end = endPoint
-    val selection: BorderSelection? = when {
-        shape == null -> null
-        whole -> BorderTypes.selectWhole(shape)
-        start != null && end != null -> BorderTypes.select(shape, start, end, otherSide)
-        else -> null
-    }
-    val editing = annotations.firstOrNull { it.id == editingId }
+    val shape = contours.firstOrNull { it.id == edit.startShape }
+    val selection = edit.selection(shape)
+    val editing = annotations.firstOrNull { it.id == edit.editingId }
     val bounds = remember(map) { MapBounds.of(map.shapes.flatMap { it.points }.ifEmpty { listOf(Point(0.0, 0.0), Point(1.0, 1.0)) }) }
     val view = run {
-        val w = size.width.toFloat().coerceAtLeast(1f)
-        val h = size.height.toFloat().coerceAtLeast(1f)
+        val w = edit.size.width.toFloat().coerceAtLeast(1f)
+        val h = edit.size.height.toFloat().coerceAtLeast(1f)
         val top = with(density) { 96.dp.toPx() }
-        BorderEditorView(mapScreenProjection(bounds, Size(w, h), top, h * 0.40f), camera, Point(w / 2.0, h / 2.0))
+        BorderEditorView(mapScreenProjection(bounds, Size(w, h), top, h * 0.40f), edit.camera, Point(w / 2.0, h / 2.0))
     }
     val reachPx = with(density) { 28.dp.toPx() }
     // Read by the gesture block and the callbacks (started once): always the framing of the last composition.
     val currentView by rememberUpdatedState(view)
 
-    fun resetSelection() {
-        startShape = null; startPoint = null; endPoint = null; whole = false; otherSide = false; type = null
-        editingId = null; editTap = null
-    }
-
     fun commit(list: List<BorderAnnotation>, message: String, undoable: Boolean = false) {
         val before = annotations
         if (onSave(list)) {
-            undoList = if (undoable) before else null
-            notice = message
-            resetSelection()
-        } else notice = tr("Could not save", "Enregistrement impossible")
-    }
-
-    fun nearestContour(m: Point, reachM: Double): Pair<MapShape, Point>? = contours
-        .map { it to EdgeRedraw.project(it.points, m).point }
-        .minByOrNull { it.second.distance(m) }
-        ?.takeIf { it.second.distance(m) <= reachM }
-
-    fun startAt(s: MapShape, p: Point) {
-        resetSelection(); startShape = s.id; startPoint = p; listOpen = false
+            edit.undoList = if (undoable) before else null
+            edit.notice = message
+            edit.resetSelection()
+        } else edit.notice = tr("Could not save", "Enregistrement impossible")
     }
 
     fun tap(o: Offset) {
         val v = currentView
         val m = v.map(o)
         val reachM = reachPx / v.pxPerMeter
-        val near = nearestContour(m, reachM)
+        val near = contours
+            .map { it to EdgeRedraw.project(it.points, m).point }
+            .minByOrNull { it.second.distance(m) }
+            ?.takeIf { it.second.distance(m) <= reachM }
+        edit.tap(near) { BorderTypes.annotationNear(map, annotations, m, reachM) }
+    }
+
+    BackHandler {
+        when {
+            edit.listOpen -> edit.listOpen = false
+            edit.startShape != null || edit.editingId != null -> edit.resetSelection()
+            else -> onClose()
+        }
+    }
+
+    Box(modifier.fillMaxSize().background(colors.MapBackground)) {
+        BorderEditorMap(edit, map, portions, selection, view, ::tap)
+
+        BorderEditorHeader(annotations.size, onBack = { if (edit.startShape != null || edit.editingId != null) edit.resetSelection() else onClose() },
+            onList = { edit.listOpen = !edit.listOpen; if (edit.listOpen) edit.resetSelection() }, modifier = Modifier.align(Alignment.TopCenter))
+
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(Dimens.Md),
+            verticalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
+            edit.notice?.let { text ->
+                NoticeBar(text, edit.undoList?.let { previous -> { if (onSave(previous)) { edit.notice = tr("Restored", "Rétabli"); edit.undoList = null } } },
+                    onDismiss = { edit.notice = null; edit.undoList = null })
+            }
+            BorderEditorPanel {
+                when {
+                    edit.listOpen -> BorderList(map, resolved, onShow = { r -> edit.focus(r.points, currentView) }, onDelete = { a ->
+                        commit(annotations.filter { it.id != a.id }, tr("Portion deleted", "Portion supprimée"), undoable = true); edit.listOpen = true
+                    })
+                    editing != null -> EditedPortion(editing, resolved.firstOrNull { it.annotation.id == editing.id }, map, contours, edit,
+                        onRetype = { t -> commit(BorderTypes.add(annotations, editing.copy(type = t), map), tr("Type changed: ${t.label}", "Type modifié : ${t.label}")) },
+                        onDelete = { commit(annotations.filter { it.id != editing.id }, tr("Portion deleted", "Portion supprimée"), undoable = true) })
+                    shape != null && selection == null -> PortionEndHint(map, shape, edit)
+                    shape != null && selection != null -> NewPortion(map, shape, selection, edit) { t ->
+                        val a = BorderTypes.annotate(shape, selection, t, (annotations.maxOfOrNull { it.id } ?: 0L) + 1, Clock.now())
+                        commit(BorderTypes.add(annotations, a, map), tr("Portion saved: ${t.label}", "Portion enregistrée : ${t.label}"))
+                    }
+                    else -> BorderEditorHelp()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(edit.notice) { if (edit.notice != null && edit.undoList == null) { delay(4000); edit.notice = null } }
+}
+
+/** Portion being chosen, framing and message of the border types editor ([BorderTypeEditor]), kept across compositions. */
+@Stable
+private class BorderEditorState {
+    var camera by mutableStateOf(MapCamera())
+    var size by mutableStateOf(IntSize.Zero)
+    /** Boundary of the portion being chosen, its first end, its other end or the whole boundary, and its type. */
+    var startShape by mutableStateOf<Long?>(null)
+    var startPoint by mutableStateOf<Point?>(null)
+    var endPoint by mutableStateOf<Point?>(null)
+    var whole by mutableStateOf(false)
+    var otherSide by mutableStateOf(false)
+    var type by mutableStateOf<BorderType?>(null)
+    /** Typed portion tapped, and the point of the boundary where it was tapped. */
+    var editingId by mutableStateOf<Long?>(null)
+    var editTap by mutableStateOf<Point?>(null)
+    var listOpen by mutableStateOf(false)
+    var notice by mutableStateOf<String?>(null)
+    var undoList by mutableStateOf<List<BorderAnnotation>?>(null)
+
+    /** Portion chosen on [shape]: the whole boundary, or the part between its two ends; null until it is known. */
+    fun selection(shape: MapShape?): BorderSelection? {
+        val start = startPoint
+        val end = endPoint
+        return when {
+            shape == null -> null
+            whole -> BorderTypes.selectWhole(shape)
+            start != null && end != null -> BorderTypes.select(shape, start, end, otherSide)
+            else -> null
+        }
+    }
+
+    fun resetSelection() {
+        startShape = null; startPoint = null; endPoint = null; whole = false; otherSide = false; type = null
+        editingId = null; editTap = null
+    }
+
+    fun startAt(s: MapShape, p: Point) {
+        resetSelection(); startShape = s.id; startPoint = p; listOpen = false
+    }
+
+    /**
+     * Tap [near] a boundary (the boundary and its point nearest to the tap; null when too far): the typed portion under
+     * the tap ([annotationAt]) is selected, otherwise a portion starts or ends there.
+     */
+    fun tap(near: Pair<MapShape, Point>?, annotationAt: () -> BorderAnnotation?) {
         when {
             editingId != null -> resetSelection()
             startPoint == null && !whole -> {
-                val existing = BorderTypes.annotationNear(map, annotations, m, reachM)
+                val existing = annotationAt()
                 when {
                     existing != null -> { editingId = existing.id; editTap = near?.second; listOpen = false }
                     near != null -> startAt(near.first, near.second)
@@ -228,8 +288,8 @@ fun BorderTypeEditor(
         }
     }
 
-    fun focus(points: List<Point>) {
-        val view = currentView
+    /** Camera framing [points] in the upper part of the map, seen through [view]. */
+    fun focus(points: List<Point>, view: BorderEditorView) {
         if (points.isEmpty() || size.width == 0) return
         val c = Point((points.minOf { it.x } + points.maxOf { it.x }) / 2, (points.minOf { it.y } + points.maxOf { it.y }) / 2)
         val extent = max(points.maxOf { it.x } - points.minOf { it.x }, points.maxOf { it.y } - points.minOf { it.y }).coerceAtLeast(1.0)
@@ -238,139 +298,117 @@ fun BorderTypeEditor(
         camera = MapCamera(zoom, camera.rotation).following(Point(layer.x.toDouble(), layer.y.toDouble()), view.center,
             Point(view.center.x, size.height * 0.30))
     }
+}
 
-    val onTap by rememberUpdatedState(::tap)
-
-    BackHandler {
-        when {
-            listOpen -> listOpen = false
-            startShape != null || editingId != null -> resetSelection()
-            else -> onClose()
+/** Map of the editor: typed portions, the portion being chosen and its ends; one finger pans, two zoom and rotate. */
+@Composable
+private fun BorderEditorMap(edit: BorderEditorState, map: RobotMap, portions: List<BorderPortion>, selection: BorderSelection?,
+                            view: BorderEditorView, onTap: (Offset) -> Unit) {
+    val colors = MammotionColors
+    // Read by the gesture block (started once): always the framing and the tap of the last composition.
+    val currentView by rememberUpdatedState(view)
+    val currentTap by rememberUpdatedState(onTap)
+    Canvas(Modifier.fillMaxSize().onSizeChanged { edit.size = it }.semantics { contentDescription = tr("Border types map", "Carte des types de bordure") }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var moved = false
+                var multi = false
+                do {
+                    val event = awaitPointerEvent()
+                    if (event.changes.count { it.pressed } > 1) {
+                        multi = true
+                        val centroid = event.calculateCentroid(useCurrent = false)
+                        if (centroid != Offset.Unspecified) {
+                            val pan = event.calculatePan()
+                            edit.camera = edit.camera.transform(Point(centroid.x.toDouble(), centroid.y.toDouble()), currentView.center,
+                                Point(pan.x.toDouble(), pan.y.toDouble()), event.calculateZoom().toDouble(), event.calculateRotation().toDouble())
+                        }
+                    } else if (!multi) {
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change != null && change.pressed) {
+                            if (!moved && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                            if (moved) edit.camera = edit.camera.copy(offset = Point(edit.camera.offset.x + change.positionChange().x,
+                                edit.camera.offset.y + change.positionChange().y))
+                        }
+                    }
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+                if (!moved && !multi) currentTap(down.position)
+            }
+        }) {
+        val unit = 1.dp.toPx()
+        fun path(points: List<Point>, closed: Boolean) = Path().apply {
+            points.forEachIndexed { i, p -> val s = view.screen(p); if (i == 0) moveTo(s.x, s.y) else lineTo(s.x, s.y) }
+            if (closed) close()
+        }
+        drawLawnLayers(map, { it.id == edit.startShape }, ::path, unit, colors, borders = false)
+        drawBorderPortions(portions, ::path, unit, edit.editingId)
+        map.station?.let { s -> drawCircle(colors.Ink, 6 * unit, view.screen(s.point)); drawCircle(Color.White, 3 * unit, view.screen(s.point)) }
+        selection?.let { sel ->
+            val line = path(sel.points, false)
+            drawPath(line, Color.White, style = Stroke(10f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(line, edit.type?.color ?: colors.Ink, style = Stroke(5f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10 * unit, 6 * unit))))
+        }
+        listOfNotNull(edit.startPoint.takeIf { !edit.whole }, edit.endPoint.takeIf { !edit.whole }).forEach { p ->
+            drawCircle(Color.White, 9 * unit, view.screen(p)); drawCircle(colors.Ink, 9 * unit, view.screen(p), style = Stroke(2.5f * unit))
         }
     }
+}
 
-    Box(modifier.fillMaxSize().background(colors.MapBackground)) {
-        Canvas(Modifier.fillMaxSize().onSizeChanged { size = it }.semantics { contentDescription = tr("Border types map", "Carte des types de bordure") }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var moved = false
-                    var multi = false
-                    do {
-                        val event = awaitPointerEvent()
-                        if (event.changes.count { it.pressed } > 1) {
-                            multi = true
-                            val centroid = event.calculateCentroid(useCurrent = false)
-                            if (centroid != Offset.Unspecified) {
-                                val pan = event.calculatePan()
-                                camera = camera.transform(Point(centroid.x.toDouble(), centroid.y.toDouble()), currentView.center,
-                                    Point(pan.x.toDouble(), pan.y.toDouble()), event.calculateZoom().toDouble(), event.calculateRotation().toDouble())
-                            }
-                        } else if (!multi) {
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change != null && change.pressed) {
-                                if (!moved && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                                if (moved) camera = camera.copy(offset = Point(camera.offset.x + change.positionChange().x, camera.offset.y + change.positionChange().y))
-                            }
-                        }
-                        event.changes.forEach { it.consume() }
-                    } while (event.changes.any { it.pressed })
-                    if (!moved && !multi) onTap(down.position)
-                }
-            }) {
-            val unit = 1.dp.toPx()
-            fun path(points: List<Point>, closed: Boolean) = Path().apply {
-                points.forEachIndexed { i, p -> val s = view.screen(p); if (i == 0) moveTo(s.x, s.y) else lineTo(s.x, s.y) }
-                if (closed) close()
-            }
-            drawLawnLayers(map, { it.id == startShape }, ::path, unit, colors, borders = false)
-            drawBorderPortions(portions, ::path, unit, editingId)
-            map.station?.let { s -> drawCircle(colors.Ink, 6 * unit, view.screen(s.point)); drawCircle(Color.White, 3 * unit, view.screen(s.point)) }
-            selection?.let { sel ->
-                val line = path(sel.points, false)
-                drawPath(line, Color.White, style = Stroke(10f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(line, type?.color ?: colors.Ink, style = Stroke(5f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10 * unit, 6 * unit))))
-            }
-            listOfNotNull(startPoint.takeIf { !whole }, endPoint.takeIf { !whole }).forEach { p ->
-                drawCircle(Color.White, 9 * unit, view.screen(p)); drawCircle(colors.Ink, 9 * unit, view.screen(p), style = Stroke(2.5f * unit))
-            }
-        }
-
-        BorderEditorHeader(annotations.size, onBack = { if (startShape != null || editingId != null) resetSelection() else onClose() },
-            onList = { listOpen = !listOpen; if (listOpen) resetSelection() }, modifier = Modifier.align(Alignment.TopCenter))
-
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(Dimens.Md),
-            verticalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-            notice?.let { text ->
-                Surface(shape = MaterialTheme.shapes.medium, color = colors.Ink, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(start = Dimens.Lg, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(text, color = colors.OnInk, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        undoList?.let { previous ->
-                            TextButton(onClick = { if (onSave(previous)) { notice = tr("Restored", "Rétabli"); undoList = null } }) { Text(tr("Undo", "Annuler"), color = colors.Green) }
-                        }
-                        TextButton(onClick = { notice = null; undoList = null }) { Text("OK", color = colors.OnInk) }
-                    }
-                }
-            }
-            BorderEditorPanel {
-                when {
-                    listOpen -> BorderList(map, resolved, onShow = { r -> focus(r.points) }, onDelete = { a ->
-                        commit(annotations.filter { it.id != a.id }, tr("Portion deleted", "Portion supprimée"), undoable = true); listOpen = true
-                    })
-                    editing != null -> {
-                        val r = resolved.firstOrNull { it.annotation.id == editing.id }
-                        Text("${editing.type.label} · ${meters(r?.lengthM ?: 0.0)}", style = MaterialTheme.typography.titleSmall)
-                        Hint(listOfNotNull(shapeName(map, r?.shapeId), r?.status?.takeIf { it != BorderAnnotationStatus.EXACT }?.label).joinToString(" · "))
-                        TypeChips(editing.type) { t ->
-                            if (t != editing.type) commit(BorderTypes.add(annotations, editing.copy(type = t), map), tr("Type changed: ${t.label}", "Type modifié : ${t.label}"))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-                            SecondaryPillButton(tr("Delete", "Supprimer"), {
-                                commit(annotations.filter { it.id != editing.id }, tr("Portion deleted", "Portion supprimée"), undoable = true)
-                            }, Modifier.weight(1f))
-                            val from = editTap
-                            val s = contours.firstOrNull { it.id == r?.shapeId }
-                            SecondaryPillButton(tr("New portion here", "Nouvelle portion ici"), { if (s != null && from != null) startAt(s, from) },
-                                Modifier.weight(1f), enabled = s != null && from != null)
-                        }
-                    }
-                    shape != null && selection == null -> {
-                        Text(tr("Tap the other end on the same boundary", "Touchez l'autre extrémité sur le même contour"), style = MaterialTheme.typography.titleSmall)
-                        Hint(shapeName(map, shape.id))
-                        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-                            SecondaryPillButton(tr("Cancel", "Annuler"), { resetSelection() }, Modifier.weight(1f))
-                            SecondaryPillButton(tr("Whole boundary", "Tout le contour"), { whole = true; endPoint = null }, Modifier.weight(1f))
-                        }
-                    }
-                    shape != null && selection != null -> {
-                        Text(tr("Portion of ${meters(selection.lengthM)}", "Portion de ${meters(selection.lengthM)}"), style = MaterialTheme.typography.titleSmall)
-                        Hint(shapeName(map, shape.id) + if (selection.whole) tr(" · whole boundary", " · tout le contour") else "")
-                        TypeChips(type) { type = it }
-                        type?.let { Hint(it.detail) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm), verticalAlignment = Alignment.CenterVertically) {
-                            if (!selection.whole) TextButton(onClick = { otherSide = !otherSide }) { Text(tr("Other side", "Autre côté")) }
-                            SecondaryPillButton(tr("Cancel", "Annuler"), { resetSelection() }, Modifier.weight(1f))
-                            PrimaryPillButton(tr("Validate", "Valider"), {
-                                val t = type ?: return@PrimaryPillButton
-                                val a = BorderTypes.annotate(shape, selection, t, (annotations.maxOfOrNull { it.id } ?: 0L) + 1, Clock.now())
-                                commit(BorderTypes.add(annotations, a, map), tr("Portion saved: ${t.label}", "Portion enregistrée : ${t.label}"))
-                            }, Modifier.weight(1f), enabled = type != null)
-                        }
-                    }
-                    else -> {
-                        Text(tr("Tap a boundary to start a portion", "Touchez un contour pour commencer une portion"), style = MaterialTheme.typography.titleSmall)
-                        Hint(tr("A coloured portion tapped can be retyped or deleted. One finger moves the map, two fingers zoom and rotate.",
-                            "Une portion colorée touchée peut être retypée ou supprimée. Un doigt déplace la carte, deux doigts zooment et tournent."))
-                        Legend()
-                        Hint(tr("Kept on this phone; no effect on the route computation yet.", "Gardé sur ce téléphone ; sans effet sur le calcul du trajet pour l'instant."))
-                    }
-                }
-            }
-        }
+/** A typed portion tapped: its type changed, the portion deleted, or a new portion started where it was tapped. */
+@Composable
+private fun EditedPortion(editing: BorderAnnotation, r: ResolvedBorder?, map: RobotMap, contours: List<MapShape>, edit: BorderEditorState,
+                          onRetype: (BorderType) -> Unit, onDelete: () -> Unit) {
+    Text("${editing.type.label} · ${meters(r?.lengthM ?: 0.0)}", style = MaterialTheme.typography.titleSmall)
+    Hint(listOfNotNull(shapeName(map, r?.shapeId), r?.status?.takeIf { it != BorderAnnotationStatus.EXACT }?.label).joinToString(" · "))
+    TypeChips(editing.type) { t -> if (t != editing.type) onRetype(t) }
+    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
+        SecondaryPillButton(tr("Delete", "Supprimer"), onDelete, Modifier.weight(1f))
+        val from = edit.editTap
+        val s = contours.firstOrNull { it.id == r?.shapeId }
+        SecondaryPillButton(tr("New portion here", "Nouvelle portion ici"), { if (s != null && from != null) edit.startAt(s, from) },
+            Modifier.weight(1f), enabled = s != null && from != null)
     }
+}
 
-    LaunchedEffect(notice) { if (notice != null && undoList == null) { delay(4000); notice = null } }
+/** First end of a portion placed on [shape]: tap its other end, or take the whole boundary. */
+@Composable
+private fun PortionEndHint(map: RobotMap, shape: MapShape, edit: BorderEditorState) {
+    Text(tr("Tap the other end on the same boundary", "Touchez l'autre extrémité sur le même contour"), style = MaterialTheme.typography.titleSmall)
+    Hint(shapeName(map, shape.id))
+    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
+        SecondaryPillButton(tr("Cancel", "Annuler"), { edit.resetSelection() }, Modifier.weight(1f))
+        SecondaryPillButton(tr("Whole boundary", "Tout le contour"), { edit.whole = true; edit.endPoint = null }, Modifier.weight(1f))
+    }
+}
+
+/** Portion chosen on [shape]: its type, the other side of the boundary, then [onValidate] with the type. */
+@Composable
+private fun NewPortion(map: RobotMap, shape: MapShape, selection: BorderSelection, edit: BorderEditorState, onValidate: (BorderType) -> Unit) {
+    Text(tr("Portion of ${meters(selection.lengthM)}", "Portion de ${meters(selection.lengthM)}"), style = MaterialTheme.typography.titleSmall)
+    Hint(shapeName(map, shape.id) + if (selection.whole) tr(" · whole boundary", " · tout le contour") else "")
+    TypeChips(edit.type) { edit.type = it }
+    edit.type?.let { Hint(it.detail) }
+    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm), verticalAlignment = Alignment.CenterVertically) {
+        if (!selection.whole) TextButton(onClick = { edit.otherSide = !edit.otherSide }) { Text(tr("Other side", "Autre côté")) }
+        SecondaryPillButton(tr("Cancel", "Annuler"), { edit.resetSelection() }, Modifier.weight(1f))
+        PrimaryPillButton(tr("Validate", "Valider"), {
+            val t = edit.type ?: return@PrimaryPillButton
+            onValidate(t)
+        }, Modifier.weight(1f), enabled = edit.type != null)
+    }
+}
+
+/** Nothing selected: how to start a portion, the legend of the types. */
+@Composable
+private fun BorderEditorHelp() {
+    Text(tr("Tap a boundary to start a portion", "Touchez un contour pour commencer une portion"), style = MaterialTheme.typography.titleSmall)
+    Hint(tr("A coloured portion tapped can be retyped or deleted. One finger moves the map, two fingers zoom and rotate.",
+        "Une portion colorée touchée peut être retypée ou supprimée. Un doigt déplace la carte, deux doigts zooment et tournent."))
+    Legend()
+    Hint(tr("Kept on this phone; no effect on the route computation yet.", "Gardé sur ce téléphone ; sans effet sur le calcul du trajet pour l'instant."))
 }
 
 @Composable
@@ -397,7 +435,7 @@ private fun BorderEditorHeader(count: Int, onBack: () -> Unit, onList: () -> Uni
             }
             IconButton(onClick = onList) {
                 Box {
-                    Icon(Icons.Rounded.FormatListBulleted, contentDescription = tr("Portions", "Portions"))
+                    Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = tr("Portions", "Portions"))
                     if (count > 0) Surface(shape = CircleShape, color = colors.Green, modifier = Modifier.align(Alignment.TopEnd).size(16.dp)) {
                         Box(contentAlignment = Alignment.Center) { Text("$count", style = MaterialTheme.typography.labelSmall, color = Color.White) }
                     }

@@ -97,6 +97,10 @@ class SimRobot(start: Point, startHeading: Double, seed: Long = 1) {
     var obstacle: Pair<Point, Double>? = null
     /** Soft ground (center, radius): the wheels spin without moving forward once the robot centre is inside; reversing and pivoting still work, no contact. */
     var mud: Pair<Point, Double>? = null
+    /** Slip that a run-up overcomes: once the wheels have spun in [mud], a reverse command lets them grip again there. */
+    var mudFreedByReversing = false
+    private var mudSpun = false
+    private var mudFreed = false
     /** Collision lock (self-check 25) published on contact, cleared after a 10 cm back-off. */
     var latchOnContact = false
     /** The contact produces code 1014 (false: soft object, bumper not triggered, the robot only stops moving). */
@@ -370,7 +374,8 @@ class SimRobot(start: Point, startHeading: Double, seed: Long = 1) {
                     }
                 }
             }
-            mud?.let { (c, r) -> if (position.distance(c) <= r && l > 0) { l = 0; v = 0.0 } }
+            if (mudSpun && l < 0 && mudFreedByReversing) mudFreed = true
+            mud?.takeUnless { mudFreed }?.let { (c, r) -> if (position.distance(c) <= r && l > 0) { l = 0; v = 0.0; mudSpun = true } }
             val linear = sign(l.toDouble()) * max(0, abs(l) - friction)
             val angular = sign(a.toDouble()) * max(0, abs(a) - ANGULAR_FRICTION)
             val k = 1 - exp(-0.05 / TAU_S)

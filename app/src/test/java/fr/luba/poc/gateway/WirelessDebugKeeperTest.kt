@@ -37,7 +37,8 @@ class WirelessDebugKeeperTest {
             shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         } else shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
-        connectivity.allNetworks.forEach { shadowOf(connectivity).setNetworkCapabilities(it, caps) }
+        val active = requireNotNull(connectivity.activeNetwork)
+        shadowOf(connectivity).setNetworkCapabilities(active, caps)
     }
 
     private fun start(permission: Boolean = true) {

@@ -58,7 +58,12 @@ object PointPlanner {
             "Destination dans la zone de sécurité de la base : utiliser Recharger pour revenir à la base") }
         val departure = BaseDeparture.required(base, robot, charging)
         val start = departure?.approach ?: robot
-        require(start.distance(target) > MapNavFollower.ARRIVAL_M) { tr("The destination is the link point in front of the base: use Leave the station", "La destination est le point de liaison devant la base : utiliser Sortir de la station") }
+        require(start.distance(target) > MapNavFollower.ARRIVAL_M) {
+            tr(
+                "The destination is the link point in front of the base: use Leave the station",
+                "La destination est le point de liaison devant la base : utiliser Sortir de la station",
+            )
+        }
         val dock = base?.takeIf { it.entryHeadingDegrees != null }
         val zones = map.shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
         require(zones.isNotEmpty()) { tr("No mapped zone", "Aucune zone cartographiée") }
@@ -218,8 +223,8 @@ object PointPlanner {
         val widened = exclusionCache?.takeIf { it.first === shapes }?.second ?: run {
             val noGos = shapes.filter { it.kind == ShapeKind.NO_GO && it.points.size >= 3 }
             val built = if (noGos.isEmpty()) null else try {
-                org.locationtech.jts.geom.prep.PreparedGeometryFactory.prepare(UnaryUnionOp.union(noGos.map { polygon(it.points).let { area -> if (area.isValid) area else area.buffer(0.0) } })
-                    .buffer(OffMapLatch.INSIDE_TOLERANCE_M))
+                val union = UnaryUnionOp.union(noGos.map { polygon(it.points).let { area -> if (area.isValid) area else area.buffer(0.0) } })
+                org.locationtech.jts.geom.prep.PreparedGeometryFactory.prepare(union.buffer(OffMapLatch.INSIDE_TOLERANCE_M))
             } catch (_: RuntimeException) { null }
             exclusionCache = shapes to built
             built

@@ -36,7 +36,8 @@ data class CameraCredentials(
     companion object {
         /** Full `{code, msg, data}` response; explicit error if `data` is missing or incomplete. */
         fun parse(response: JSONObject): CameraCredentials {
-            val data = response.optJSONObject("data") ?: error(tr("Mammotion: no video stream returned (robot offline?)", "Mammotion : aucun flux vidéo renvoyé (robot hors ligne ?)"))
+            val data = response.optJSONObject("data")
+                ?: error(tr("Mammotion: no video stream returned (robot offline?)", "Mammotion : aucun flux vidéo renvoyé (robot hors ligne ?)"))
             val appId = data.optString("appid"); val channel = data.optString("channelName"); val token = data.optString("token")
             check(appId.isNotBlank() && channel.isNotBlank() && token.isNotBlank()) { tr("Mammotion: incomplete video credentials", "Mammotion : identifiants vidéo incomplets") }
             val cameras = data.optJSONArray("cameras") ?: JSONArray()
@@ -66,9 +67,15 @@ data class CameraCredentials(
             val readable = error.message?.takeIf { m -> listOf("Mammotion", tr("Sign in", "Connectez"), tr("No LUBA", "Aucun"), "1/2", "2/2").any(m::startsWith) }
             return when {
                 cloudCode != null -> failure(cloudCode)
-                error is UnknownHostException -> tr("no Internet access on the phone (cloud address not found)", "pas d'accès Internet sur le téléphone (adresse du cloud introuvable)")
+                error is UnknownHostException -> tr(
+                    "no Internet access on the phone (cloud address not found)",
+                    "pas d'accès Internet sur le téléphone (adresse du cloud introuvable)",
+                )
                 error is SocketTimeoutException -> tr("network timeout (phone Internet?)", "délai réseau dépassé (Internet du téléphone ?)")
-                error is ConnectException || error is SSLException -> tr("cannot connect to the Mammotion cloud (${error.javaClass.simpleName})", "connexion au cloud Mammotion impossible (${error.javaClass.simpleName})")
+                error is ConnectException || error is SSLException -> tr(
+                    "cannot connect to the Mammotion cloud (${error.javaClass.simpleName})",
+                    "connexion au cloud Mammotion impossible (${error.javaClass.simpleName})",
+                )
                 readable != null -> readable
                 else -> error.javaClass.simpleName
             }

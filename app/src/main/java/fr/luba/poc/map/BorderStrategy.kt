@@ -46,8 +46,10 @@ object BorderStrategy {
             BorderType.OPEN -> tr("lap at $cm cm, as close as possible", "tour à $cm cm, au plus près")
             BorderType.CURB -> tr("lap at $cm cm (set margin)", "tour à $cm cm (marge réglée)")
             BorderType.WALL -> tr("lap at $cm cm, chassis off the wall", "tour à $cm cm, châssis écarté du mur")
-            BorderType.DANGER -> tr("lap at $cm cm, passes ≥ ${Format.num(DANGER_MARGIN_M * 100, 0)} cm away, transits ≥ ${Format.num(TrajectoryPlanner.DANGER_TRANSIT_MARGIN_M * 100, 0)} cm",
-                "tour à $cm cm, passes à ${Format.num(DANGER_MARGIN_M * 100, 0)} cm au moins, transits à ${Format.num(TrajectoryPlanner.DANGER_TRANSIT_MARGIN_M * 100, 0)} cm")
+            BorderType.DANGER -> tr(
+                "lap at $cm cm, passes ≥ ${Format.num(DANGER_MARGIN_M * 100, 0)} cm away, transits ≥ ${Format.num(TrajectoryPlanner.DANGER_TRANSIT_MARGIN_M * 100, 0)} cm",
+                "tour à $cm cm, passes à ${Format.num(DANGER_MARGIN_M * 100, 0)} cm au moins, transits à ${Format.num(TrajectoryPlanner.DANGER_TRANSIT_MARGIN_M * 100, 0)} cm",
+            )
         }
     }
 

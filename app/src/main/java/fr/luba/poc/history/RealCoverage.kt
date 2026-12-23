@@ -17,15 +17,27 @@ import androidx.compose.ui.unit.IntSize
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.Point
 import fr.luba.poc.map.RobotMap
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Real coverage shown on the map: [taskId] task, [running] while the mowing goes on. */
-data class CoverageView(val taskId: String, val coverage: CoverageMap, val running: Boolean)
+/**
+ * Real coverage shown on the map ([CumulativeCoverage]: the zones of their current mowing cycle), last fed by the
+ * [taskId] mowing of [taskZones], [running] while it goes on.
+ */
+data class CoverageView(val taskId: String, val coverage: CoverageMap, val running: Boolean, val taskZones: Set<Long> = emptySet()) {
+    /** Share of the zones of the mowing already mowed in their cycle; all the measured zones for a finishing pass. */
+    val taskFraction: Double get() {
+        val zones = coverage.zones.filter { it.id in taskZones }.ifEmpty { coverage.zones }
+        val area = zones.sumOf { it.areaM2 }
+        return if (area <= 0) 0.0 else (zones.sumOf { it.coveredM2 } / area).coerceIn(0.0, 1.0)
+    }
+}
 
 /**
- * Real coverage of the current mowing, then of the last one once it ends (also restored at launch from the history).
+ * Real coverage accumulated by the mowings of the map, fed by the current mowing (also restored at launch from the
+ * history).
  * Kept outside the map screen state (MapScreen register limit), like [fr.luba.poc.map.MapExtraLayers].
  */
 object RealCoverage {
@@ -82,12 +94,12 @@ fun DrawScope.drawRealCoverage(coverage: CoverageMap, image: ImageBitmap, screen
 /** Labels of the real coverage. */
 object CoverageText {
     /** Rounded down: 99.6 % mowed is not shown as complete. */
-    fun percent(fraction: Double): String = "${kotlin.math.floor(fraction.coerceIn(0.0, 1.0) * 100 + 1e-9).toInt()} %"
+    fun percent(fraction: Double): String = "${floor(fraction.coerceIn(0.0, 1.0) * 100 + 1e-9).toInt()} %"
     fun area(m2: Double): String = if (m2 <= 0.0) "0 m²" else "${MowingForecaster.num(m2, when { m2 < 1 -> 2; m2 < 10 -> 1; else -> 0 })} m²"
     fun zone(z: ZoneCoverage): String = tr("${percent(z.fraction)} · ${area(z.coveredM2)} of ${area(z.areaM2)}",
         "${percent(z.fraction)} · ${area(z.coveredM2)} sur ${area(z.areaM2)}")
     fun gaps(gaps: List<CoverageGap>): String = if (gaps.isEmpty()) tr("None", "Aucun")
         else tr("${gaps.size} · ${area(gaps.sumOf { it.areaM2 })} in all", "${gaps.size} · ${area(gaps.sumOf { it.areaM2 })} au total")
-    /** Short label of the live bar. */
-    fun live(c: CoverageMap): String = tr("Covered ${percent(c.fraction)}", "Couvert ${percent(c.fraction)}")
+    /** Short label of the live bar: share of the zones of the mowing mowed in their cycle. */
+    fun live(fraction: Double): String = tr("Covered ${percent(fraction)}", "Couvert ${percent(fraction)}")
 }

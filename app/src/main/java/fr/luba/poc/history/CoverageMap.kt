@@ -253,11 +253,68 @@ class CoverageBuilder(map: RobotMap, zoneIds: Collection<Long> = emptyList(), va
         last = keepLast; sweptTo = keepSwept
     }
 
+    /** Next positions belong to another piece of track (another task): not joined to the previous ones. */
+    fun newRun() { last = null; sweptTo = null }
+
+    /** Zones measured by this builder. */
+    val zoneIds: List<Long> get() = shapes.map { it.id }
+
+    /** Cells of zones [ids] back to unmowed. */
+    fun clear(ids: Collection<Long>) {
+        val g = grid ?: return
+        val zones = selected(ids)
+        for (i in g.state.indices) if (zones.has(zoneOf[i])) g.state[i] = (g.state[i].toInt() and RasterCoverage.TARGET).toByte()
+    }
+
+    /**
+     * Adds the cells of zones [ids] mowed in [other], built on the same map: a cell mowed in both becomes repeated.
+     * Ignored when the grids differ.
+     */
+    fun merge(other: CoverageBuilder, ids: Collection<Long>) {
+        val g = grid ?: return
+        val o = other.grid ?: return
+        if (o.cols != g.cols || o.rows != g.rows || o.minX != g.minX || o.minY != g.minY || o.cell != g.cell) return
+        val zones = selected(ids)
+        for (i in g.state.indices) {
+            if (!zones.has(zoneOf[i])) continue
+            val mine = g.state[i].toInt(); val theirs = o.state[i].toInt()
+            if (theirs and RasterCoverage.COVERED == 0) continue
+            val both = mine and RasterCoverage.COVERED != 0 || theirs and RasterCoverage.REPEATED != 0
+            g.state[i] = (mine or RasterCoverage.COVERED or (if (both) RasterCoverage.REPEATED else 0)).toByte()
+        }
+    }
+
     /** Immutable copy of the coverage so far; null when the task has no zone to measure. */
     fun snapshot(): CoverageMap? {
         val g = grid ?: return null
         return CoverageMap(g.minX, g.minY, g.cell, g.cols, g.rows, g.state.copyOf(), zoneOf, shapes, cutWidthM)
     }
+
+    /** Same copy restricted to zones [ids] (the other cells are not measured); null when none of them is measured. */
+    fun snapshot(ids: Collection<Long>): CoverageMap? {
+        val g = grid ?: return null
+        val kept = shapes.indices.filter { shapes[it].id in ids }
+        if (kept.isEmpty()) return null
+        val zoneOfKept = keptZoneOf(kept)
+        val state = g.state.copyOf()
+        for (i in state.indices) if (zoneOfKept[i] < 0) state[i] = 0
+        return CoverageMap(g.minX, g.minY, g.cell, g.cols, g.rows, state, zoneOfKept, kept.map { shapes[it] }, cutWidthM)
+    }
+
+    // Zone of each cell renumbered for the zones kept by the last restricted snapshot: published every 2 s while
+    // mowing, the same zones most of the time (the map is never modified, it can be shared).
+    private var keptCache: Pair<List<Int>, IntArray>? = null
+
+    private fun keptZoneOf(kept: List<Int>): IntArray {
+        if (kept.size == shapes.size) return zoneOf
+        keptCache?.takeIf { it.first == kept }?.let { return it.second }
+        val renumber = IntArray(shapes.size) { -1 }.also { r -> kept.forEachIndexed { k, z -> r[z] = k } }
+        return IntArray(zoneOf.size) { i -> zoneOf[i].let { z -> if (z >= 0) renumber[z] else -1 } }.also { keptCache = kept to it }
+    }
+
+    /** Zone indices of [ids], read per cell ([zoneOf]) without boxing on grids of millions of cells. */
+    private fun selected(ids: Collection<Long>): BooleanArray = BooleanArray(shapes.size) { shapes[it].id in ids }
+    private fun BooleanArray.has(zone: Int): Boolean = zone >= 0 && this[zone]
 
     private companion object {
         val factory = GeometryFactory()

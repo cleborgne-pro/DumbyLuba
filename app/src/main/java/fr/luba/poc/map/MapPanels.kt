@@ -79,7 +79,9 @@ internal fun MapHeader(
     Row(modifier.fillMaxWidth().padding(Dimens.Md), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) MapSideButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back", "Retour"), onBack)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            DeviceStatusPill(bluetooth = state.ready && !demo, battery = if (demo) null else charge?.percent ?: shownTelemetry.battery ?: (if (cloud) apiKnown?.battery else known?.battery),
+            DeviceStatusPill(
+                bluetooth = state.ready && !demo,
+                battery = if (demo) null else charge?.percent ?: shownTelemetry.battery ?: (if (cloud) apiKnown?.battery else known?.battery),
                 position = positionQuality(shownTelemetry.rtkStatus), cloud = cloud,
                 charging = charge != null, gateway = !demo && !cloud, viaGateway = state.viaGateway && !demo && !cloud,
                 stale = state.ready && !fresh && !demo && !cloud,
@@ -87,7 +89,7 @@ internal fun MapHeader(
                     form.chargeLow.roundToInt(), form.chargeHigh.roundToInt()),
                 onClick = { sheets.statusPanel = true }) {
                 // Garden weather: detail on tap.
-                WeatherPillSegment(state.mowing.running || state.robotRoute.running, telemetry)
+                WeatherPillSegment(state.robotRoute.running, telemetry)
             }
         }
         if (onBack != null) Spacer(Modifier.size(44.dp))
@@ -100,6 +102,7 @@ internal fun MapSideBar(
     camera: () -> MapCamera, onCamera: (MapCamera) -> Unit, follow: RobotFollow, scope: CoroutineScope,
     sheets: MapSheets, layers: MapLayersState, actions: MapActionState, pointMove: PointMoveState, pointTarget: PointTarget,
     stationEnabled: Boolean, followEnabled: Boolean, moveEnabled: Boolean, layersEnabled: Boolean, layersShown: Boolean,
+    headlampOn: Boolean? = null, headlampEnabled: Boolean = false, onHeadlamp: (Boolean) -> Unit = {},
 ) {
     val colors = MammotionColors
     Column(Modifier.verticalScroll(rememberScrollState()),
@@ -122,9 +125,21 @@ internal fun MapSideBar(
             pointMove.pointMode = true; pointTarget.destination = null; pointMove.pointConfirmed = false; pointMove.pointAttempted = false; sheets.selectingZones = false
         }, enabled = moveEnabled && !actions.placingAccess && !pointMove.pointMode)
         // Layers: show the signal surveys above the map (bottom bar), or fold them.
-        MapSideButton(Icons.Rounded.Layers, if (layers.layersOpen) tr("Hide the layers", "Masquer les calques") else tr("Show the signal layers", "Afficher les calques des signaux"), {
-            layers.layersOpen = !layers.layersOpen; layers.showSignalHeat = layers.layersOpen
-        }, enabled = layersEnabled, tint = if (layers.layersOpen && layers.showSignalHeat && layersShown) colors.Green else colors.TextPrimary)
+        MapSideButton(
+            Icons.Rounded.Layers,
+            if (layers.layersOpen) tr("Hide the layers", "Masquer les calques") else tr("Show the signal layers", "Afficher les calques des signaux"),
+            { layers.layersOpen = !layers.layersOpen; layers.showSignalHeat = layers.layersOpen },
+            enabled = layersEnabled,
+            tint = if (layers.layersOpen && layers.showSignalHeat && layersShown) colors.Green else colors.TextPrimary,
+        )
+        // Headlamp (robot link only): a tap switches it; green once the robot reports it on. State unknown: a tap lights it.
+        MapSideButton(
+            if (headlampOn == true) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+            if (headlampOn == true) tr("Turn the headlamp off", "Éteindre le phare") else tr("Turn the headlamp on", "Allumer le phare"),
+            { onHeadlamp(headlampOn != true) },
+            enabled = headlampEnabled,
+            tint = if (headlampOn == true) colors.Green else colors.TextPrimary,
+        )
     }
 }
 
@@ -134,7 +149,7 @@ internal class RobotProtection(state: RobotUi, demo: Boolean, cloud: Boolean) {
     val stopLock = StopUnlock.locked(selfCheck)
     // Self-check 25 beyond the mapped zones or at a no-go zone, bumper clear: not a lock for the joystick (2026-10-20 and
     // 2026-10-25, [fr.luba.poc.protocol.OffMapLatch]); a note replaces the "Robot stuck" panel.
-    val offMapLatch = state.ready && !demo && !cloud && !state.mowing.active && !state.robotRoute.running &&
+    val offMapLatch = state.ready && !demo && !cloud && !state.robotRoute.running &&
         OffMapLatch.ignored(selfCheck,
             BumperRest.guard(state.selected?.name, state.telemetry.sensorStatus, state.bumperRest, SystemClock.elapsedRealtime()),
             OffMapLatch.atEdge(state.robotMap, state.telemetry.x?.let { x -> state.telemetry.y?.let { y -> Point(x, y) } }))
@@ -198,22 +213,45 @@ internal fun RobotProtectionPanel(
     else if (robotBlocked) {
         val collision = CollisionLatch.latched(selfCheck)
         var details by remember { mutableStateOf(false) }
-        MapPanel(when { stopLock -> tr("Robot locked after STOP", "Robot verrouillé après STOP"); collision -> tr("Robot stuck against an obstacle", "Robot bloqué contre un obstacle"); else -> tr("Robot protection active", "Protection du robot active") },
-            subtitle = blockedCheckpoint?.let { tr("${it.task.title} at ${(it.progress * 100).toInt()} % · resume possible once the robot is cleared", "${it.task.title} à ${(it.progress * 100).toInt()} % · reprise possible une fois le robot dégagé") }) {
+        MapPanel(
+            when {
+                stopLock -> tr("Robot locked after STOP", "Robot verrouillé après STOP")
+                collision -> tr("Robot stuck against an obstacle", "Robot bloqué contre un obstacle")
+                else -> tr("Robot protection active", "Protection du robot active")
+            },
+            subtitle = blockedCheckpoint?.let {
+                tr("${it.task.title} at ${(it.progress * 100).toInt()} % · resume possible once the robot is cleared",
+                    "${it.task.title} à ${(it.progress * 100).toInt()} % · reprise possible une fois le robot dégagé")
+            },
+        ) {
             Text(state.unlockStatus.ifBlank { when {
                 stopLock -> tr("The robot's STOP button was used: it refuses any movement.", "Le bouton STOP du robot a été utilisé : il refuse tout déplacement.")
-                collision -> tr("It touched an object and refuses any movement while it stays against it. \"Clear\" backs it off by 30 cm, blades stopped.", "Il a touché un objet et refuse tout déplacement tant qu'il reste contre lui. « Dégager » le fait reculer de 30 cm, lames arrêtées.")
+                collision -> tr(
+                    "It touched an object and refuses any movement while it stays against it. \"Clear\" backs it off by 30 cm, blades stopped.",
+                    "Il a touché un objet et refuse tout déplacement tant qu'il reste contre lui. « Dégager » le fait reculer de 30 cm, lames arrêtées.",
+                )
                 else -> tr("It refuses any movement while its protection stays active.", "Il refuse tout déplacement tant que sa protection reste active.")
             } }, style = MaterialTheme.typography.bodyMedium, color = colors.TextSecondary)
-            if (details) InfoNote((if (collision) tr("30 cm straight back-off, blades stopped, then wait for the lock to be released (self-check $selfCheck).", "Recul de 30 cm en ligne droite, lames arrêtées, puis attente de la levée du verrou (self-check $selfCheck).")
-                else tr("Unlock without movement: stop, cancel any Mammotion task, read the errors again (self-check $selfCheck).", "Déverrouillage sans mouvement : arrêt, annulation de la tâche Mammotion éventuelle, relecture des erreurs (self-check $selfCheck).")) +
-                tr(" If the robot refuses: ${StopUnlock.physical(selfCheck)}.", " Si le robot le refuse : ${StopUnlock.physical(selfCheck)}.") +
-                (blockedCheckpoint?.interruption?.let { tr("\nStop: ${InterruptionSummary.of(it).detail ?: it}", "\nArrêt : ${InterruptionSummary.of(it).detail ?: it}") } ?: ""))
+            if (details) InfoNote(
+                (if (collision) tr(
+                    "30 cm straight back-off, blades stopped, then wait for the lock to be released (self-check $selfCheck).",
+                    "Recul de 30 cm en ligne droite, lames arrêtées, puis attente de la levée du verrou (self-check $selfCheck).",
+                ) else tr(
+                    "Unlock without movement: stop, cancel any Mammotion task, read the errors again (self-check $selfCheck).",
+                    "Déverrouillage sans mouvement : arrêt, annulation de la tâche Mammotion éventuelle, relecture des erreurs (self-check $selfCheck).",
+                )) + tr(" If the robot refuses: ${StopUnlock.physical(selfCheck)}.", " Si le robot le refuse : ${StopUnlock.physical(selfCheck)}.") +
+                    (blockedCheckpoint?.interruption?.let {
+                        tr("\nStop: ${InterruptionSummary.of(it).detail ?: it}", "\nArrêt : ${InterruptionSummary.of(it).detail ?: it}")
+                    } ?: ""),
+            )
             TextAction(if (details) tr("Hide the details", "Masquer les détails") else tr("Details", "Détails"), { details = !details })
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
                 if (blockedCheckpoint != null) SecondaryPillButton(tr("Discard", "Abandonner"), onDiscard, Modifier.weight(1f),
                     enabled = !state.unlockPending)
-                PrimaryPillButton(if (state.unlockPending) tr("Unlocking…", "Déverrouillage…") else if (collision) tr("Clear", "Dégager") else tr("Unlock", "Déverrouiller"), onUnlockRobot,
+                PrimaryPillButton(
+                    if (state.unlockPending) tr("Unlocking…", "Déverrouillage…")
+                    else if (collision) tr("Clear", "Dégager") else tr("Unlock", "Déverrouiller"),
+                    onUnlockRobot,
                     Modifier.weight(1f), enabled = !state.unlockPending && !state.navTest.running && !state.robotRoute.running && !state.manualActive)
             }
         }
@@ -226,9 +264,14 @@ internal fun RobotProtectionPanel(
 @Composable
 internal fun ManualAccessPanel(actions: MapActionState, onValidate: (List<Point>) -> Unit) {
     if (!actions.placingAccess) return
-    MapPanel(tr("Manual access · ${actions.draftAccess.size} points", "Accès manuel · ${actions.draftAccess.size} points"),
-        subtitle = tr("Draw a free passage into the zones. Assumed width: 0.8 m + margin.", "Tracez un passage libre jusqu'à l'intérieur des zones. Largeur supposée : 0,8 m + marge."),
-        onClose = { actions.placingAccess = false; actions.draftAccess = emptyList() }) {
+    MapPanel(
+        tr("Manual access · ${actions.draftAccess.size} points", "Accès manuel · ${actions.draftAccess.size} points"),
+        subtitle = tr(
+            "Draw a free passage into the zones. Assumed width: 0.8 m + margin.",
+            "Tracez un passage libre jusqu'à l'intérieur des zones. Largeur supposée : 0,8 m + marge.",
+        ),
+        onClose = { actions.placingAccess = false; actions.draftAccess = emptyList() },
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
             TextAction(tr("Undo the point", "Annuler le point"), { actions.draftAccess = actions.draftAccess.dropLast(1) }, enabled = actions.draftAccess.isNotEmpty())
             Spacer(Modifier.weight(1f))
@@ -246,9 +289,17 @@ internal fun SimulatedRouteBar(sheets: MapSheets) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable { sheets.signalPanel = true }.padding(vertical = 8.dp)) {
                 Text(tr("Simulated route", "Trajet simulé"), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tr("Run this route on the robot", "Exécuter ce trajet sur le robot"), style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    tr("Run this route on the robot", "Exécuter ce trajet sur le robot"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            IconButton(onClick = { sheets.signalPanel = true }) { Icon(Icons.Rounded.MoreHoriz, contentDescription = tr("Route and local mowing details", "Détails du trajet et de la tonte locale")) }
+            IconButton(onClick = { sheets.signalPanel = true }) {
+                Icon(Icons.Rounded.MoreHoriz, contentDescription = tr("Route and local mowing details", "Détails du trajet et de la tonte locale"))
+            }
         }
     }
 }
@@ -282,7 +333,9 @@ internal fun SimulationBar(s: SimState, total: Double, sim: SimulationUi, simula
                         }
                     }
                 }
-                IconButton(onClick = { sheets.simulationDialog = true }) { Icon(Icons.Rounded.MoreHoriz, contentDescription = tr("Simulation details and speed", "Détails et vitesse de simulation")) }
+                IconButton(onClick = { sheets.simulationDialog = true }) {
+                    Icon(Icons.Rounded.MoreHoriz, contentDescription = tr("Simulation details and speed", "Détails et vitesse de simulation"))
+                }
             }
             LubaProgress(coverage, Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(4.dp))
             if (s.phase == SimPhase.BLOCKED) StatusNote(s.log.lastOrNull().orEmpty(), tone = NoteTone.DANGER,
@@ -312,8 +365,11 @@ internal fun ZoneChoicePanel(sheets: MapSheets, form: MowingTaskForm, prep: Rout
     val painting = paint.active && !sheets.surveyTask
     MapPanel(if (sheets.surveyTask) tr("Survey zones", "Zones du relevé") else tr("Mowing zones", "Zones de tonte"),
         subtitle = if (!map.complete) tr("Load a complete map first (Map button).", "Chargez d'abord une carte complète (bouton Carte).")
-            else if (sheets.surveyTask) tr("Tap the zones to drive through, blades stopped: they will be surveyed in this order.", "Touchez les zones à parcourir, lames arrêtées : elles seront relevées dans cet ordre.")
-            else if (painting) tr("Paint the part to mow with one finger; two fingers move the view.", "Peignez au doigt la partie à tondre ; deux doigts déplacent la vue.")
+        else if (sheets.surveyTask) tr(
+            "Tap the zones to drive through, blades stopped: they will be surveyed in this order.",
+            "Touchez les zones à parcourir, lames arrêtées : elles seront relevées dans cet ordre.",
+        )
+        else if (painting) tr("Paint the part to mow with one finger; two fingers move the view.", "Peignez au doigt la partie à tondre ; deux doigts déplacent la vue.")
             else tr("Tap the zones in mowing order: they will be mowed in this order.", "Touchez les zones dans l'ordre de tonte : elles seront tondues dans cet ordre."),
         onClose = { sheets.selectingZones = false }, closeDescription = tr("Close the zone choice", "Fermer le choix des zones")) {
         if (!sheets.surveyTask) Segmented(listOf(false to tr("Whole zones", "Zones entières"), true to tr("Paint a zone", "Peindre une zone")), painting,
@@ -336,32 +392,30 @@ internal fun ZoneChoicePanel(sheets: MapSheets, form: MowingTaskForm, prep: Rout
     }
 }
 
-/** Bottom action bar (Mow, Manual, History, Map), with the demo or Mammotion task note and the empty map panel. */
+/** Bottom action bar (Mow, Manual, History, Map), with the demo map note and the empty map panel. */
 @Composable
 internal fun MapActions(
     state: RobotUi, demo: Boolean, cloud: Boolean, map: RobotMap, previewReady: Boolean, sheets: MapSheets, form: MowingTaskForm,
     onChooseZones: () -> Unit, onFetchMap: () -> Unit, onOpenAccount: () -> Unit, onOpenManual: () -> Unit,
 ) {
     val colors = MammotionColors
-    // Link, positioning and battery are in the top pill: only a Mammotion task in progress or the demo map
-    // are still flagged above the bar.
-    if (demo || state.mowing.active) MapFloatingNote(if (demo) tr("Demo map", "Carte de démonstration") else state.mowing.status, NoteTone.INFO)
+    // Link, positioning and battery are in the top pill: only the demo map is still flagged above the bar.
+    if (demo) MapFloatingNote(tr("Demo map", "Carte de démonstration"), NoteTone.INFO)
     // No map on this phone (new installation, cache cleared): reading triggered from here, over Bluetooth
     // by the gateway when the pilot goes through it, instead of an empty map with the action hidden in the sheet.
-    if (!demo && !map.complete && !state.mowing.active) NoMapPanel(state, cloud, mapFetchAllowed(state, false),
+    if (!demo && !map.complete) NoMapPanel(state, cloud, mapFetchAllowed(state, false),
         onFetch = onFetchMap, onAccount = onOpenAccount)
     ActionBar {
         // Mow goes back to the preparation in progress (preview already computed); otherwise zone choice.
-        ActionBarItem(Icons.Rounded.PlayArrow, if (state.mowing.active) tr("Follow", "Suivre") else tr("Mow", "Tondre"), colors.ActionMow, {
+        ActionBarItem(Icons.Rounded.PlayArrow, tr("Mow", "Tondre"), {
             when {
-                state.mowing.active -> sheets.mowingDialog = true
                 previewReady && !sheets.surveyTask -> { form.mowingStep = 2; sheets.mowingDialog = true }
                 else -> onChooseZones()
             }
         }, Modifier.weight(1f), highlighted = true)
-        ActionBarItem(Icons.Rounded.Gamepad, tr("Manual", "Manuel"), colors.ActionManual, onOpenManual, Modifier.weight(1f), enabled = state.ready && !demo && !cloud)
-        ActionBarItem(Icons.Rounded.History, tr("History", "Historique"), colors.ActionTasks, { sheets.taskHistory = true }, Modifier.weight(1f))
-        ActionBarItem(Icons.Rounded.Map, tr("Map", "Carte"), colors.ActionMap, { sheets.mapActions = true }, Modifier.weight(1f))
+        ActionBarItem(Icons.Rounded.Gamepad, tr("Manual", "Manuel"), onOpenManual, Modifier.weight(1f), enabled = state.ready && !demo && !cloud)
+        ActionBarItem(Icons.Rounded.History, tr("History", "Historique"), { sheets.taskHistory = true }, Modifier.weight(1f))
+        ActionBarItem(Icons.Rounded.Map, tr("Map", "Carte"), { sheets.mapActions = true }, Modifier.weight(1f))
     }
 }
 
@@ -412,17 +466,33 @@ internal fun PointMovePanel(
             } ?: tr("Tap the map to choose the destination, inside or beyond the zones.", "Touchez la carte pour choisir la destination, dans les zones ou au-delà."),
         onClose = onClose) {
         plan?.departure?.takeIf { !state.navTest.running }?.let { exit ->
-            StatusNote(tr("Robot on its base: it first leaves in a straight line, slowly, to the link point (${Format.num(exit.meters,1)} m), then follows the path.",
-                "Robot sur sa base : il sort d’abord en ligne droite, lentement, jusqu’au point de liaison (${Format.num(exit.meters,1)} m), puis suit le chemin."), tone = NoteTone.INFO)
+            StatusNote(
+                tr(
+                    "Robot on its base: it first leaves in a straight line, slowly, to the link point (${Format.num(exit.meters, 1)} m), then follows the path.",
+                    "Robot sur sa base : il sort d’abord en ligne droite, lentement, jusqu’au point de liaison " +
+                        "(${Format.num(exit.meters, 1)} m), puis suit le chemin.",
+                ),
+                tone = NoteTone.INFO,
+            )
         }
-        if (offMap && !state.navTest.running) StatusNote(tr("Beyond the mapped zones (orange dots): ${Format.num(offMeters,1)} m driven in a straight line without border check. Only the no-go zones and the saved obstacles are avoided: a wall, a pool or a slope are not known there.",
-            "Au-delà des zones cartographiées (pointillés orange) : ${Format.num(offMeters,1)} m parcourus en ligne droite sans contrôle des bords. Seules les zones interdites et les obstacles enregistrés sont évités : un mur, une piscine ou une pente n’y sont pas connus."), tone = NoteTone.WARNING)
+        if (offMap && !state.navTest.running) StatusNote(
+            tr(
+                "Beyond the mapped zones (orange dots): ${Format.num(offMeters, 1)} m driven in a straight line without border check. " +
+                    "Only the no-go zones and the saved obstacles are avoided: a wall, a pool or a slope are not known there.",
+                "Au-delà des zones cartographiées (pointillés orange) : ${Format.num(offMeters, 1)} m parcourus en ligne droite sans contrôle des bords. " +
+                    "Seules les zones interdites et les obstacles enregistrés sont évités : un mur, une piscine ou une pente n’y sont pas connus.",
+            ),
+            tone = NoteTone.WARNING,
+        )
         if (offMap && state.navTest.running) StatusNote(tr("Section beyond the map: stay next to the robot, STOP within reach.",
             "Tronçon hors carte : rester près du robot, STOP à portée de main."), tone = NoteTone.WARNING)
         if (!state.navTest.running) LubaCheckRow(tr("I am supervising the move, area clear and stop within reach", "Je supervise le déplacement, zone dégagée et arrêt accessible"),
             confirmed, onConfirmed)
-        if (offMap && !state.navTest.running) LubaCheckRow(tr("I have checked that the dotted section is clear and safe", "J’ai vérifié que le tronçon en pointillé est dégagé et sans danger"),
-            offMapConfirmed, { offMapConfirmed = it })
+        if (offMap && !state.navTest.running) LubaCheckRow(
+            tr("I have checked that the dotted section is clear and safe", "J’ai vérifié que le tronçon en pointillé est dégagé et sans danger"),
+            offMapConfirmed,
+            { offMapConfirmed = it },
+        )
         SliderRow(tr("Travel speed", "Vitesse de déplacement"), state.trajectorySpeedPercent.toFloat(), { onTrajectorySpeed(it.toInt()) },
             valueRange=10f..100f,valueLabel="${state.trajectorySpeedPercent} %")
         if (state.navTest.running) DangerPillButton("STOP", onStop, Modifier.fillMaxWidth())
@@ -475,7 +545,7 @@ internal fun MapFloatingNote(text: String, tone: NoteTone, onDismiss: (() -> Uni
 /** BLE map reading possible now (robot linked directly or through the gateway, no mission, test or simulation). */
 internal fun mapFetchAllowed(state: RobotUi, simulating: Boolean): Boolean =
     state.ready && !state.mapLoading && !state.campaign.running && !state.bladeTestActive && !state.navTest.running &&
-        !state.teach.running && !state.robotRoute.running && !state.mowing.active && !state.manualActive && !simulating
+        !state.teach.running && !state.robotRoute.running && !state.manualActive && !simulating
 
 /** Reason of the last failed robot map reading, shown while no reading runs and the robot is linked; null otherwise. */
 internal fun mapReadFailureShown(state: RobotUi, cloud: Boolean = false): String? =
@@ -497,10 +567,16 @@ internal fun NoMapPanel(state: RobotUi, cloud: Boolean, fetchEnabled: Boolean, o
     val subtitle = when {
         state.mapLoading -> (if (gateway) tr("Reading the robot map over Bluetooth through the gateway…", "Lecture de la carte du robot en Bluetooth par la passerelle…")
             else tr("Reading the robot map over Bluetooth…", "Lecture de la carte du robot en Bluetooth…")) + " " + state.mammotionMap.source
-        state.ready && gateway -> tr("Robot connected through the gateway: the gateway reads its map over Bluetooth.", "Robot connecté par la passerelle : la passerelle lit sa carte en Bluetooth.")
+        state.ready && gateway -> tr(
+            "Robot connected through the gateway: the gateway reads its map over Bluetooth.",
+            "Robot connecté par la passerelle : la passerelle lit sa carte en Bluetooth.",
+        )
         state.ready -> tr("Robot connected over Bluetooth: read its map.", "Robot connecté en Bluetooth : lisez sa carte.")
         localOnly -> tr("Connect the robot (Bluetooth or gateway) to read its map.", "Connectez le robot (Bluetooth ou passerelle) pour lire sa carte.")
-        else -> tr("Connect the robot (Bluetooth or gateway) to read its map, or view the Mammotion account map.", "Connectez le robot (Bluetooth ou passerelle) pour lire sa carte, ou consultez la carte du compte Mammotion.")
+        else -> tr(
+            "Connect the robot (Bluetooth or gateway) to read its map, or view the Mammotion account map.",
+            "Connectez le robot (Bluetooth ou passerelle) pour lire sa carte, ou consultez la carte du compte Mammotion.",
+        )
     }
     val failure = mapReadFailureShown(state, cloud)
     MapPanel(tr("No map on this phone", "Aucune carte sur ce téléphone"), subtitle = subtitle) {
@@ -521,10 +597,17 @@ internal fun InterruptedPointPanel(resume: PointResume, state: RobotUi, enabled:
     val t = state.telemetry
     val distance = if (t.x != null && t.y != null) Point(t.x, t.y).distance(resume.target) else null
     MapPanel(tr("Move to a point interrupted", "Déplacement au point interrompu"),
-        subtitle = "${Format.time(resume.startedAt).substringBeforeLast(':').substringBefore('.')} · ${summary.label}") {
-        Text(distance?.let { tr("Destination ${Format.num(it, 1)} m from the robot: route recomputed from its position.", "Destination à ${Format.num(it, 1)} m du robot : trajet recalculé depuis sa position.") }
-            ?: tr("Destination kept: route recomputed from the robot's position.", "Destination conservée : trajet recalculé depuis la position du robot."),
-            style = MaterialTheme.typography.labelMedium, color = MammotionColors.TextSecondary)
+        subtitle = "${Format.clock(resume.startedAt, seconds = false)} · ${summary.label}") {
+        Text(
+            distance?.let {
+                tr(
+                    "Destination ${Format.num(it, 1)} m from the robot: route recomputed from its position.",
+                    "Destination à ${Format.num(it, 1)} m du robot : trajet recalculé depuis sa position.",
+                )
+            } ?: tr("Destination kept: route recomputed from the robot's position.", "Destination conservée : trajet recalculé depuis la position du robot."),
+            style = MaterialTheme.typography.labelMedium,
+            color = MammotionColors.TextSecondary,
+        )
         if (summary.detail != null) InfoNote(summary.detail)
         if (state.motorWatchdog?.demonstrated != true) StatusNote(tr("Stay nearby during the resume.", "Restez à proximité pendant la reprise."), tone = NoteTone.WARNING)
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
@@ -560,7 +643,7 @@ internal fun InterruptedMowingPanel(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("${checkpoint.task.title} · ${(checkpoint.progress * 100).toInt()} %", style = MaterialTheme.typography.titleSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${Format.time(checkpoint.updatedAt).substringBeforeLast(':').substringBefore('.')} · ${summary.label}",
+                    Text("${Format.clock(checkpoint.updatedAt, seconds = false)} · ${summary.label}",
                         style = MaterialTheme.typography.labelMedium, color = colors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (skipOpen) IconButton(onClick = onCloseSkip, modifier = Modifier.size(40.dp)) {
@@ -573,14 +656,24 @@ internal fun InterruptedMowingPanel(
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Column {
                             Text(tr("Unblock", "Débloquer"))
-                            Text(tr("Back-off with blades stopped to a safe position", "Recul lames arrêtées vers une position sûre"), style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
+                            Text(
+                                tr("Back-off with blades stopped to a safe position", "Recul lames arrêtées vers une position sûre"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.TextSecondary,
+                            )
                         } }, onClick = { menu = false; onBackOff() }, enabled = resumeEnabled && !state.backOffPending)
                         DropdownMenuItem(text = { Column {
                             Text(tr("Resume further on", "Reprendre plus loin"))
-                            Text(tr("Skip an obstacle or a difficult passage", "Sauter un obstacle ou un passage difficile"), style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
+                            Text(
+                                tr("Skip an obstacle or a difficult passage", "Sauter un obstacle ou un passage difficile"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.TextSecondary,
+                            )
                         } }, onClick = { menu = false; onOpenSkip() }, enabled = !busy && !state.backOffPending && checkpoint.linear)
-                        if (summary.detail != null) DropdownMenuItem(text = { Text(if (details) tr("Hide the details", "Masquer les détails") else tr("Stop details", "Détails de l'arrêt")) },
-                            onClick = { menu = false; details = !details })
+                        if (summary.detail != null) DropdownMenuItem(
+                            text = { Text(if (details) tr("Hide the details", "Masquer les détails") else tr("Stop details", "Détails de l'arrêt")) },
+                            onClick = { menu = false; details = !details },
+                        )
                     }
                 }
             }
@@ -588,18 +681,26 @@ internal fun InterruptedMowingPanel(
                 Text("${CutPasses.progress(checkpoint.preview.cutHeights, checkpoint.heightMm)} · ${selectedZoneLine(map, checkpoint.preview.zoneIds)}" +
                     (if (checkpoint.rechargeCycles > 0) " · ${checkpoint.rechargeCycles} recharge(s)" else "") +
                     (if (checkpoint.resumes > 0) tr(" · ${checkpoint.resumes} resume(s)", " · ${checkpoint.resumes} reprise(s)") else "") +
-                    (if (checkpoint.skippedMeters >= 0.05) tr(" · ${Format.num(checkpoint.skippedMeters, 1)} m skipped", " · ${Format.num(checkpoint.skippedMeters, 1)} m sautés") else ""),
+                    if (checkpoint.skippedMeters >= 0.05) {
+                        tr(" · ${Format.num(checkpoint.skippedMeters, 1)} m skipped", " · ${Format.num(checkpoint.skippedMeters, 1)} m sautés")
+                    } else "",
                     style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (details && summary.detail != null) InfoNote(summary.detail)
                 if (state.autoResumeStatus.isNotBlank()) StatusNote(state.autoResumeStatus, tone = NoteTone.INFO)
                 if (resumeError.isNotBlank()) StatusNote(resumeError, tone = NoteTone.DANGER)
-                if (state.checkpointSaveError) StatusNote(tr("Failed to write the progress on the phone.", "Échec d'écriture de l'avancement sur le téléphone."), tone = NoteTone.DANGER)
+                if (state.checkpointSaveError) StatusNote(
+                    tr("Failed to write the progress on the phone.", "Échec d'écriture de l'avancement sur le téléphone."),
+                    tone = NoteTone.DANGER,
+                )
                 if (state.backOffStatus.isNotBlank()) StatusNote(state.backOffStatus, tone = when {
                     state.backOffPending -> NoteTone.INFO
                     state.backOffStatus.startsWith(tr("Robot backed off", "Robot reculé")) -> NoteTone.SUCCESS
                     else -> NoteTone.DANGER })
                 if (skipOpen) {
-                    if (skip == null) InfoNote(if (busy) tr("Preparing the resume route…", "Préparation du trajet de reprise…") else tr("Preview unavailable: see the message above.", "Aperçu indisponible : voir le message ci-dessus."))
+                    if (skip == null) InfoNote(
+                        if (busy) tr("Preparing the resume route…", "Préparation du trajet de reprise…")
+                        else tr("Preview unavailable: see the message above.", "Aperçu indisponible : voir le message ci-dessus."),
+                    )
                     else if (skip.maxMeters < 0.1) InfoNote(tr("Less than one meter of stripe left: nothing to skip.", "Moins d'un mètre de bande restant : rien à sauter."))
                     else {
                         SliderRow(tr("Resume further on", "Reprendre plus loin"), skipMeters, { onSkipMeters((Math.round(it * 10) / 10f)) }, 0f..skip.maxMeters.toFloat(),
@@ -608,21 +709,35 @@ internal fun InterruptedMowingPanel(
                             TextAction("− 1 m", { onSkipMeters((skipMeters - 1f).coerceAtLeast(0f)) }, enabled = skipMeters > 0f)
                             TextAction("+ 1 m", { onSkipMeters((skipMeters + 1f).coerceAtMost(skip.maxMeters.toFloat())) }, enabled = skipMeters < skip.maxMeters)
                         }
-                        Text(if (skip.skipMeters > 0.0) tr("Tap a stripe to place the resume: the ${Format.num(skip.skipMeters, 1)} m in orange will not be mowed.", "Touchez une bande pour placer la reprise : les ${Format.num(skip.skipMeters, 1)} m en orange ne seront pas tondus.")
-                            else tr("Set the distance or tap a stripe: the purple dot shows the resume.", "Réglez la distance ou touchez une bande : le point violet montre la reprise."),
-                            style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
+                        Text(
+                            if (skip.skipMeters > 0.0) tr(
+                                "Tap a stripe to place the resume: the ${Format.num(skip.skipMeters, 1)} m in orange will not be mowed.",
+                                "Touchez une bande pour placer la reprise : les ${Format.num(skip.skipMeters, 1)} m en orange ne seront pas tondus.",
+                            ) else tr(
+                                "Set the distance or tap a stripe: the purple dot shows the resume.",
+                                "Réglez la distance ou touchez une bande : le point violet montre la reprise.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary,
+                        )
                     }
                 }
-                if (!state.ready) Text(tr("Connect the robot to resume (30 cm overlap at the interrupted point).", "Connectez le robot pour reprendre (30 cm de recouvrement au point interrompu)."),
-                    style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
+                if (!state.ready) Text(
+                    tr("Connect the robot to resume (30 cm overlap at the interrupted point).", "Connectez le robot pour reprendre (30 cm de recouvrement au point interrompu)."),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.TextSecondary,
+                )
                 else if (state.motorWatchdog?.demonstrated != true)
                     Text(tr("Stay nearby during the resume.", "Restez à proximité pendant la reprise."), style = MaterialTheme.typography.labelSmall, color = colors.Warning)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
                     TextAction(tr("Discard", "Abandonner"), onDiscard, enabled = !busy && !state.backOffPending)
                     Spacer(Modifier.weight(1f))
                     if (state.backOffPending) DangerPillButton("STOP", onStopBackOff)
-                    else PrimaryPillButton(if (busy) tr("Preparing…", "Préparation…") else if (skipOpen && skipMeters > 0f) tr("Resume at + ${Format.num(skipMeters.toDouble(), 1)} m", "Reprendre à + ${Format.num(skipMeters.toDouble(), 1)} m") else tr("Resume", "Reprendre"),
-                        onResume, icon = Icons.Rounded.PlayArrow, enabled = resumeEnabled && (!skipOpen || skip != null))
+                    else PrimaryPillButton(
+                        if (busy) tr("Preparing…", "Préparation…")
+                        else if (skipOpen && skipMeters > 0f) tr("Resume at + ${Format.num(skipMeters.toDouble(), 1)} m", "Reprendre à + ${Format.num(skipMeters.toDouble(), 1)} m")
+                        else tr("Resume", "Reprendre"),
+                        onResume, icon = Icons.Rounded.PlayArrow, enabled = resumeEnabled && (!skipOpen || skip != null),
+                    )
                 }
             }
         }

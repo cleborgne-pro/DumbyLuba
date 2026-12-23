@@ -289,13 +289,6 @@ object DifficultyLog {
     fun add(events: List<DifficultyEvent>, event: DifficultyEvent): List<DifficultyEvent> =
         if (duplicate(events, event)) events else (events + event).sortedBy { it.atMs }.takeLast(MAX_EVENTS)
 
-    /**
-     * Same contact: within [DUPLICATE_M], logged within [DUPLICATE_MS] or with the same contact time (the bypass
-     * refines it after the back-off and the wait for the photo, up to 25 s, sometimes more than 30 s later).
-     */
-    fun sameContact(a: DifficultyEvent, b: DifficultyEvent): Boolean =
-        a.kind == DifficultyKind.CONTACT && b.kind == DifficultyKind.CONTACT && sameEncounter(a, b)
-
     /** Kinds of a bumper contact: recorded as [DifficultyKind.CONTACT] on receipt, re-typed [DifficultyKind.EDGE] once classified. */
     private val CONTACT_KINDS = setOf(DifficultyKind.CONTACT, DifficultyKind.EDGE)
 

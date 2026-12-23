@@ -30,8 +30,15 @@ import java.util.Date
 internal fun PerceptionMapGroup(frame: PerceptionMapFrame?) {
     SettingsGroup(title = tr("Robot perception map", "Carte de perception du robot")) {
         if (frame == null) {
-            InfoNote(tr("None received since the app started. The robot sends it when it navigates by itself (seen at the start of the official return to base), even without a capture.",
-                "Aucune reçue depuis le lancement. Le robot l'envoie quand il navigue seul (vue au début du retour officiel à la base), même sans capture."))
+            InfoNote(
+                tr(
+                    "None received since the app started. ",
+                    "Aucune reçue depuis le lancement. ",
+                ) + tr(
+                    "The robot sends it when it navigates by itself (seen at the start of the official return to base), even without a capture.",
+                    "Le robot l'envoie quand il navigue seul (vue au début du retour officiel à la base), même sans capture.",
+                ),
+            )
             return@SettingsGroup
         }
         val decoded = remember(frame) {

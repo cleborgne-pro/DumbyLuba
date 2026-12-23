@@ -149,7 +149,9 @@ object BorderFrontal {
             if (Geometry.inside(probe, ring) != (choice.kind == BorderKind.OUTER)) { nx = -nx; ny = -ny }
             Candidate(p, nx, ny, p.distance(center))
         }
-        val best = candidates.minByOrNull { it.distance } ?: error(tr("No side long enough (≥ %.2f m) on this outline", "Aucun côté assez long (≥ %.2f m) sur ce contour").format(2 * margin))
+        val best = candidates.minByOrNull { it.distance } ?: error(
+            tr("No side long enough (≥ %.2f m) on this outline", "Aucun côté assez long (≥ %.2f m) sur ce contour").format(2 * margin),
+        )
         return BorderFrontalPlan(shapeId, choice.kind, choice.label, best.point, best.nx, best.ny, passEndM(choice.kind, outerOffsetM, robot), robot)
     }
 
@@ -162,15 +164,26 @@ object BorderFrontal {
         val noGos = map.shapes.filter { it.kind == ShapeKind.NO_GO && it.points.size >= 3 && it.id != plan.shapeId }
         val samples = (0..20).map { i -> plan.entryM * i / 20.0 }.filter { it > 0.02 }
             .map { d -> Point(plan.contact.x + plan.normalX * d, plan.contact.y + plan.normalY * d) }
-        if (samples.any { p -> zones.none { Geometry.inside(p, it.points) } }) return tr("Test line outside the mapped zones: choose another place", "Ligne d'essai hors des zones cartographiées : choisir un autre endroit")
+        if (samples.any { p -> zones.none { Geometry.inside(p, it.points) } }) {
+            return tr("Test line outside the mapped zones: choose another place", "Ligne d'essai hors des zones cartographiées : choisir un autre endroit")
+        }
         // Chassis (half-width) on the line: no other no-go zone may be touched.
         val corridor = robot(plan).halfWidthM + 0.05
-        if (noGos.any { shape -> samples.any { p -> Geometry.inside(p, shape.points) || distanceToRing(p, shape.points) < corridor } })
-            return tr("Another no-go zone borders the test line: bring the robot to another place on the outline", "Une autre zone interdite borde la ligne d'essai : approcher le robot d'un autre endroit du contour")
+        if (noGos.any { shape -> samples.any { p -> Geometry.inside(p, shape.points) || distanceToRing(p, shape.points) < corridor } }) {
+            return tr(
+                "Another no-go zone borders the test line: bring the robot to another place on the outline",
+                "Une autre zone interdite borde la ligne d'essai : approcher le robot d'un autre endroit du contour",
+            )
+        }
         val blocking = obstacles.firstOrNull { o ->
             Geometry.distance(Point(o.x, o.y), plan.contact, plan.entry) < o.exclusionRadiusM + robot(plan).turnClearanceM
         }
-        if (blocking != null) return tr("Saved obstacle on the test line (${blocking.label.ifBlank { blocking.kind.label }})", "Obstacle enregistré sur la ligne d'essai (${blocking.label.ifBlank { blocking.kind.label }})")
+        if (blocking != null) {
+            return tr(
+                "Saved obstacle on the test line (${blocking.label.ifBlank { blocking.kind.label }})",
+                "Obstacle enregistré sur la ligne d'essai (${blocking.label.ifBlank { blocking.kind.label }})",
+            )
+        }
         return null
     }
 
@@ -194,7 +207,9 @@ object BorderFrontal {
         val points = base.points + plan.approach
         val routes = requireNotNull(base.routes) { tr("Plan without physical surface", "Plan sans surface physique") }
         try { routes.requirePath(points) }
-        catch (e: IllegalArgumentException) { error(tr("Last straight line facing the outline not safe: ${e.message}", "Dernière ligne droite face au contour non sûre : ${e.message}")) }
+        catch (e: IllegalArgumentException) {
+            error(tr("Last straight line facing the outline not safe: ${e.message}", "Dernière ligne droite face au contour non sûre : ${e.message}"))
+        }
         return base.copy(points = points, labels = base.labels.dropLast(1) + ENTRY_LABEL + APPROACH_LABEL)
     }
 
@@ -208,13 +223,18 @@ object BorderFrontal {
     /** Readable summary: end-of-pass reserves according to the observed edge position. */
     fun summary(plan: BorderFrontalPlan, passEndFrontGap: Double?, edgeFrontGap: Double?): String {
         val parts = mutableListOf<String>()
-        passEndFrontGap?.let { parts += tr("end of pass: bumper %.0f cm from the outline (planned %.0f cm)", "bout de passe : pare-chocs à %.0f cm du contour (prévu %.0f cm)").format(it * 100, plan.plannedFrontGapM * 100) }
+        passEndFrontGap?.let {
+            parts += tr("end of pass: bumper %.0f cm from the outline (planned %.0f cm)", "bout de passe : pare-chocs à %.0f cm du contour (prévu %.0f cm)")
+                .format(it * 100, plan.plannedFrontGapM * 100)
+        }
         edgeFrontGap?.let { edge ->
-            parts += tr("edge %.0f cm %s", "bord à %.0f cm %s").format(abs(edge) * 100, if (edge >= 0) tr("before the outline", "avant le contour") else tr("beyond the outline", "au-delà du contour"))
+            parts += tr("edge %.0f cm %s", "bord à %.0f cm %s")
+                .format(abs(edge) * 100, if (edge >= 0) tr("before the outline", "avant le contour") else tr("beyond the outline", "au-delà du contour"))
             // Actual end-of-pass reserve: planned bumper distance to the outline minus the observed edge offset.
             val reserve = plan.plannedFrontGapM - edge
             val pivot = plan.plannedPivotGapM - edge
-            parts += tr("end-of-pass reserve: bumper %.0f cm, corners at pivot %.0f cm", "réserve en bout de passe : pare-chocs %.0f cm, coins au pivot %.0f cm").format(reserve * 100, pivot * 100)
+            parts += tr("end-of-pass reserve: bumper %.0f cm, corners at pivot %.0f cm", "réserve en bout de passe : pare-chocs %.0f cm, coins au pivot %.0f cm")
+                .format(reserve * 100, pivot * 100)
         }
         return parts.joinToString(" · ").replaceFirstChar { it.uppercase() }
     }

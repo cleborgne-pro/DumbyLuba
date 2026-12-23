@@ -19,7 +19,6 @@ import fr.luba.poc.map.MapCorrections
 import fr.luba.poc.map.Point
 import fr.luba.poc.map.RobotMap
 import fr.luba.poc.map.SignalSurvey
-import fr.luba.poc.mowing.MowUi
 import fr.luba.poc.obstacles.BorderFrontalUi
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.obstacles.TeachProposal
@@ -97,10 +96,20 @@ fun RobotUi.withMammotionMap(raw: RobotMap, corrections: List<MapCorrection> = m
 fun RobotUi.withCorrectedMap(raw: RobotMap, corrected: CorrectedMap, corrections: List<MapCorrection> = mapCorrections): RobotUi =
     copy(mammotionMap = raw, robotMap = corrected.map, mapCorrections = corrections, correctedMap = corrected)
 
+private const val IDLE_MANUAL_EN = "Joystick ready — blades OFF"
+private const val IDLE_MANUAL_FR = "Joystick prêt — lames OFF"
+
+/** Manual control status before any joystick input, also the default of [RobotUi.manualStatus]. */
+fun idleManualStatus(): String = tr(IDLE_MANUAL_EN, IDLE_MANUAL_FR)
+
+/** True when [status] is blank or matches the idle joystick message in any supported language. */
+internal fun isIdleManualStatus(status: String): Boolean =
+    status.isBlank() || status == IDLE_MANUAL_EN || status == IDLE_MANUAL_FR
+
 data class RobotUi(
     val signalSurvey: SignalSurvey = SignalSurvey(), val surveySaveError: Boolean = false,
     val robotRoute: RobotRouteUi = RobotRouteUi(),
-    val manualActive: Boolean = false, val manualStatus: String = tr("Joystick ready — blades OFF", "Joystick prêt — lames OFF"),
+    val manualActive: Boolean = false, val manualStatus: String = idleManualStatus(),
     /** Zone, passage or no-go being recorded by driving the robot ([DrivenRecording]); null outside a recording. */
     val driven: DrivenTrace? = null,
     val lastKnown: LastKnownPosition? = null, val positionSaveError: Boolean = false,
@@ -117,6 +126,8 @@ data class RobotUi(
     val mapCorrections: List<MapCorrection> = emptyList(),
     /** Effect of the corrections on the current map (status of each one, shapes affected). */
     val correctedMap: CorrectedMap = CorrectedMap(RobotMap()),
+    /** Sync with the Mammotion map running ([RobotBle.mapSync]): the robot drives and records outlines in between. */
+    val mapSyncRunning: Boolean = false,
     val devices: List<SeenRobot> = emptyList(), val scanning: Boolean = false,
     val connection: ConnectionState = ConnectionState.Disconnected, val ready: Boolean = false,
     /** The open link goes through the Wi-Fi gateway (not through this phone's Bluetooth). */
@@ -137,7 +148,12 @@ data class RobotUi(
     val trajectorySpeedPercent: Int = 30,
     /** Automatic resume planned after the gateway was lost during recharging ([DockResume]); empty otherwise. */
     val autoResumeStatus: String = "",
-    val taskStopStatus: String = "", val taskStopPending: Boolean = false, val unlockStatus: String = "", val unlockPending: Boolean = false, val backOffStatus: String = "", val backOffPending: Boolean = false, val nativeReturnStatus: String = "", val nativeReturnActive: Boolean = false, val bladeHeightPending: Boolean = false, val bladeTestActive: Boolean = false, val bladeStatus: String = tr("No cutting test", "Aucun test de coupe"),
+    val taskStopStatus: String = "", val taskStopPending: Boolean = false,
+    val unlockStatus: String = "", val unlockPending: Boolean = false,
+    val backOffStatus: String = "", val backOffPending: Boolean = false,
+    val nativeReturnStatus: String = "", val nativeReturnActive: Boolean = false,
+    val bladeHeightPending: Boolean = false, val bladeTestActive: Boolean = false,
+    val bladeStatus: String = tr("No cutting test", "Aucun test de coupe"),
     val bladeResults: List<TestResult> = emptyList(),
     val heightSequence: HeightSequenceUi = HeightSequenceUi(),
     /** Last bumper event received from the robot (contact 1014 or fault 1207): code and wall-clock time. */
@@ -153,7 +169,6 @@ data class RobotUi(
     val teach: TeachUi = TeachUi(),
     /** Frontal border test (Service → Obstacle tests → Border). */
     val borderFrontal: BorderFrontalUi = BorderFrontalUi(),
-    val mowing: MowUi = MowUi(),
     val sensorProbe: SensorProbeSnapshot = SensorProbeSnapshot(),
     /** Last local perception map pushed by the robot ([fr.luba.poc.diagnostics.PerceptionMapObserver]), outside any capture. */
     val perceptionMap: PerceptionMapFrame? = null,

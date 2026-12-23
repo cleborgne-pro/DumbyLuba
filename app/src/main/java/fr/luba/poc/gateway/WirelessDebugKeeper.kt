@@ -44,6 +44,7 @@ internal object WirelessDebugPolicy {
 class WirelessDebugKeeper(private val context: Context, private val report: (String) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val wifiNetworks = HashSet<Network>()
     private var lastAttemptMs: Long? = null
     private var started = false
 
@@ -51,7 +52,20 @@ class WirelessDebugKeeper(private val context: Context, private val report: (Str
         override fun onChange(selfChange: Boolean) = schedule(SETTLE_MS)
     }
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = schedule(SETTLE_MS)
+        override fun onAvailable(network: Network) {
+            synchronized(wifiNetworks) { wifiNetworks.add(network) }
+            schedule(SETTLE_MS)
+        }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            val usable = hasWifiInternet(caps)
+            synchronized(wifiNetworks) {
+                if (usable) wifiNetworks.add(network) else wifiNetworks.remove(network)
+            }
+            if (usable) schedule(SETTLE_MS)
+        }
+        override fun onLost(network: Network) {
+            synchronized(wifiNetworks) { wifiNetworks.remove(network) }
+        }
     }
     private val check = Runnable { evaluate() }
     private val periodic = object : Runnable {
@@ -74,6 +88,7 @@ class WirelessDebugKeeper(private val context: Context, private val report: (Str
         main.removeCallbacks(check); main.removeCallbacks(periodic)
         runCatching { context.contentResolver.unregisterContentObserver(observer) }
         runCatching { connectivity?.unregisterNetworkCallback(network) }
+        synchronized(wifiNetworks) { wifiNetworks.clear() }
     }
 
     private fun schedule(delayMs: Long) {
@@ -91,9 +106,16 @@ class WirelessDebugKeeper(private val context: Context, private val report: (Str
             { tr("Wireless debugging: turning back on refused (${it.javaClass.simpleName})", "Débogage sans fil : réactivation refusée (${it.javaClass.simpleName})") }))
     }
 
+    private fun hasWifiInternet(caps: NetworkCapabilities?): Boolean =
+        caps != null &&
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+
     private fun wifiConnected(): Boolean = runCatching {
-        val caps = connectivity?.allNetworks?.mapNotNull { connectivity.getNetworkCapabilities(it) }.orEmpty()
-        caps.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+        val active = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+        if (hasWifiInternet(active)) return@runCatching true
+        val tracked = synchronized(wifiNetworks) { wifiNetworks.toList() }
+        tracked.any { hasWifiInternet(connectivity?.getNetworkCapabilities(it)) }
     }.getOrDefault(false)
 
     companion object {

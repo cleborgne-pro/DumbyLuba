@@ -1,7 +1,7 @@
 package fr.luba.poc
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.runtime.Composable
@@ -14,16 +14,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import fr.luba.poc.i18n.tr
 
-/** Bottom bar tabs, as in the Mammotion app: Device / Service / Me. */
+/** Bottom bar tabs: Robot / Service / Me. */
 internal enum class Tab(private val labelEn: String, private val labelFr: String, val icon: ImageVector) {
-    Appareil("Device", "Appareil", Icons.Rounded.Home),
+    Robot("Robot", "Robot", Icons.Rounded.Agriculture),
     Service("Service", "Service", Icons.Rounded.SupportAgent),
     Moi("Me", "Moi", Icons.Rounded.Person);
 
     val label: String get() = tr(labelEn, labelFr)
 }
 
-/** Pages pushed from the Device tab (tab bar hidden, back arrow). */
+/** Pages pushed from the Robot tab (tab bar hidden, back arrow). */
 internal enum class DevicePage { HOME, MAP, MANUAL, RECORD }
 
 /**
@@ -33,7 +33,7 @@ internal enum class DevicePage { HOME, MAP, MANUAL, RECORD }
  */
 @Stable
 internal class AppNavigation(
-    tab: Tab = Tab.Appareil,
+    tab: Tab = Tab.Robot,
     page: DevicePage = DevicePage.HOME,
     recordFrom: DevicePage = DevicePage.MAP,
     accountPage: Boolean = false,
@@ -67,7 +67,7 @@ internal class AppNavigation(
      */
     var useCloudMap by mutableStateOf(true)
 
-    fun openDevice(target: DevicePage) { tab = Tab.Appareil; page = target }
+    fun openDevice(target: DevicePage) { tab = Tab.Robot; page = target }
 
     fun openService(sub: String) { serviceTab = sub; tab = Tab.Service }
 
@@ -77,17 +77,17 @@ internal class AppNavigation(
     fun openRecord(from: DevicePage) { recordFrom = from; page = DevicePage.RECORD }
 
     /** A page sits over the tab bar, which is then hidden. */
-    fun pushed(localOnly: Boolean): Boolean = (tab == Tab.Appareil && page != DevicePage.HOME) ||
+    fun pushed(localOnly: Boolean): Boolean = (tab == Tab.Robot && page != DevicePage.HOME) ||
         (tab == Tab.Moi && accountPage && !localOnly) || (tab == Tab.Service && serviceTab.isNotEmpty())
 
-    /** System back: pushed pages first, then back to the Device tab. */
-    val canGoBack: Boolean get() = tab != Tab.Appareil || page != DevicePage.HOME
+    /** System back: pushed pages first, then back to the Robot tab. */
+    val canGoBack: Boolean get() = tab != Tab.Robot || page != DevicePage.HOME
 
     fun back() {
         when {
-            tab == Tab.Appareil -> page = DevicePage.HOME
+            tab == Tab.Robot -> page = DevicePage.HOME
             tab == Tab.Moi && accountPage -> accountPage = false
-            else -> tab = Tab.Appareil
+            else -> tab = Tab.Robot
         }
     }
 

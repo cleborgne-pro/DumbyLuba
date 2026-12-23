@@ -168,6 +168,53 @@ class MapSyncBenchTest {
         assertEquals(listOf(tree), bench.state.mapCorrections)
     }
 
+    /**
+     * Global STOP while the robot records (audit of 2026-11-05): the record cancel was sent by the sync once the link
+     * was already closing, so it never left and the robot kept its element open in recording state. It now goes out in
+     * the stop sequence, before the STOP.
+     */
+    @Test fun `global STOP while the robot records abandons the recording before the link closes`() {
+        val tree = AddedNoGo(1, 0L, "Tree", rect(7.0, 3.0, 1.0, 1.0), NoGoOrigin.SHAPE)
+        ready(tree)
+        val items = runBlocking { bench.ble.mapSyncDifferences() }
+        assertTrue(bench.ble.mapSync.start(items.map { it.key }.toSet()))
+        bench.until(10 * 60_000, "recording under way") { bench.ble.mapSync.state.value.phase == SyncPhase.RECORDING && bench.sim.drawing != null && bench.sim.speed > 0.05 }
+        bench.advance(3000)
+        bench.ble.stop()
+        bench.advance(5000)
+        assertEquals(SyncPhase.STOPPED, bench.ble.mapSync.state.value.phase)
+        assertEquals(bench.dump(), listOf("draw-start 1", "draw-cancel"), bench.sim.mapCommands)
+        assertEquals(null, bench.sim.drawing)
+        assertEquals(0.0, bench.sim.speed, 0.01)
+        assertEquals(setOf(1L, 2L, 3L), bench.sim.storedMap().map { it.id }.toSet())
+        assertEquals(listOf(tree), bench.state.mapCorrections)
+        assertFalse(bench.ble.shell.value.robotActive)
+    }
+
+    /**
+     * Protection stop (lift, robot error) between two outlines: the link stays open. The sync used to carry on to its
+     * next outline, whose move the link refused, and ended on "move refused" instead of the stop; the global STOP bar
+     * was also hidden between two drives.
+     */
+    @Test fun `a protection stop between two outlines ends the sync and the robot stays put`() {
+        ready(AddedNoGo(1, 0L, "Tree", rect(7.0, 3.0, 1.0, 1.0), NoGoOrigin.SHAPE), AddedNoGo(2, 0L, "Bush", rect(4.0, 5.0, 1.0, 1.0), NoGoOrigin.SHAPE))
+        val items = runBlocking { bench.ble.mapSyncDifferences() }
+        items.forEach { assertTrue("${it.title}: ${it.refusal}", it.possible) }
+        assertTrue(bench.ble.mapSync.start(items.map { it.key }.toSet()))
+        bench.until(10 * 60_000, "first outline recorded") { bench.sim.mapCommands.any { it.startsWith("draw-end") } }
+        assertFalse(bench.state.navTest.running)
+        assertTrue("STOP shown between two drives", bench.ble.shell.value.robotActive)
+        bench.ble.requestStop(false, "Robot lifted")
+        val stoppedAt = bench.sim.position
+        bench.advance(60_000)
+        assertEquals(bench.dump(), SyncPhase.FAILED, bench.ble.mapSync.state.value.phase)
+        assertEquals("Robot lifted", bench.ble.mapSync.state.value.message)
+        assertEquals(bench.sim.mapCommands.toString(), 1, bench.sim.mapCommands.count { it.startsWith("draw-start") })
+        assertTrue("Robot moved %.2f m after the STOP".format(bench.sim.position.distance(stoppedAt)), bench.sim.position.distance(stoppedAt) < 0.05)
+        assertTrue(bench.state.ready)
+        assertFalse(bench.ble.shell.value.robotActive)
+    }
+
     @Test fun `an outline the robot leaves while recording is abandoned, nothing saved`() {
         ready(AddedNoGo(1, 0L, "Tree", rect(7.0, 3.0, 1.0, 1.0), NoGoOrigin.SHAPE))
         val items = runBlocking { bench.ble.mapSyncDifferences() }

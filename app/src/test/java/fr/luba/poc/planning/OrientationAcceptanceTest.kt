@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * Acceptance of the direction of the passes on the reference map with every zone in one task (the per-zone runs are in
- * [OrientationReferenceTest]): manual angle on all the zones at once, four "Change every session" sessions with the
+ * [OrientationReferenceTest]): manual angle on all the zones at once, two "Change every session" sessions with the
  * memory written by [ZoneProgress] from the previous plan, Optimized ignoring the setting, and the attribution of the
  * cutting metres of a real multi-zone plan.
  */
@@ -75,7 +75,9 @@ class OrientationAcceptanceTest {
             assertEquals("$mode: every zone remembered after a complete mowing", allZones.toSet(), memory.keys)
             val pairs = automatic.preview!!.zoneIds.indices.associate { i ->
                 automatic.preview!!.zoneIds[i] to (automatic.preview!!.zoneAngles[i] to OrientationRule.phaseIndex(automatic.preview!!.zonePhases[i])) }.toMutableMap()
-            for (session in 1..4) {
+            // Two sessions: the second one reads the memory the first one wrote for every zone (four sessions per zone,
+            // rows and directions cycling, are checked one zone at a time in OrientationReferenceTest).
+            for (session in 1..2) {
                 val previous = memory
                 val selected = RoutePlanning.calculate(request(orientation = OrientationMode.EACH_SESSION, memory = memory), mode).selected
                 assertTrue("$mode session $session: ${selected.diagnostics}", selected.valid)

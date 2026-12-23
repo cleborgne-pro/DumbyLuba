@@ -114,7 +114,21 @@ data class RobotMap(val shapes: List<MapShape> = emptyList(), val complete: Bool
     /** Boundaries as Mammotion recorded them (same as [shapes] without local correction). */
     val originalShapes: List<MapShape> get() = mammotionShapes ?: shapes
 }
-data class Preview(val runs: List<List<Point>>, val meters: Double, val angle: Int, val connectors: Int, val mode: CoverageMode = CoverageMode.LINES, val borders: List<List<Point>> = emptyList(), val outerLoops: Int = 0, val noGoLoops: Int = 0, val zoneIds: List<Long> = emptyList(), val zoneAngles: List<Int> = emptyList(), val passes: List<List<Point>> = emptyList(), val skippedBorderLoops: Int = 0, val startWithBorders: Boolean = false, val borderKinds: List<Boolean> = emptyList(),
+data class Preview(
+    val runs: List<List<Point>>,
+    val meters: Double,
+    val angle: Int,
+    val connectors: Int,
+    val mode: CoverageMode = CoverageMode.LINES,
+    val borders: List<List<Point>> = emptyList(),
+    val outerLoops: Int = 0,
+    val noGoLoops: Int = 0,
+    val zoneIds: List<Long> = emptyList(),
+    val zoneAngles: List<Int> = emptyList(),
+    val passes: List<List<Point>> = emptyList(),
+    val skippedBorderLoops: Int = 0,
+    val startWithBorders: Boolean = false,
+    val borderKinds: List<Boolean> = emptyList(),
     val scheduledPaths: List<List<Point>>? = null, val runCellIds: List<Int> = emptyList(),
     /** Border entries verified by the planner for the recorded boundaries. */
     val borderAnchors: List<Point> = emptyList(),
@@ -156,7 +170,8 @@ data class Preview(val runs: List<List<Point>>, val meters: Double, val angle: I
     val outwardReachM: Double = 0.0,
     /** Spiral from the centre, once ordered ([fr.luba.poc.planning.LocalMowingOrder]) and merged
      * ([MultiZonePlanner.combine]): the constraints of [outwardRuns], and the paths the order puts before their chain
-     * within [outwardReachM] of its first point, as indices of [cuttingPaths] (each outward chain with the paths to mow before it), kept in the mission checkpoint so that a reordered resume never drives a chain
+     * within [outwardReachM] of its first point, as indices of [cuttingPaths] (each outward chain with the paths to
+     * mow before it), kept in the mission checkpoint so that a reordered resume never drives a chain
      * before its core or the chains inside it ([fr.luba.poc.simulation.SmartResume.afterRecharge]). Empty otherwise,
      * when unknown (older saves) and after a reordering of [cuttingPaths] that does not follow them. */
     val outwardPaths: Map<Int, Set<Int>> = emptyMap()) {
@@ -212,5 +227,12 @@ object Geometry {
              turnStyle:TurnStyle=TurnStyle.FAST, speedMps:Double=0.3, cutWidthM:Double=spacing, onProgress:(Preview)->Unit={}):Preview =
         CoveragePlanner.plan(zone,holes,spacing,margin,mode,borders,borderPasses,noGoPasses,obstacles,robot,recordedBoundary,basePoint,onProgress,
             outerOffsetM=outerOffsetM,turnStyle=turnStyle,speedMps=speedMps,cutWidthM=cutWidthM)
-    fun demo()=RobotMap(listOf(MapShape(1,0,listOf(Point(0.0,0.0),Point(16.0,0.0),Point(16.0,11.0),Point(0.0,11.0))),MapShape(2,1,listOf(Point(6.0,4.0),Point(9.0,4.0),Point(9.0,7.0),Point(6.0,7.0)))),true,"DÉMONSTRATION · " + tr("fictional map", "carte fictive"))
+    fun demo() = RobotMap(
+        listOf(
+            MapShape(1, 0, listOf(Point(0.0, 0.0), Point(16.0, 0.0), Point(16.0, 11.0), Point(0.0, 11.0))),
+            MapShape(2, 1, listOf(Point(6.0, 4.0), Point(9.0, 4.0), Point(9.0, 7.0), Point(6.0, 7.0))),
+        ),
+        true,
+        "DÉMONSTRATION · " + tr("fictional map", "carte fictive"),
+    )
 }

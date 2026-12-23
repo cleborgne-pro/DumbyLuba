@@ -222,14 +222,23 @@ class SensorProbe {
             }
         }
         if (message.hasNet() && message.net.hasToappNetworkinfoRsp()) message.net.toappNetworkinfoRsp.let { n ->
-            zmq = zmq.copy(robotIp = ProbeZmq.ipv4(n.ip) ?: zmq.robotIp,
-                network = "${n.wifiSsid.ifEmpty { "—" }} · ${ProbeZmq.ipv4(n.ip) ?: tr("unknown IP", "IP inconnue")} · ${tr("mask", "masque")} ${ProbeZmq.ipv4(n.mask) ?: "—"} · RSSI ${n.wifiRssi}")
+            val ipLabel = ProbeZmq.ipv4(n.ip) ?: tr("unknown IP", "IP inconnue")
+            val maskLabel = "${tr("mask", "masque")} ${ProbeZmq.ipv4(n.mask) ?: "—"}"
+            zmq = zmq.copy(
+                robotIp = ProbeZmq.ipv4(n.ip) ?: zmq.robotIp,
+                network = "${n.wifiSsid.ifEmpty { "—" }} · $ipLabel · $maskLabel · RSSI ${n.wifiRssi}",
+            )
         }
         if (message.hasSys()) { acceptVision(message); acceptDebug(message, now); acceptTunnels(message) }
         if (message.hasSys() && message.sys.hasToappReportData() && message.sys.toappReportData.hasDev()) acceptDev(message.sys.toappReportData.dev)
         if (message.hasPept() && message.pept.hasPerceptionObstaclesVisualization()) message.pept.perceptionObstaclesVisualization.let { v ->
-            extras = extras.copy(obstacleMessages = extras.obstacleMessages + 1, lastObstacles = (tr("state ${v.status} · ${v.num} obstacle(s) · scale ${v.scale}: ", "état ${v.status} · ${v.num} obstacle(s) · échelle ${v.scale} : ") +
-                v.obstaclesList.take(6).joinToString(" | ") { o -> "label ${o.label} ×${o.num} " +
+            val header = tr(
+                "state ${v.status} · ${v.num} obstacle(s) · scale ${v.scale}: ",
+                "état ${v.status} · ${v.num} obstacle(s) · échelle ${v.scale} : ",
+            )
+            extras = extras.copy(
+                obstacleMessages = extras.obstacleMessages + 1,
+                lastObstacles = (header + v.obstaclesList.take(6).joinToString(" | ") { o -> "label ${o.label} ×${o.num} " +
                     o.pointsXList.zip(o.pointsYList).take(4).joinToString(" ") { (x, y) -> "($x, $y)" } }).take(MAX_TEXT))
         }
         walk(message, "LubaMsg", now)
@@ -296,7 +305,8 @@ class SensorProbe {
         if (sys.hasSystemTardStateTunnel() && sys.systemTardStateTunnel.tardStateDataCount > 0) {
             val data = sys.systemTardStateTunnel.tardStateDataList
             noteArray(tr("State tunnel (26)", "Tunnel d'état (26)"), data)
-            // PyMammotion RapidState (tunnel 26, ≈ 4 Hz during a task according to PyMammotion; not received over BLE on 2026-10-18..20, native return included): index 16 = fuse_status (bits 8-15) and vision_state (bits 24-31).
+            // PyMammotion RapidState (tunnel 26, ≈ 4 Hz during a task according to PyMammotion; not received over BLE
+            // on 2026-10-18..20, native return included): index 16 = fuse_status (bits 8-15) and vision_state (bits 24-31).
             data.getOrNull(16)?.let { v -> extras = extras.copy(fuseStatus = ((v and 0xFF00L) shr 8).toInt(), visionState = ((v and 0xFF000000L) shr 24).toInt()) }
         }
         if (sys.hasSystemTmpCycleTx() && sys.systemTmpCycleTx.cycleTxDataCount > 0)

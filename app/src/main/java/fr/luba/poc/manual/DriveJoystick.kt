@@ -178,8 +178,18 @@ fun AxisJoystick(value: Float, vertical: Boolean, enabled: Boolean, onChange: (F
             Icon(Icons.Rounded.KeyboardArrowUp, null, Modifier.align(Alignment.TopCenter).padding(top = endPadding).size(22.dp), tint = tint(value < -Joystick.DEAD_ZONE))
             Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.align(Alignment.BottomCenter).padding(bottom = endPadding).size(22.dp), tint = tint(value > Joystick.DEAD_ZONE))
         } else {
-            Icon(Icons.AutoMirrored.Rounded.RotateLeft, null, Modifier.align(Alignment.CenterStart).padding(start = endPadding + 4.dp).size(20.dp), tint = tint(value < -Joystick.DEAD_ZONE))
-            Icon(Icons.AutoMirrored.Rounded.RotateRight, null, Modifier.align(Alignment.CenterEnd).padding(end = endPadding + 4.dp).size(20.dp), tint = tint(value > Joystick.DEAD_ZONE))
+            Icon(
+                Icons.AutoMirrored.Rounded.RotateLeft,
+                null,
+                Modifier.align(Alignment.CenterStart).padding(start = endPadding + 4.dp).size(20.dp),
+                tint = tint(value < -Joystick.DEAD_ZONE),
+            )
+            Icon(
+                Icons.AutoMirrored.Rounded.RotateRight,
+                null,
+                Modifier.align(Alignment.CenterEnd).padding(end = endPadding + 4.dp).size(20.dp),
+                tint = tint(value > Joystick.DEAD_ZONE),
+            )
         }
         if (!enabled) Icon(Icons.Rounded.Lock, null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.9f))
     }

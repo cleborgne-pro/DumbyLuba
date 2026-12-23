@@ -36,7 +36,7 @@ fun FirstMowingCard(items: List<ChecklistItem>, onOpen: (SetupTarget) -> Unit, o
     val doneCount = items.count { it.done }
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.Surface, border = BorderStroke(1.dp, colors.Hairline)) {
         Column(Modifier.padding(Dimens.Lg), verticalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-            Text(tr("BEFORE THE FIRST MOWING", "AVANT LA PREMIÈRE TONTE"), style = EyebrowStyle, color = colors.TextTertiary)
+            Text(tr("Before the first mowing", "Avant la première tonte"), style = EyebrowStyle, color = colors.TextTertiary)
             Text(tr("$doneCount of ${items.size} steps done", "$doneCount étapes sur ${items.size} faites"), style = MaterialTheme.typography.titleMedium)
             LubaProgress(doneCount.toFloat() / items.size, Modifier.fillMaxWidth().clip(CircleShape))
             items.forEach { item ->

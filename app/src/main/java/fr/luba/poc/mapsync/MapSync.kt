@@ -167,10 +167,21 @@ object MapSyncPlanner {
             }
         }
         val warnings = buildList {
-            if (action == SyncAction.REPLACE && kind == SyncKind.ZONE) add(tr("Recorded again in full: the robot gives it a new identifier, Mammotion schedules of this zone must be set again",
-                "Réenregistrée en entier : le robot lui donne un nouvel identifiant, les plannings Mammotion de cette zone sont à refaire"))
-            if (kind == SyncKind.ZONE) add(tr("Ends ${(TRACE_MARGIN_M * 100).toInt()} cm inside the corrected outline (safety margin of the moves), corners rounded like the border laps",
-                "Finit ${(TRACE_MARGIN_M * 100).toInt()} cm en retrait du contour corrigé (marge de sécurité des déplacements), angles arrondis comme les tours de bordure"))
+            if (action == SyncAction.REPLACE && kind == SyncKind.ZONE) add(
+                tr(
+                    "Recorded again in full: the robot gives it a new identifier, Mammotion schedules of this zone must be set again",
+                    "Réenregistrée en entier : le robot lui donne un nouvel identifiant, les plannings Mammotion de cette zone sont à refaire",
+                ),
+            )
+            if (kind == SyncKind.ZONE) {
+                val marginCm = (TRACE_MARGIN_M * 100).toInt()
+                add(
+                    tr(
+                        "Ends $marginCm cm inside the corrected outline (safety margin of the moves), corners rounded like the border laps",
+                        "Finit $marginCm cm en retrait du contour corrigé (marge de sécurité des déplacements), angles arrondis comme les tours de bordure",
+                    ),
+                )
+            }
         }
         val trace = try { trace(kind, shape.points, robot) } catch (e: IllegalArgumentException) {
             return SyncItem(key, action, kind, title, detail, shape.points, previous, ids, emptyList(), e.message, warnings)

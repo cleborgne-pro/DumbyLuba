@@ -16,6 +16,10 @@ class Blufi {
   static std::vector<Bytes> fragment(const Bytes &payload, int mtu);
   // Copy of [templ] with the next sequence byte.
   Bytes forWrite(const Bytes &templ);
+  // The frame just numbered by forWrite was not sent (refused by the Bluetooth stack before it left): its sequence
+  // number goes to the next frame. A gap would make the robot drop every later frame of the connection, the STOP
+  // included (audit of 2026-11-05, item 3; Blufi.withdraw in the app).
+  void withdraw() { tx_ = (tx_ - 1) & 255; }
   // The next frame sent will follow sequence [seq], already written by another sender.
   void continueAfter(int seq) { tx_ = seq & 255; }
   int lastTx() const { return tx_; }

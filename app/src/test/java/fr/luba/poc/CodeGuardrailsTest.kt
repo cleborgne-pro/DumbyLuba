@@ -117,6 +117,21 @@ class CodeGuardrailsTest {
             "under $MAX_FUNCTION_LINES lines):\n" + shrunk.joinToString("\n"), emptyList<String>(), shrunk)
     }
 
+    @Test fun longLinesOnlyGoDown() {
+        // max_line_length of .editorconfig, which the reduced ktlint rule set does not check; import lines cannot be wrapped.
+        val counts = files.associate { file ->
+            file.relativeTo(sources).path to file.readLines().count { it.length > MAX_LINE_LENGTH && !it.startsWith("import ") && !it.startsWith("package ") }
+        }.filterValues { it > 0 }
+        val grown = counts.filter { (path, lines) -> lines > (LONG_LINES[path] ?: 0) }
+            .map { (path, lines) -> "$path: $lines lines over $MAX_LINE_LENGTH characters, ceiling ${LONG_LINES[path] ?: 0}" }
+        assertEquals("Lines over $MAX_LINE_LENGTH characters (.editorconfig): wrap the new ones (docs/CODE_GUIDELINES.md):\n" + grown.joinToString("\n"),
+            emptyList<String>(), grown)
+        val shrunk = LONG_LINES.filter { (path, ceiling) -> (counts[path] ?: 0) < ceiling }
+            .map { (path, ceiling) -> "$path: ${counts[path] ?: 0} lines, ceiling $ceiling" }
+        assertEquals("These files have fewer long lines: lower their ceiling in CodeGuardrailsTest.LONG_LINES (remove the entry at 0):\n" +
+            shrunk.joinToString("\n"), emptyList<String>(), shrunk)
+    }
+
     /**
      * Name and length of each function: from its `fun` line to the last line indented deeper, or to its closing
      * bracket at the same indentation. Indentation rather than braces: braces inside strings do not count. The line
@@ -156,8 +171,8 @@ class CodeGuardrailsTest {
         )
 
         const val NON_NULL_ASSERTIONS = 0
-        const val THREAD_SLEEPS = 7
-        const val INLINE_LIBRARY_NAMES = 17
+        const val THREAD_SLEEPS = 0
+        const val INLINE_LIBRARY_NAMES = 2
 
         /** Limit of a new file (lines, imports excluded). */
         const val MAX_FILE_LINES = 800
@@ -165,26 +180,19 @@ class CodeGuardrailsTest {
         /** Limit of a new function (lines). */
         const val MAX_FUNCTION_LINES = 150
 
+        /** Limit of a line (characters), as max_line_length of .editorconfig. */
+        const val MAX_LINE_LENGTH = 180
+
         /** Functions already longer ("file#name", longest of that name in the file): their length is a ceiling. */
-        val LONG_FUNCTIONS = mapOf(
-            "fr/luba/poc/ble/RouteOrchestrator.kt#startRoute" to 167,
-            "fr/luba/poc/map/CoveragePlanner.kt#plan" to 638,
-            "fr/luba/poc/map/MapScreen.kt#MapScreenContent" to 543,
-            "fr/luba/poc/map/MapCorrectionEditor.kt#MapCorrectionEditor" to 432,
-            "fr/luba/poc/ble/NavigationRunner.kt#runMapNavTest" to 347,
-            "fr/luba/poc/planning/AutomaticPlanner.kt#plan" to 264,
-            "fr/luba/poc/autonomy/LegRunner.kt#followPath" to 241,
-            "fr/luba/poc/map/BorderTypeEditor.kt#BorderTypeEditor" to 235,
-            "fr/luba/poc/ble/RouteOrchestrator.kt#followPath" to 223,
-            "fr/luba/poc/planning/LocalMowingOrder.kt#schedule" to 215,
-        )
+        val LONG_FUNCTIONS = emptyMap<String, Int>()
 
         /** Files already larger: their size is a ceiling, lowered as they shrink. */
-        val LARGE_FILES = mapOf(
-            "fr/luba/poc/ble/RobotBle.kt" to 1976,
-            "fr/luba/poc/ble/RouteOrchestrator.kt" to 1920,
-            "fr/luba/poc/simulation/Simulation.kt" to 879,
-            "fr/luba/poc/ble/NavigationRunner.kt" to 917,
-        )
+        val LARGE_FILES = emptyMap<String, Int>()
+
+        /**
+         * Files with lines over [MAX_LINE_LENGTH] characters (imports excluded) and their count: a ceiling each, lowered
+         * as lines are wrapped, the entry removed at 0. A file not listed may not have any.
+         */
+        val LONG_LINES: Map<String, Int> = emptyMap()
     }
 }

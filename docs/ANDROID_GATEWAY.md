@@ -19,8 +19,10 @@ Fold (planning, tracking, safety)  ── Wi-Fi TCP 8766 ──  Redmi A1 (on th
   "Release the robot" on the same page hands the robot back to other phones / the Mammotion app.
 - The Fold **attaches** to this link: it connects immediately if the Redmi already holds the
   robot. The gateway numbers the BluFi frames itself (sequence byte rewritten), which
-  forms a single sequence across its own frames and those of successive pilots; an arriving pilot
-  only receives notifications starting from the beginning of a message.
+  forms a single sequence across its own frames and those of successive pilots; a frame the Bluetooth
+  stack refuses never leaves and gives its number to the next frame (a gap made the robot drop every
+  later frame, the safety STOP included); an arriving pilot only receives notifications starting
+  from the beginning of a message.
 - The gateway **decides no command**: it writes to FF01 the BluFi frames the
   Fold prepared and returns the FF02 notifications, one GATT operation at a time, with the
   actual write confirmation. The Fold keeps the same planning, the same geometric
@@ -32,8 +34,12 @@ Fold (planning, tracking, safety)  ── Wi-Fi TCP 8766 ──  Redmi A1 (on th
   not even the PING sent every 250 ms) or if the Wi-Fi connection drops without a deliberate
   close, the Redmi itself writes, continuing the BluFi sequence: blades OFF if
   they may be spinning (ON command not followed by OFF, or non-zero blade bits in the
-  telemetry), then zero speed — each frame confirmed by GATT. The Bluetooth link is
-  kept. If a fragmented message is in progress (map read), no frame can be
+  telemetry, or a robot notification the gateway failed to read: see below), then zero speed — each frame
+  confirmed by GATT. The Bluetooth link is kept. A notification the telemetry reducer or the autonomous
+  tracking's listener fails on (`GatewaySafety.notified`, no known input does) is no longer dropped silently: it is
+  counted, the gateway log says "Safety reducer: Telemetry reading failed: blades treated as turning (error)" once per
+  robot link, the pilot's log gets `gateway_telemetry_failure`, and until the robot link is opened again the blades
+  count as possibly turning, so the safety stop starts with blades OFF. If a fragmented message is in progress (map read), no frame can be
   injected: the link is closed (reconnection afterwards) and the stop is reported as "not guaranteed".
   A deliberate departure of the Fold (disconnection, STOP already sent) adds no frame.
 - **Gateway stopped while piloting** (**Stop** button, **Stop the gateway** in the notification, role
@@ -49,16 +55,19 @@ Fold (planning, tracking, safety)  ── Wi-Fi TCP 8766 ──  Redmi A1 (on th
   the gateway hands over the result of the stop it wrote in the meantime (`gateway_emergency_stop` in the
   log): "STOP written by the gateway … (HH:MM:SS) — confirmed by GATT, check the physical stop", or a
   critical alert if the stop could not be confirmed. Delivered only once.
-- One pilot session at a time; a second phone receives "Gateway busy with another pilot", shown as a refusal
-  from the gateway (reachable), not as a Wi-Fi drop. The gateway logs "Connection of … refused: a pilot is already
-  connected (…)".
+- One pilot session at a time, given only once the code is proved: a host of the network that connects
+  without the code no longer keeps the pilot out. A second phone receives "Gateway busy with another pilot",
+  shown as a refusal from the gateway (reachable), not as a Wi-Fi drop, and the pilot retries; so does a phone
+  whose handshake comes while 4 others run, or while another one from its address runs. The gateway logs
+  "Connection of … refused: a pilot is already connected or connecting (…)".
 - **Same phone reconnecting**: if it comes back (Wi-Fi dropped for a moment) while its old session is
   ending (2 s silence then safety stop), the gateway makes it wait (PING, 8 s at most) instead of
   refusing it, then accepts it.
 - The robot requested by the Fold (address and name) is remembered by the gateway, which reconnects to it after a
   Redmi restart.
 - Authentication: random challenge from the gateway, HMAC-SHA256 response from the **six-digit
-  code** shown on the Redmi (never sent in clear), at most 5 wrong attempts per minute.
+  code** shown on the Redmi (never sent in clear), at most 5 wrong attempts per minute and per address (the
+  wrong codes of another host no longer lock the pilot out).
   Traffic is not encrypted: for the home Wi-Fi only.
 - Automatic discovery: mDNS announcement `_dumbyluba._tcp`; the address found is remembered
   and tried first.
@@ -72,7 +81,8 @@ orange with a ⚠ when needed) and in detail in Service → Wi-Fi gateway (**Gat
 temperature, Wi-Fi, Thermal, Screen, Battery saver, Battery exemption); the gateway also shows its own health in
 Service → Wi-Fi gateway ("Health of this phone (reported to the pilot)"). Warning conditions: battery < 25 % and not
 charging ("very low" below 15 %), overheating (thermal ≥ moderate, otherwise battery ≥ 45 °C), Wi-Fi ≤ −70 dBm,
-battery saver on, app not exempt from battery optimization. An unknown Wi-Fi signal (Android reports −127 dBm) and an
+battery saver on, app not exempt from battery optimization, robot telemetry the gateway failed to read (count since the
+gateway started, field 14 of the frame, after the tilt; without tilt its slots carry an age of −1). An unknown Wi-Fi signal (Android reports −127 dBm) and an
 unknown battery level are shown as "unknown", not as a measurement (0.65.1). Without a recent health state, the group
 says "No information received: gateway not contacted yet.", "Gateway reachable; health state not received yet." or
 "Gateway unreachable: …". Each state received is also
@@ -205,6 +215,7 @@ new reason. Resuming remains manual, from the saved progress.
 
 JVM tests in `app/src/test/java/fr/luba/poc/gateway/`. `GatewayTest`: HMAC proof and rate limiting, BluFi sequence continuity of the stop
 frames, blades OFF at the commanded height, refusal to inject in the middle of a fragmented message,
+`GatewaySafetyFailureTest` (reducer and listener failures counted, sent in the health frame, blades OFF in the stop),
 full tunnel over local sockets (writes, notifications, RSSI), deliberate close without
 an added stop, stop on a silent pilot and on a dropped socket, stop written before closing when the gateway stops,
 retry delay after an unanswered connection, same phone reconnecting while its previous session

@@ -1,6 +1,5 @@
 package fr.luba.poc.simulation
 
-import fr.luba.poc.map.*
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit

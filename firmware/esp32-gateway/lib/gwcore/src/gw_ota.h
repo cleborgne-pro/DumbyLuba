@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <string>
 
+#include "gw_protocol.h"
+
 namespace gw {
 namespace ota {
 
@@ -46,6 +48,22 @@ class NonceBook {
  private:
   std::string pending_;
   uint32_t issuedMs_ = 0;
+};
+
+enum class ProofCheck { ACCEPTED, TOO_MANY_WRONG, BAD_NONCE, WRONG_CODE };
+
+// Proof of an update request: single-use nonce, then the code proof. Wrong proofs are limited like the pilot's HELLO
+// (gw::proto::AttemptLimiter, 5 in 60 s): without it, GET /ota/nonce then POST /ota tried the six-digit code in a
+// loop, and the code found gives the pilot role and the flashing of any image.
+class ProofGate {
+ public:
+  void issue(const std::string &nonce, uint32_t nowMs) { nonces_.issue(nonce, nowMs); }
+  // [expected]: proof computed by the gateway for [nonce]; [auth]: proof received.
+  ProofCheck check(const std::string &nonce, const std::string &expected, const std::string &auth, uint32_t nowMs);
+
+ private:
+  NonceBook nonces_;
+  proto::AttemptLimiter wrong_;
 };
 
 // Constant-time comparison of two hexadecimal strings (case-insensitive).

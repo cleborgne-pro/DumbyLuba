@@ -84,7 +84,8 @@ returning the outcome: a robot standing still out of Wi-Fi range never has its b
 - **The pilot takes back control with any write**: a `WRITE` frame from the pilot during tracking interrupts it
   first (the Fold, for its part, announces its stop with `LEG_ABORT` before any stop command).
 - **Deliberate departure** of the pilot (link closed): tracking is interrupted, robot stopped. **Wi-Fi drop**: tracking continues.
-- **No pilot for more than 20 min**: safety stop (`GatewayAutonomy.ORPHAN_LIMIT_MS`).
+- **No pilot for more than 20 min**: safety stop (`GatewayAutonomy.ORPHAN_LIMIT_MS`), measured on the monotonic clock: a
+  wall clock set back by the network time does not delay it.
 - **Battery of the phone mounted on the robot** below 5 % and not charging (`GatewayHealth.CUTTING_MIN_BATTERY` = 4 %): blades
   forbidden (a cutting range stops or is not started). Moves with blades OFF, including the return to base, remain
   allowed down to 0 %: if the Redmi shuts down, the BLE link drops and the robot stops by itself.

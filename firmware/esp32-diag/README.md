@@ -56,7 +56,7 @@ Alternatively, on the serial console: `wifi NAME|PASSWORD`.
    `uptime_s` must keep counting and `reset_reason` stay unchanged; `vin_present` goes to `false`.
 3. **Low power**: on battery, `ble off` + `ps max` for 5 min: the board must stay reachable (the
    kept-on output prevents the IP5306 from cutting off).
-4. **Dock charging**: 5 V brought to the USB-C by the dock contacts (enclosure blades on the plates): `vin_present`
+4. **Dock charging**: 5 V brought to the USB-C by the wireless receiver of the enclosure (robot docked): `vin_present`
    goes to `true`.
 
 ## Observed on 2026-10-12 (board on USB, no battery)
@@ -66,5 +66,5 @@ Alternatively, on the serial console: `wifi NAME|PASSWORD`.
 - Access point open, Bluetooth active: 13 to 15 devices seen per scan, LUBA not visible
   (held by the Redmi).
 - Commands `ble off`, `ps none`, `ps min`, `ble on` run without a restart.
-- Not checked: connection to the home Wi-Fi (credentials to enter), latency, running on battery, charging through the dock contacts.
+- Not checked: connection to the home Wi-Fi (credentials to enter), latency, running on battery, charging through the wireless receiver.
 - `temp_c_indicatif`: the internal sensor of the classic ESP32 is unreliable, the value is indicative only.

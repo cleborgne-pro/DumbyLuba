@@ -20,20 +20,26 @@ Fold (planning, safety) ── Wi-Fi TCP 8766 ── ESP32 (on the robot) ──
   within its 12 s.
 - **Relay**: BluFi frames from the Fold written to FF01 one at a time with confirmation, sequence rewritten by
   the gateway (a single sequence with its own frames), FF02 notifications forwarded starting from the beginning
-  of a message. Each write must be confirmed within 1.5 s. Sync every 5 s when no pilot is connected.
+  of a message. Each write must be confirmed within 1.5 s. A frame the Bluetooth stack refuses before it leaves
+  (`ble_gattc_write_flat`'s own return code, no characteristic) gives its sequence number to the next frame
+  (`Blufi::withdraw`): a gap would make the robot drop every later frame, the safety stop included. A write answered
+  with an error or timed out keeps its number (whether the robot took it is unknown; to measure on the robot). Sync every 5 s when no pilot is connected.
 - **Safety stop**: Fold silent for more than 2 s, or Wi-Fi cut without an intentional close → blades OFF if they
   may be turning (ON command not followed by OFF, or blade bits in the telemetry), at the commanded or reported
   height (20 to 100 mm, every model including the H versions, as `CutHeightRange.ANY`; 60 mm if unknown), then zero
   speed, each frame confirmed; Bluetooth link kept. Fragmented message in progress: link closed, stop reported as
   "not guaranteed". The report is handed to the pilot when it comes back (`emergency_stop` event, 30 min).
-- **One session at a time**; another phone receives the protocol's busy refusal (`gw::proto::BUSY`, a fixed wire text matched by the app), shown as "Gateway busy with another pilot".
+- **One session at a time**, given once the code is proved (`gw::proto::Admission`, as the Redmi gateway): a host
+  that connects without the code no longer holds the place; at most 4 handshakes at a time, one per address. Another
+  phone receives the protocol's busy refusal (`gw::proto::BUSY`, a fixed wire text matched by the app), shown as
+  "Gateway busy with another pilot".
 - **Protocol texts** (refusals, failures, link losses, stop reports: `gw::proto::wire`): in French byte for byte, the
   same as the Android gateway's, whatever the language; the app compares some of them ("occupée", "STOP écrit") and
   translates the known ones into the pilot phone's language (`GatewayWireText`). Console, logs and web pages are in
   English. The same phone coming
   back waits for its previous session to end (PING, 8 s at most).
 - **Authentication**: random challenge, HMAC-SHA256 response with the code (never sent in clear), 5 wrong
-  attempts per minute. Unencrypted traffic: home Wi-Fi only.
+  attempts per minute and per address (those of another host no longer lock the pilot out). Unencrypted traffic: home Wi-Fi only.
 - **mDNS advertisement** `_dumbyluba._tcp` (and `_http._tcp`), instance "DumbyLuba passerelle ESP32"; status page
   `http://dumbyluba-esp32.local/` (see [Web pages](#web-pages)).
 - **Health** reported to the Fold every 5 s: battery level (T-Call: IP5306 steps 100/75/50/25/0 %, spread inside the current step from the time spent in it, see [Battery level on the T-Call](#battery-level-on-the-t-call); Olimex board: from the
@@ -78,7 +84,7 @@ The diagnostics firmware (`firmware/esp32-diag`) stays T-Call only.
 ### Olimex board: battery and wiring
 
 - Charger BL4054B (linear, 4.2 V, about 100 mA as read from the schematic) with a power path: the 5 V of either USB-C
-  port (in the enclosure, the 5 V of the dock contacts through a USB-C plug) supplies the board and charges the cell
+  port (in the enclosure, the 5 V of the wireless receiver through a USB-C plug) supplies the board and charges the cell
   beside it. **The board has no cell protection** (no over-discharge, over-current or short-circuit cut-off): use a
   **protected 18650** only. No temperature input on
   the charger: nothing stops charging in heat or frost (most cells are specified for charging between 0 and 45 °C,
@@ -357,12 +363,15 @@ DUMBYLUBA_CODE=123456 /tmp/espvenv/bin/pio run -e ota -t upload          # T-Cal
 
 1. **Challenge and proof**: `GET /ota/nonce` returns a single-use challenge (60 s) and says whether the update is
    accepted. The image is then sent to `POST /ota` with `HMAC-SHA256(code, "DumbyLuba-ota-v1" + challenge + md5)`:
-   the code is never transmitted, and the image is verified (MD5) before being activated.
+   the code is never transmitted, and the image is verified (MD5) before being activated. Like the pilot's HELLO, 5
+   wrong proofs within a minute refuse the next ones for the rest of that minute ("Wrong gateway code too many times",
+   HTTP 403), and these refusals are not written to the board's flash: the code cannot be tried in a loop.
 2. **While piloted** (the Fold holds the robot, mowing in progress): refused if the app setting
    "Updates during mowing" is off (default). When on: the gateway announces the restart to the Fold
    (`ota_begin` event), waits 3 s, closes the session with the usual safety stop (blades OFF, zero speed),
    refuses new connections, writes the image and restarts. The retained robot is reconnected automatically;
-   the Fold resumes mowing from its saved progress (6 min at most, 3 attempts).
+   the Fold resumes mowing from its saved progress (6 min at most, 3 attempts). If the Fold started an autonomous
+   tracking during those 3 s, the update is given up instead of cutting that route.
 3. **Confirmation**: the new version is only confirmed after running 60 s with Wi-Fi. If it crashes before
    that, or stays 3 min without Wi-Fi, the board rolls back to the previous version by itself.
 4. `tools/ota_upload.py` waits for the restart and then the confirmation, and exits with 0 (confirmed),
@@ -393,6 +402,10 @@ command `ota`. While writing (~12 s), the board no longer answers over Wi-Fi.
 - `/log`: journal as plain text, to find out why the board stopped or restarted by itself, on the robot, without a
   console (see [Journal](#journal)).
 - `/wifi`: network list with signal, or a typed name, and password; **Save** restarts the board on that network.
+  Unavailable while a pilot phone is connected or a route is followed autonomously (HTTP 409: the restart would cut
+  the robot link without a safety stop, the network scan blocks the board for seconds). **Save** also needs the
+  board's own access point or the 3 min pairing window opened by the button (HTTP 403 otherwise): any device of the
+  network, or a web page opened on a phone, could otherwise send the board to another network.
 - `/pair`: pairing link as JSON (`{"open":true,"link":"dumbyluba://pair?…"}`) while the window opened by the PWR
   button is open, 403 otherwise. `/status` only says whether it is open (`pairing` block), never the code.
 - `/robot/release` (POST), `/ota/nonce` and `/ota`: release and update.
@@ -453,9 +466,9 @@ goes, and every 5 min otherwise (the RTC copy is refreshed every 30 s).
   surface index, chassis envelope compared with JTS on the reference map. `test_follow` (61): path follower (curve tracking
   with the Kotlin parity vectors of `PathFollowerTest`: tangent reference, feed-forward, curve speed, exit of a curve),
   dead reckoning, return drift, slides, station exit. `test_power` (12): battery level of the Olimex board (divider,
-  conservative curve, unknown on 5 V or out of range). `test_core` (35): BluFi (splitting, reassembly, CRC, sequence loss), protobuf encoding of the stop and
+  conservative curve, unknown on 5 V or out of range). `test_core` (41): BluFi (splitting, reassembly, CRC, sequence loss, number given back), protobuf encoding of the stop and
   sync frames, blade tracking, cutting heights of every model, refusal to inject in the middle of a message, TCP
-  protocol, protocol texts identical to the Android gateway's, mower name filter, pairing link, attempt limiting.
+  protocol, protocol texts identical to the Android gateway's, mower name filter, pairing link, attempt limiting per address, admission after the code.
   The stop, blades OFF and sync bytes are identical to those of `Commands.kt` (checked by running the app's
   compiled classes).
 - `tools/gateway_client.py` plays the role of the Fold (Python standard library):

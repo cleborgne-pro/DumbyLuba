@@ -11,9 +11,9 @@ import fr.luba.poc.planning.RoutePlanning
 import fr.luba.poc.simulation.MapBase
 import fr.luba.poc.simulation.MissionTask
 import fr.luba.poc.simulation.MowingSimulation
-import fr.luba.poc.simulation.SimConfig
 import fr.luba.poc.simulation.RobotRoute
 import fr.luba.poc.simulation.RouteIntent
+import fr.luba.poc.simulation.SimConfig
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

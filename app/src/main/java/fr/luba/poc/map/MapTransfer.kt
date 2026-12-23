@@ -106,7 +106,10 @@ class MapTransfer(private val syncType: Int = 2, initialStation: MapStation? = n
         val fields = mapOf("subMessage" to kind, "sender" to message.sender.name, "receiver" to message.rcver.name,
             "msgAttr" to message.msgattr.name, "navFrames" to navFrames)
         if (navNotices >= MAX_NAV_NOTICES) return
-        if (!handled) { navNotices++; note("map_nav_unhandled", tr("Navigation message not handled by the map reading: $kind", "Message de navigation non traité par la lecture de carte : $kind"), fields) }
+        if (!handled) {
+            navNotices++
+            note("map_nav_unhandled", tr("Navigation message not handled by the map reading: $kind", "Message de navigation non traité par la lecture de carte : $kind"), fields)
+        }
         else if (seen == 0) { navNotices++; note("map_nav_rx", tr("First navigation message $kind of the reading", "Premier message de navigation $kind de la lecture"), fields) }
     }
 
@@ -133,7 +136,11 @@ class MapTransfer(private val syncType: Int = 2, initialStation: MapStation? = n
                     hashList = roots.values.flatMap { it.dataCoupleList }.distinct()
                     hashSet = hashList.toHashSet()
                     if (hashList.size > 1024) throw LimitException(tr("Map too large: ${hashList.size} elements", "Carte trop volumineuse : ${hashList.size} éléments"))
-                    note("map_hash_list", tr("${hashList.size} map elements announced", "${hashList.size} éléments de carte annoncés"), mapOf("elements" to hashList.size, "frames" to total))
+                    note(
+                        "map_hash_list",
+                        tr("${hashList.size} map elements announced", "${hashList.size} éléments de carte annoncés"),
+                        mapOf("elements" to hashList.size, "frames" to total),
+                    )
                     out.addAll(next(commands))
                 }
             }
@@ -180,7 +187,9 @@ class MapTransfer(private val syncType: Int = 2, initialStation: MapStation? = n
         val bucket = frames.getOrPut(f.hash) { mutableMapOf() }
         // The robot restarted the element with other metadata (asked again): the new series replaces the old one.
         if (bucket.values.any { it.totalFrame != f.totalFrame || it.type != f.type }) bucket.clear()
-        if (frames.values.sumOf { values -> values.values.sumOf { it.dataCoupleCount } } + f.dataCoupleCount > 100000) throw LimitException(tr("Map too large", "Carte trop volumineuse"))
+        if (frames.values.sumOf { values -> values.values.sumOf { it.dataCoupleCount } } + f.dataCoupleCount > 100000) {
+            throw LimitException(tr("Map too large", "Carte trop volumineuse"))
+        }
         bucket[f.currentFrame] = f
         if (f.hash == current) deadline = clock() + frameTimeoutMs
         if (complete(f.hash)) {
@@ -197,8 +206,11 @@ class MapTransfer(private val syncType: Int = 2, initialStation: MapStation? = n
         if (f.result != 0) return out
         // The content never changes the reading progress below, nor stops it.
         try { keepDrawing(f) } catch (e: RuntimeException) {
-            if (drawingNotices++ < 40) note("map_drawing_error", tr("Drawing frame content skipped: ${e.javaClass.simpleName}", "Contenu de trame de motif ignoré : ${e.javaClass.simpleName}"),
-                mapOf("hash" to f.dataHash, "frame" to f.currentFrame, "totalFrames" to f.totalFrame))
+            if (drawingNotices++ < 40) note(
+                "map_drawing_error",
+                tr("Drawing frame content skipped: ${e.javaClass.simpleName}", "Contenu de trame de motif ignoré : ${e.javaClass.simpleName}"),
+                mapOf("hash" to f.dataHash, "frame" to f.currentFrame, "totalFrames" to f.totalFrame),
+            )
         }
         if (!rootsComplete) return out
         // A drawing tile tied to the element being read (its parent) is progress of that element.
@@ -303,7 +315,11 @@ class MapTransfer(private val syncType: Int = 2, initialStation: MapStation? = n
                 return emptyList()
             }
             rootAttempts++
-            note("map_hash_list_retry", tr("Element list asked again", "Liste des éléments redemandée"), mapOf("attempt" to rootAttempts, "framesReceived" to roots.size, "totalFrames" to total))
+            note(
+                "map_hash_list_retry",
+                tr("Element list asked again", "Liste des éléments redemandée"),
+                mapOf("attempt" to rootAttempts, "framesReceived" to roots.size, "totalFrames" to total),
+            )
             deadline = clock() + requestTimeoutMs
             return listOf(commands.sync(syncType = syncType), commands.mapHashes())
         }
@@ -312,8 +328,14 @@ class MapTransfer(private val syncType: Int = 2, initialStation: MapStation? = n
         val expected = frames[h]?.values?.firstOrNull()?.totalFrame
         if (attempts >= maxAttempts) {
             abandoned.add(h)
-            note("map_element_abandoned", tr("Element ${index(h)}/${hashList.size} without answer after $attempts requests: left out", "Élément ${index(h)}/${hashList.size} sans réponse après $attempts demandes : ignoré"),
-                mapOf("index" to index(h), "hash" to h, "attempts" to attempts, "framesReceived" to received, "totalFrames" to expected))
+            note(
+                "map_element_abandoned",
+                tr(
+                    "Element ${index(h)}/${hashList.size} without answer after $attempts requests: left out",
+                    "Élément ${index(h)}/${hashList.size} sans réponse après $attempts demandes : ignoré",
+                ),
+                mapOf("index" to index(h), "hash" to h, "attempts" to attempts, "framesReceived" to received, "totalFrames" to expected),
+            )
             return next(commands)
         }
         note("map_element_retry", tr("Element ${index(h)}/${hashList.size} asked again", "Élément ${index(h)}/${hashList.size} redemandé"),
@@ -322,7 +344,14 @@ class MapTransfer(private val syncType: Int = 2, initialStation: MapStation? = n
     }
 
     fun snapshot(): RobotMap {
-        val shapes = frames.mapNotNull { (h, fs) -> val first = fs.values.first(); if (fs.size != first.totalFrame) null else MapShape(h, first.type, fs.toSortedMap().values.flatMap { it.dataCoupleList }.map { Point(it.x.toDouble(), it.y.toDouble()) }, first.nameTime.name) }
+        val shapes = frames.mapNotNull { (h, fs) ->
+            val first = fs.values.first()
+            if (fs.size != first.totalFrame) null
+            else {
+                val points = fs.toSortedMap().values.flatMap { it.dataCoupleList }.map { Point(it.x.toDouble(), it.y.toDouble()) }
+                MapShape(h, first.type, points, first.nameTime.name)
+            }
+        }
         val uninterpreted = shapes.filter { it.kind == ShapeKind.UNKNOWN }.map { it.type }.distinct().sorted()
         val empty = withoutBoundary.count { it.value == EMPTY }
         val done = rootsComplete && abandoned.isEmpty() && empty == 0 && hashList.all(::done)

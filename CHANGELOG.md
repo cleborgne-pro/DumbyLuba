@@ -1689,3 +1689,235 @@ continuous after a stop). Acute corners slanted more than about 40° still pivot
 (`tools/planner-sweeps.sh`, version number left out), so the publication no longer runs them a second time on the same
 sources; the publication runs its tests on 2 processes instead of 4 and reuses the gateway firmware files of the
 previous release when the firmware did not change.
+
+Version 1.20.0 (190): **Robot tab redesign, cumulative real coverage, security audit fixes, community PRs #6–#10, and codebase modularization**. Aliyun cloud quota handling, quieter UI and startup intro, guaranteed STOP paths, slip run-up retry, map sync STOP handling, camera keep-alive fix, map headlamp switch, camera window left edge, stale lift filter and optional brief-lift resume, Pause button on the mowing bar, `MapRouteCanvas` static caching, and ESP32 gateway firmware `gateway-0.6.1` (hardened `/wifi` and OTA proofs, post-code admission, BluFi sequence recovery, modular split).
+
+**Older Aliyun cloud within its quota**: on a LUBA 1 (DumbyLuba#3, 2026-11-03) the cloud map stayed at "0/8 elements
+read" and every attempt, even a short account reading, ended on "Aliyun cloud: too many requests, next try in 60 s".
+Robots on that cloud (firmware before 1.30.25.1) have a send quota, which the app used up: two keep-alive commands every
+15 s during a reading, a map element still arriving asked again (the robot started it over from its first frame, the
+time spent waiting for a command's turn being counted as the robot's silence), and a retry every minute after a 429.
+The app now follows PyMammotion's rules: 600 commands at most in 12 h, and after a 429 no cloud command for 12 h, never
+retried sooner, both kept when the app restarts; the action ends at once on the reason ("Aliyun cloud: too many
+requests, cloud commands paused for 11 h 58 min…" or "command budget used up (600 in 12 h), next command in…"). No
+keep-alive during an Aliyun reading, the Account screen reads an Aliyun robot again only 30 min after its last account
+reading (the panel still reads it on request), and the map element timeouts count only the wait for the robot. Checked
+against a simulated cloud only. See [Mammotion account](docs/features/mammotion-account.md#older-aliyun-cloud). Tests:
+`AliyunRateLimitTest`, `AliyunCloudTest`, `ReadingClockTest`, `CloudViewModelTest`.
+
+**Robot tab**: the Device tab is now called **Robot**, and its screen is laid out again. On the Fold cover screen, the
+charging card pushed the map card and its **Start mowing** button below the screen. The battery line and the charging
+card make way for one compact vitals card, the same height charging or not: battery with its bar, the threshold that
+applies marked on it ("Return at 20 %", "Resume at 90 %"), and the RTK position. The robot photo shrinks, down to
+120 dp, so that the vitals and the map card stay in view without scrolling on a short screen; a tall phone keeps the
+full photo. On the Fold unfolded in landscape (from 600 dp wide, wider than tall), the robot sits on the left and its
+vitals and map on the right, centred in the page; unfolded in portrait, the single column stays, the large photo above
+the vitals and the map (two narrow columns stuck to the top left half of the screen empty). The map reading links move
+into the map card. See [interface](docs/features/interface.md#robot-home). Tests: `HomeScreenLayoutTest`; screenshots
+`home-fold-cover-charging`, `home-fold-unfolded`, `home-fold-unfolded-portrait` (`UiShotsAccueilTest`).
+
+**Real coverage adds up the mowings**: the Real coverage layer of the map showed only the latest mowing, so a mowing
+interrupted then started again, a zone mowed the next day or a finishing pass replaced what the earlier mowings had
+mowed (a finishing pass, targeting temporary zones, even showed everything else as gaps). The layer now adds up the
+mowings of each zone until a mowing goes to the end of its route there, after which the next mowing of that zone starts
+afresh; zones not mowed yet are left out, and "Covered x %" in the mowing bar counts the earlier mowings of the cycle.
+At launch the layer is rebuilt from the recorded tracks. The task detail still shows the coverage of that mowing alone.
+See [map → real coverage layer](docs/features/map.md#real-coverage-layer). Tests: `CumulativeCoverageTest`.
+
+**Quieter interface**: green, the brand colour, now marks only what matters. Section titles are in sentence case
+("Route mode", "My map") instead of spaced capitals; the map action bar keeps green for Mow alone, Manual, History and
+Map turning neutral instead of blue, orange and purple; setting values (cutting height, speed, margin…) are in the text
+colour instead of blue next to the green sliders; a ticked check row no longer turns green, the tick shows the state;
+the Optimized route tile loses its sparkle. STOP and EMERGENCY STOP keep their capitals. Layout, wording and features
+are unchanged. See [interface inspired by the Mammotion app](docs/UI_MAMMOTION.md#quieter-chrome-2026-11-03). Tests:
+`GatewayPanelTest`, `HistoryComposeTest`; screenshots refreshed.
+
+**New startup intro and a refinement pass**: the intro after the splash screen now picks up exactly where the system
+splash leaves the mascot, same size and place, so the hand-over no longer jumps. The mascot rises, the name and "Your
+garden, simply." come in under it, and a mower pass stripes the lawn across the bottom of the screen, about 1.3 s in
+all; a tap anywhere still skips it, and the "Tap to continue" prompt is gone since the intro never waits. Across the
+screens: on a tall phone the Robot tab keeps the vitals and the map card at the bottom, within thumb reach, with the
+robot centred above them instead of an empty band at the bottom; the route preview figures and the setup assistant
+choices are on neutral tiles instead of pale green ones; every setting row starts with the same neutral icon tile;
+group titles sit closer to their own card; small titles lose their negative letter spacing; the mowing replay uses the
+app's slider. See [identity](docs/BRANDING.md) and [interface](docs/UI_MAMMOTION.md#refinement-pass-and-new-intro-2026-11-04).
+Tests: `DumbyIntroTest`, `HomeScreenLayoutTest`; screenshots refreshed.
+
+**STOP always written** (audit of 2026-11-05): several paths could leave the robot without its zero-speed STOP.
+After a Bluetooth write that failed, was refused or timed out, the STOP queued by the failure waited behind the failed
+write until the link was closed, so it was never sent; it is now tried right away, and a refused frame gives its
+sequence number to the next one so the robot does not drop the frames that follow. An activity purging its own
+commands could also drop a STOP still waiting to be written, after which every stop of that connection did nothing;
+the stop sequence now survives purges, a motion setpoint sent while it waits is refused, and a STOP that was lost is
+queued again. A stop that keeps the link open (robot error, lift) now ends the frontal border test and the
+collision-lock back-off, which went on driving behind it. A STOP pressed while a route waited for a robot protection
+to clear no longer leaves the link stuck in "Closing" without a STOP. The global STOP cancels the automatic resumes
+still waiting (gateway update, recharge with the gateway lost, rain return), which could restart the mowing after a
+reconnection. On the map, the global STOP bar and the screen kept on now also cover the frontal border test, the
+command cutoff test, the back-offs, the Mammotion return and the cutting height sequence; the frontal border test
+stops when the app goes to the background. See [safety](docs/features/safety.md#global-stop) and
+[interface](docs/features/interface.md#global-stop-bar). Tests: `StopSequenceTest`, `RobotBleStopPathTest`,
+`BorderFrontalBenchTest`, `RobotBleDockResumeTest`, `RobotShellUiTest`, `ProtocolTest`.
+
+**ESP32 gateway: Wi-Fi page and updates hardened** (audit of 2026-11-05): saving a network on `/wifi` restarted the
+board at once, without authentication and even while the Fold piloted the robot or the gateway followed a route on its
+own, so any device of the Wi-Fi (or a web page opened on a phone) could cut the robot link without a safety stop. The
+page is now refused while a pilot is connected or a route is followed (its network scan also blocked the board for
+seconds), and saving needs the board's access point or the 3 min pairing window opened by its button. Wrong code proofs
+of an update are limited like the pilot's connection (5 per minute) instead of letting the six-digit code be tried in
+a loop, and are no longer written to the board's flash at each try. An autonomous tracking started by the Fold during
+the 3 s announcement of an update now makes the gateway give up the update instead of restarting in the middle of the
+route. See [ESP32 gateway](firmware/esp32-gateway/README.md#web-pages). Tests: native `test_core`
+(`test_ota_proof_gate_limits_wrong_codes`, `test_wifi_page_refusal`).
+
+**STOP within reach on every screen, and safer resumes** (audit of 2026-11-05): **Resume** on an interrupted move to a
+point drove the robot again at once, without the supervision box, without the box of the section beyond the map and
+without drawing the path; it now reopens the Move to a point panel on the same destination, both boxes to tick again.
+The Charging station dialog stayed open over the STOP bar while its route drove the robot: it closes when the route
+starts, and every dialog (and the full-screen task detail) shows its own STOP while the robot may move. Folding the
+Fold, rotating or changing the language no longer reopens the notifications of a notification tapped earlier, nor
+sends the screen back to the page of the setup assistant, which stopped a running test. Explore without a robot shows
+the demo garden once instead of at every opening of the map. After two refused permission requests, Allow
+notifications opens the Android settings instead of doing nothing. An outline the robot map holds but JTS rejects
+(crossing itself, zero area) no longer crashes the Robot tab at every launch: the area is repaired or left out. The
+back-off of a route exit checks the reverse itself, never through a no-go zone or an obstacle to reach a clear pose
+behind it. See [station and moves](docs/features/station-and-moves.md), [interface](docs/features/interface.md#global-stop-bar)
+and [real mowing](docs/features/real-mowing.md#leaving-the-trajectory-back-off-and-resume). Tests: `MapPointResumeTest`,
+`DialogStopTest`, `MainActivityLaunchRequestTest`, `CoveragePlannerTest`, `DriftRecoveryTest`.
+
+
+**Firmware update only from a known idle robot** (audit of 2026-11-05): Update to X was refused only for a list of
+busy states, so an unknown state (account report not received yet), a state read long ago or a state where the robot
+drives while recording a map let the update start. It now needs a robot ready or charging, read less than 2 min ago,
+and the version check of the previously chosen robot is no longer kept when another robot is chosen. See
+[Mammotion account](docs/features/mammotion-account.md). Tests: `CloudRobotActionsTest`.
+
+**Joystick refused during a back-off** (audit of 2026-11-05): the joystick was accepted while the "Unblock" back-off
+or the collision-lock back-off drove the robot, their setpoints interleaving; it is now refused until the back-off
+ends, like during a mission or a test. See [manual control](docs/features/manual-control.md#guards). Tests:
+`RobotBleManuelTest`.
+
+**UI/UX pass over every screen**: quieter text and controls, and fewer dead ends. Body and label text no longer spreads
+its letters apart (Material's 0.25 to 0.5 sp tracking replaced by 0.1 sp). The chosen option of a segmented control
+(appearance, language, zone choice, route options, replay speed…) is a raised light thumb instead of a black pill that
+competed with the page's main button, and TalkBack reads which option is chosen. On the Robot tab the battery and RTK
+figures line up, and without a map the map card's main button reads the robot map, or connects the robot, instead of
+offering a mowing that could not start. Me aligns its account, appearance and language rows with the others; Service
+says why entries are greyed without a robot; the Map sheet says when the local corrections are available. "Joystick
+ready" no longer contradicts the locked joysticks, times shown to people lose their milliseconds, and durations,
+percentages and the zone order no longer leave a lone "%" or zone name at the start of a wrapped line. See
+[interface](docs/UI_MAMMOTION.md#uiux-pass-2026-11-06). Tests: `HomeMapActionTest`, `JoystickPanelStatusTest`,
+`FormatClockTest`; screenshots refreshed.
+
+**Wheels slipping: run-up retry before an estimated obstacle**: on 2026-11-08 at 17:58 the robot slowed from 25 to
+1 cm/s within 4 s, wheels slipping on a slope, and stopped on "Presumed blockage: no translation for 3 s". The app placed
+an estimated obstacle 54 cm in front of it; with that obstacle neither the bypass nor the deferral of the segment found
+a route, and the mowing stopped at 46 % although nothing had been hit. The first stall at a place now backs off at
+least 30 cm along the trail, blades OFF, and drives the same route again with a run-up ("Back-off of 30 cm for a
+run-up"); only a second stall within 1.5 m of the same place, after 6 run-ups in the mission, or when no back-off is
+possible takes the obstacle path as before. Same rule on the Fold, through the gateway and in the obstacle simulation.
+Log event `route_stall_retry`. See [obstacles](docs/features/obstacles.md) and
+[obstacle bypass](docs/OBSTACLE_BYPASS.md). Tests: `StallRetryTest`, `RobotBleBlockageTest`, `DisturbanceBenchTest`.
+
+**Map sync and the global STOP** (audit of 2026-11-05, item 1): the global STOP closed the link before the sync
+abandoned its recording, so the record cancel was refused and the robot kept its element open in recording state; a
+protection stop (lift, robot error) kept the link and the sync went on to its next outline, then ended on "move
+refused" instead of the stop; and the global STOP bar disappeared from the map between two drives of the sync. The
+link now ends the sync itself on any stop, writes the record cancel in its stop sequence before the zero-speed STOP,
+and the STOP bar stays for the whole sync, labelled "Sync with the Mammotion app", screen kept on. The robot side of
+the sync moved out of `RobotBle.kt` (`ble/MapSyncLink.kt`). See [map sync](docs/features/map-sync.md) and
+[interface](docs/features/interface.md#global-stop-bar). Tests: `MapSyncBenchTest`, `MapSyncRunnerTest`,
+`RobotShellUiTest`.
+
+**Android gateway: no BluFi sequence gap after a refused write** (audit of 2026-11-05, item 3): a frame the Redmi's
+Bluetooth stack refused, or threw at, kept its sequence number although it never left, and the robot drops every frame
+after a gap, the gateway's safety STOP included. Its number now goes to the next frame, as on the pilot's own link
+since the audit. A write the robot answers with an error is left as it is: whether the robot took that frame is not
+known (the ESP32 gateway cannot tell either; see the audit of 2026-11-11). See
+[Android gateway](docs/ANDROID_GATEWAY.md). Tests: `GatewayTest`.
+
+**Sign-out ends a tracking through the account** (audit of 2026-11-05, item 8): signing out during a native return or a
+firmware update tracked through the Mammotion account left the tracking running with the old session; it showed itself
+active again and refused every sign-in for its 10 to 30 min. Sign-out now ends it (the return or the update goes on on
+the robot). See [Mammotion account](docs/features/mammotion-account.md). Tests: `CloudViewModelTest`.
+
+**Redmi gateway: the pilot place only after the code** (audit of 2026-11-05, item 2): the pilot place was reserved as
+soon as a host connected, before the code was proved, and wrong codes were counted for the whole gateway; any host of
+the home network could keep the pilot, and its STOP, out by connecting again and again without the code, or lock it
+out for a minute with five wrong codes. The place now goes to the first pilot that proves the code, at most 4
+handshakes run at a time (one per address), and wrong codes are counted per address. A refused pilot sees "Gateway busy
+with another pilot" and retries. The ESP32 gateway is unchanged for now. See [gateway](docs/features/gateway.md) and
+[Android gateway](docs/ANDROID_GATEWAY.md). Tests: `GatewayTest`.
+
+**Report: observed runtime and recharge keep their unit**: the "min" of the observed runtime and of the recharge time
+in a mowing report could start a wrapped line, unlike the other durations since the UI/UX pass (no-break space).
+Tests: `TaskHistoryTextTest`.
+
+**Code quality and maintainability pass (2026-12-17)**: `BladeController` keeps queued `StopSequence` frames when
+purging before blades OFF, `CloudViewModel` and `DockExitRunner` rethrow `CancellationException` before catching errors,
+all 7 `Thread.sleep` waits in `gateway/` are replaced by latches, conditions, and scheduled close callbacks, and
+deprecated Robolectric `withIntent` service test calls are replaced by direct `onStartCommand`. Structurally,
+`RobotBle` delegates message dispatch (`RobotMessageDispatcher`), shared IO/stores (`RobotPersistence`), and command
+queuing (`RobotCommandQueue`), dropping below 800 non-import lines and emptying `LARGE_FILES`; large classes in
+`auth/`, `ble/`, `autonomy/`, `gateway/`, and `ui/` are split (`CloudActionTrackers`, `CloudCameraController`,
+`RouteStartValidator`, `RouteResumeScheduler`, `RemoteLegRunner`, `MapNavRange`, `GatewayRobotAutonomy`,
+`ObstacleListPanel`, `ObstacleSimPanel`), and all non-planner lines over 180 characters are wrapped (`LONG_LINES` down
+from 165 files / 1252 lines to 56 untouched planner/map/simulation/obstacles files / 293 lines). See
+[audit of 2026-12-17](docs/AUDIT_2026-12-17.md) and [code guidelines](docs/CODE_GUIDELINES.md). Tests:
+`RobotBleStopPathTest`, `CloudViewModelTest`, `CodeGuardrailsTest`, `BilingualTextGuardTest`, `GatewayServiceTest`,
+`RelayServicesTest`.
+
+**Camera commands no longer stop mowing through the gateway** (GitHub PR #6): starting a mowing with the camera page
+or its thumbnail open sent `CAMERA_VIDEO_ON` (`vi_switch=1`) through the gateway; its Wi-Fi round trip could exceed the
+1.5 s kept for setpoints, STOP and blades and stop mowing at 0 % with a GATT timeout. Camera commands (`vi_switch`,
+`refresh_fpv`) move nothing: through the gateway they now share the 5 s keep-alive timeout and are dropped if lost in a
+Wi-Fi outage, while a direct Bluetooth link keeps the strict 1.5 s. See [camera](docs/features/camera.md). Tests:
+`KeepaliveLossTest`.
+
+**Headlamp button on the map** (GitHub PR #7): a headlamp switch in the map's right side bar (under the layers button)
+switches the robot's headlamp over the robot link (Bluetooth or gateway, local mode included), turns green once the
+robot reports it on and reads the state when the map opens (`set_car_manual_light` ids 1125/1127, `lamp_power_ctrl` 2,
+and `get_car_light(1126)`). The read-only policy accepts only this manual on/off switch (no automatic night mode, no
+brightness), and headlamp writes share the gateway keep-alive timeout so they never stop a mission. Always enabled for
+models with a headlamp (Yuka family, or any robot that has already answered a headlamp read) and once the link is ready
+on other models; off on the demo map. See [map](docs/features/map.md). Tests: `HeadlampTest`,
+`NavReceiverAcceptanceTest`.
+
+**Map camera window reaches the left edge** (GitHub PR #8): once enlarged, the camera window on the map stopped about
+56 dp short of the left edge because its original margins squeezed the drawn window while its bounds used its full
+width. The window is now measured at its own width and overflows those margins on the side opposite its anchor corner,
+so it can be moved and enlarged up to every edge of the screen. See [camera](docs/features/camera.md).
+
+**Stale lifts ignored and optional resume after a brief lift** (GitHub PR #9): lift or tilt errors dated by the robot
+before tracking started while the robot does not report itself lifted (`self_check != 14`) are logged (`lift_stale`)
+and ignored on both the pilot and the gateway (`RobotObserver`). A new opt-in switch, Smart features → **Resume after
+a brief lift** (off by default), resumes mowing once the robot is level and still for 10 s (within 2 min), deferring
+the lifted segment to the end of the mowing like a blockage (and giving it up if lifted again while retrying it), up to
+5 times per mowing and never twice at the same place before moving away; STOP (app or robot button), Pause and
+disconnection cancel it, and a refused or failed resume raises an alert. See [safety](docs/features/safety.md) and
+[mowing preparation](docs/features/mowing-preparation.md). Tests: `LiftResumeTest`, `RobotBleLiftResumeTest`.
+
+**Pause button on the mowing bar** (GitHub PR #10): the mowing bar now has a **Pause** button next to **STOP**. Pause
+stops the robot and blades with the same stop sequence, without an alarm, while keeping the robot link up and the
+progress saved so the resume panel ("Paused") continues the mowing where it stopped; **STOP** remains the full safety
+stop that closes the link. See [real mowing](docs/features/real-mowing.md). Tests: `InterruptionSummaryTest`,
+`RobotBleStopPathTest`.
+
+**Code quality and maintainability follow-up (2026-12-17)**:
+- Split the remaining 6 long functions (`CoveragePlanner.plan`, `AutomaticPlanner.plan`, `LocalMowingOrder.schedule`,
+  `MapCorrectionEditor`, `BorderTypeEditor`, and `MapScreenContent` across `MapRouteController.kt` / `MapScreen.kt`),
+  emptying `CodeGuardrailsTest.LONG_FUNCTIONS`.
+- Cached `MapRouteCanvas`'s static layer (`MapGridLayer`, `MapStaticLayer` using `Picture` + `drawWithCache` +
+  `StaticDrawHookRef`, `MapDynamicLayer`) across 5 Hz telemetry updates and pans while breaking trail segments on
+  `MissionTrail.isBreak` in `LiveGeometry.build`, and fixed `idleManualStatus` after runtime language switches.
+- Eliminated the remaining 3 Kotlin compiler warnings (`WirelessDebugKeeper`, `SweepBarProbeTest`), lowered
+  `INLINE_LIBRARY_NAMES` from 4 to 2, and wrapped all remaining > 180-char lines across `planning/`, `obstacles/`,
+  `simulation/`, and `map/` (extracting `MowingPreviewPage` and `MowingPreviewDetails` in `MowingTaskPages.kt`),
+  emptying `CodeGuardrailsTest.LONG_LINES`.
+- Split `firmware/esp32-gateway/src/robot.cpp` into `robot_internal.h`, `robot.cpp`, `robot_ble.cpp`, and
+  `robot_autonomy.cpp`, and `main.cpp` into `gateway_internal.h`, `web_pages.h`/`web_pages.cpp`, `console_cmd.h`/
+  `console_cmd.cpp`, and `main.cpp`.
+- See [audit of 2026-12-17](docs/AUDIT_2026-12-17.md), [audit of 2026-11-11](docs/AUDIT_2026-11-11.md), and
+  [code guidelines](docs/CODE_GUIDELINES.md). Tests: `JoystickPanelStatusTest`, `WirelessDebugKeeperTest`,
+  `SweepBarProbeTest`, `MapRouteCanvasCacheTest`, `LiveGeometryTest`, `CodeGuardrailsTest`, `BilingualTextGuardTest`,
+  PlatformIO `native` (249 cases), `s3lipo`, and `tcall`.

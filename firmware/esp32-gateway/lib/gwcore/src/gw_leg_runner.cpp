@@ -214,6 +214,7 @@ LegResult LegRunner::failed(const std::string &text) {
   } catch (const LegCancelled &) {
     throw;
   } catch (...) {
+    // Journal entry only: the failure result below is returned whatever happens to the event.
   }
   LegResult r;
   r.legId = spec_.legId;
@@ -304,6 +305,7 @@ int LegRunner::followPath(int from, int to, Opt<double> lastArrivalM) {
         r.env_.confirmedHeading(std::nullopt);
         if (auto s = r.slideMeter_->flush()) r.reportSlide(*s);
       } catch (...) {
+        // Destructor: an exception must not escape while the leg is unwinding.
       }
     }
   };

@@ -92,9 +92,12 @@ object CoverageEngine {
         val lns=strategy==PlannerStrategy.EXPERIMENTAL_LNS || strategy==PlannerStrategy.ADVANCED
         val c=request.config
         val baseline=try { timed("baseline_generation") {
-            MultiZonePlanner.plan(terrain.zones,terrain.holes,c.spacingM,c.marginM,mode,c.borders,
-                c.borderPasses,c.noGoPasses,terrain.obstacleDiscs,request.robot,c.boundary==BoundaryMeaning.RECORDED_TRACE,
-                request.start,c.bordersFirst,c.nearbyNoGo,progress={ _,_,_->checkpoint() },outerOffsetM=c.outerOffsetM,turnStyle=c.turnStyle,speedMps=c.speedMps,cutWidthM=c.cutWidthM).copy(localOnly=true)
+            MultiZonePlanner.plan(
+                terrain.zones, terrain.holes, c.spacingM, c.marginM, mode, c.borders,
+                c.borderPasses, c.noGoPasses, terrain.obstacleDiscs, request.robot, c.boundary == BoundaryMeaning.RECORDED_TRACE,
+                request.start, c.bordersFirst, c.nearbyNoGo, progress = { _, _, _ -> checkpoint() },
+                outerOffsetM = c.outerOffsetM, turnStyle = c.turnStyle, speedMps = c.speedMps, cutWidthM = c.cutWidthM,
+            ).copy(localOnly = true)
         } } catch (e: IllegalArgumentException) {
             val failed=CandidateResult("baseline",PlanStatus.NO_SOLUTION_FOUND,null,null,null,listOf(e.message ?: tr("Generation impossible", "Génération impossible")))
             return PlanningResult(request.hash,strategy,failed,listOf(failed),terrain.assumptions,phases,transitions.queries,transitions.hits)
@@ -111,8 +114,11 @@ object CoverageEngine {
                 candidates.add(CandidateResult("pattern-local-search",PlanStatus.NO_SOLUTION_FOUND,null,null,null,listOf(e.message ?: tr("Link refused", "Raccord refusé"))))
             }
             val selected=candidates.filter { it.valid && preservesReference(it,reference) }.minByOrNull { it.score ?: Double.POSITIVE_INFINITY } ?: reference
-            return PlanningResult(request.hash,strategy,selected,candidates.toList(),terrain.assumptions+
-                tr("Valid in the model; physical behavior not certified", "Validité dans le modèle ; comportement physique non certifié"),phases.toMap(),transitions.queries,transitions.hits)
+            return PlanningResult(
+                request.hash, strategy, selected, candidates.toList(),
+                terrain.assumptions + tr("Valid in the model; physical behavior not certified", "Validité dans le modèle ; comportement physique non certifié"),
+                phases.toMap(), transitions.queries, transitions.hits,
+            )
         }
         if (strategy != PlannerStrategy.BASELINE) {
             val floor=candidates.first().metrics?.coveredAreaM2 ?: 0.0

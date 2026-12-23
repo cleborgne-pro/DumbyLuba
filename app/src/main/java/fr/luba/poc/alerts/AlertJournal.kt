@@ -74,7 +74,10 @@ data class AlertJournal(val entries: List<AlertEntry> = emptyList(), val records
             .put("pending", JSONArray(pending.values.map { alert -> JSONObject()
                 .put("kind", alert.kind.name).put("severity", alert.severity.name).put("at", alert.at).put("detail", alert.detail).put("count", alert.count)
                 .put("robotId", alert.context.robotId).put("robotName", alert.context.robotName).put("state", alert.context.state)
-                .put("battery", alert.context.battery ?: JSONObject.NULL).put("position", alert.context.position ?: JSONObject.NULL).put("photo", alert.photo ?: JSONObject.NULL) })).toString()
+                .put("battery", alert.context.battery ?: JSONObject.NULL)
+                .put("position", alert.context.position ?: JSONObject.NULL)
+                .put("photo", alert.photo ?: JSONObject.NULL)
+            })).toString()
     }
     companion object {
         const val MAX_ENTRIES = 50
@@ -88,15 +91,31 @@ data class AlertJournal(val entries: List<AlertEntry> = emptyList(), val records
             val pending = linkedMapOf<String, RobotAlert>()
             root.optJSONArray("entries")?.let { rows -> for(i in 0 until rows.length()) entries.add(AlertEntry.fromJson(rows.getJSONObject(i))) }
             // Older journal: free-text history, converted once then rewritten in the structured format.
-            if (!root.has("entries")) root.optJSONArray("history")?.let { rows -> for(i in 0 until rows.length()) AlertEntry.parseLegacy(rows.getString(i), now)?.let(entries::add) }
+            if (!root.has("entries")) {
+                root.optJSONArray("history")?.let { rows ->
+                    for (i in 0 until rows.length()) AlertEntry.parseLegacy(rows.getString(i), now)?.let(entries::add)
+                }
+            }
             root.optJSONObject("records")?.let { rows -> rows.keys().forEach { key ->
                 val row=rows.getJSONObject(key)
                 records[key]=AlertRecord(Severity.valueOf(row.getString("severity")),row.getLong("at"),row.getInt("count"))
             } }
             root.optJSONArray("pending")?.let { rows -> for(i in 0 until rows.length()) {
                 val row=rows.getJSONObject(i)
-                val alert=RobotAlert(AlertKind.valueOf(row.getString("kind")),Severity.valueOf(row.getString("severity")),row.getLong("at"),
-                    AlertContext(row.getString("robotId"),row.getString("robotName"),row.getString("state"),if(row.isNull("battery")) null else row.getInt("battery"),if(row.isNull("position")) null else row.getString("position")),row.getString("detail"),row.getInt("count"),
+                val context = AlertContext(
+                    row.getString("robotId"),
+                    row.getString("robotName"),
+                    row.getString("state"),
+                    if (row.isNull("battery")) null else row.getInt("battery"),
+                    if (row.isNull("position")) null else row.getString("position"),
+                )
+                val alert = RobotAlert(
+                    AlertKind.valueOf(row.getString("kind")),
+                    Severity.valueOf(row.getString("severity")),
+                    row.getLong("at"),
+                    context,
+                    row.getString("detail"),
+                    row.getInt("count"),
                     if(row.isNull("photo")) null else row.getString("photo"))
                 pending[key(alert)]=alert
             } }

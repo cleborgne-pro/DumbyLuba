@@ -20,7 +20,8 @@ possible to analyze a test and attach material to a ticket.
   app's private storage. Failures, stop requests and test results are flushed to disk immediately.
 - Service hub, group **This launch**: aggregate of the current launch's log (event count, STOP requests, failures,
   link losses, last link loss time, average successful route preparation), re-read every 30 s without opening the raw
-  JSONL. A failure or a link loss leaves a warning note; the detail stays in **Logs**.
+  JSONL: the log counts it as it writes each line (`EventHealthTally`), where it used to read the whole launch log
+  back on its writer thread at each refresh. A failure or a link loss leaves a warning note; the detail stays in **Logs**.
 - Service → Logs, group **Latest events**: the last 150 events, newest first ("No events." when empty). The notes
   under it recall that the full log stays on the phone, that the ZIP archive adds the test reports, and that exports
   are anonymized.
@@ -52,9 +53,10 @@ possible to analyze a test and attach material to a ticket.
   report still gives a `telemetry` line); raw received frames (`ble_rx`) only when their message fails to decode.
   During a sensor capture every message is written. Replayed on the log of the Fold test of 2026-11-02
   (5.9 h, 37 to 70 MB/h while connected): 14 MB instead of 101 MB, 7 times less.
-- A copy (96 MB at most per launch, its latest parts kept, the last 5 launches plus the current one) is reachable over
-  ADB in the app's external folder (`Android/data/fr.luba.poc/files/diagnostics/`), for analysis without a manual
-  export. The Mammotion account screen logs in its own folders (`cloud-<id>`), kept apart: they no longer push robot
+- From Android 11, a copy (96 MB at most per launch, its latest parts kept, the last 5 launches plus the current one) is
+  reachable over ADB in the app's external folder (`Android/data/fr.luba.poc/files/diagnostics/`), for analysis without
+  a manual export. On Android 8 to 10 any app holding the storage permission can read that folder, so the raw log is
+  not copied there and the copies left by an older version are deleted at launch (audit of 2026-11-05, item 7). The Mammotion account screen logs in its own folders (`cloud-<id>`), kept apart: they no longer push robot
   launches out of the copy.
 - Test reports (`campaign-<id>.json`) are written atomically; a report still "RUNNING" when the app process ended is
   marked `INTERRUPTED_PROCESS_END_UNCONFIRMED` at the next launch.
@@ -63,11 +65,14 @@ possible to analyze a test and attach material to a ticket.
 
 The exports (except the raw archive) go through `diagnostics/LogSanitizer.kt` so that they can be attached to a
 public ticket without editing ([CONTRIBUTING](../../CONTRIBUTING.md)). One pass per export: the same robot, MAC or
-IP address gets the same pseudonym in every file of the archive.
+IP address gets the same pseudonym in every file of the archive. A first pass reads the robot fields of every file
+(`robotName`, `robot`, the name of a robot found by a scan or handed to the gateway): a robot name without a known model
+prefix (the account name of a LUBA 1, DumbyLuba#3) is then replaced everywhere it appears, free texts included.
 
 | Data | Treatment |
 |---|---|
-| Robot and RTK base names (`Luba-VSxxxx`, `Yuka-…`, `RTK-…`) | model prefix kept, rest replaced: `Luba-VS‹1›` |
+| Robot, pool cleaner and RTK base names (`Luba-VSxxxx`, `LubaMini-…`, `Yuka-…`, `Ezy-…`, `Kumar-…`, `Maston-…`, `Spino-…`, `RTK-…`, `RBS-…`) | model prefix kept, rest replaced: `Luba-VS‹1›` |
+| Robot names without a known model prefix, learned from the robot fields | replaced by `‹robot-1›`… |
 | Decoded messages (`decoded`, `mapNav`, `lastPerception`) | value of `latitude`, `longitude`, `lat`, `lon`, `rtk_base_num`, RTK credentials, Wi-Fi names and passwords, `wifi_mac`, `ip`, `gateway`, URLs, IMEI/IMSI/ICCID, APN, product and device keys, device names, user/device/account ids, tokens replaced by `"‹removed›"` |
 | Mammotion account number | `subtype` of the decoded messages (the robot echoes the account number there), `user_account` / `userAccount`, `preemptAccount`: replaced by `"‹removed›"` in a decoded message, a JSON field (number or string, at any depth) or a free text (`userAccount=…`, `subtype: …`). The app also leaves `subtype` out of the `decoded` form it writes, raw logs included, and only notes `accountEcho` (true when the robot sent a number) |
 | MAC addresses | `‹mac-1›`, `‹mac-2›`… |

@@ -62,8 +62,8 @@ data class LubaColors(
     // Floating surfaces above the map (overlays, legend, progress).
     val Overlay: Color,
 
-    // Mammotion v1.x codes: "ink" pill primary button, setting values in blue,
-    // bluish home background and coloured icons of the map action bar.
+    // Mammotion v1.x codes: "ink" pill primary button, link icons in blue (Bluetooth, gateway, account),
+    // bluish home background.
     val Ink: Color,
     val OnInk: Color,
     val Value: Color,
@@ -74,10 +74,6 @@ data class LubaColors(
     val HeroShadow: Color,
     // Thin card hairline (subtler than [Outline]).
     val Hairline: Color,
-    val ActionMow: Color,
-    val ActionManual: Color,
-    val ActionTasks: Color,
-    val ActionMap: Color,
     val Mowed: Color,
     // Moves with the blades stopped (returns, links, access, move to a point): blue dashes.
     val Transit: Color,
@@ -87,7 +83,7 @@ data class LubaColors(
 
 /** Light palette. Map taken from the current Mammotion app (screenshot of 2026-10-17): light grey background, pale
  * green zones with a green outline, solid ochre no-go zones, white routes and border loops, grey base zone. The rest
- * follows the Mammotion v1.x app (LUBA 2 AWD V6.0 manual): black pill, values in blue. */
+ * follows the Mammotion v1.x app (LUBA 2 AWD V6.0 manual): black pill. */
 val LightLubaColors = LubaColors(
     Green = Color(0xFF0FBB5E),
     GreenDark = Color(0xFF0B9A4C),
@@ -134,10 +130,6 @@ val LightLubaColors = LubaColors(
     HeroGlow = Color(0xFFFFFFFF),
     HeroShadow = Color(0x40000000),
     Hairline = Color(0xFFE9EBEE),
-    ActionMow = Color(0xFF0FBB5E),
-    ActionManual = Color(0xFF3A6CC9),
-    ActionTasks = Color(0xFFF59E0B),
-    ActionMap = Color(0xFF7A5AF8),
     Mowed = Color(0xFF0A8F5B),
     Transit = Color(0xFF2F6FE0),
     MapGrid = Color(0xFF8E99A4),
@@ -194,10 +186,6 @@ val DarkLubaColors = LubaColors(
     HeroGlow = Color(0xFF39424A),
     HeroShadow = Color(0xB3000000),
     Hairline = Color(0xFF23272B),
-    ActionMow = Color(0xFF22C76B),
-    ActionManual = Color(0xFF7FA6EE),
-    ActionTasks = Color(0xFFF5A524),
-    ActionMap = Color(0xFF9B8AFB),
     Mowed = Color(0xFF34D399),
     Transit = Color(0xFF8DB4FF),
     MapGrid = Color(0xFF6B7682),
@@ -209,6 +197,13 @@ val DarkLubaColors = LubaColors(
  * the two palettes is at the Dalvik register limit (`tools/check-dex-registers.py`: 218 registers, 222 with one more colour, threshold 224).
  */
 val LubaColors.Drawing: Color get() = if (Background.luminance() < 0.5f) Color(0xFFCE93D8) else Color(0xFF9C27B0)
+
+/**
+ * Chosen option of a segmented control: one step above its [LubaColors.SurfaceMuted] track, white in the light theme,
+ * a lighter grey in the dark one (the dark [LubaColors.Surface] is darker than the track). Outside the constructor for
+ * the same register limit as [Drawing].
+ */
+val LubaColors.SegmentThumb: Color get() = if (Background.luminance() < 0.5f) Color(0xFF2E3338) else Surface
 
 val LocalLubaColors = staticCompositionLocalOf { LightLubaColors }
 

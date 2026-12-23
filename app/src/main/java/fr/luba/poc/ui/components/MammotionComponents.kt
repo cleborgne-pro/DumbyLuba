@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +61,7 @@ import fr.luba.poc.i18n.tr
 import fr.luba.poc.ui.theme.Dimens
 import fr.luba.poc.ui.theme.EyebrowStyle
 import fr.luba.poc.ui.theme.MammotionColors
+import fr.luba.poc.ui.theme.SegmentThumb
 import kotlinx.coroutines.delay
 
 /** Positioning quality shown as in the Mammotion app (Fix / Float / Single / None). */
@@ -105,7 +107,8 @@ fun DeviceStatusPill(
     val colors = MammotionColors
     val gatewayBattery = if (gateway) rememberGatewayBattery() else null
     Surface(
-        modifier = modifier.then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+        // 40 dp tall: the touch target is brought to the 48 dp minimum.
+        modifier = modifier.then(if (onClick != null) Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = onClick) else Modifier),
         shape = CircleShape, color = colors.Overlay, contentColor = colors.TextPrimary, shadowElevation = 1.dp,
         border = BorderStroke(1.dp, colors.Hairline),
     ) {
@@ -114,8 +117,16 @@ fun DeviceStatusPill(
             Icon(when { !bluetooth -> Icons.Rounded.BluetoothDisabled; viaGateway -> Icons.Rounded.Router; else -> Icons.Rounded.Bluetooth },
                 contentDescription = when {
                     !bluetooth -> tr("Robot disconnected", "Robot déconnecté")
-                    viaGateway -> if (stale) tr("Connected via the gateway, telemetry pending", "Connecté via la passerelle, télémétrie en attente") else tr("Connected via the gateway", "Connecté via la passerelle")
-                    else -> if (stale) tr("Bluetooth connected, telemetry pending", "Bluetooth connecté, télémétrie en attente") else tr("Bluetooth connected", "Bluetooth connecté")
+                    viaGateway -> if (stale) {
+                        tr("Connected via the gateway, telemetry pending", "Connecté via la passerelle, télémétrie en attente")
+                    } else {
+                        tr("Connected via the gateway", "Connecté via la passerelle")
+                    }
+                    else -> if (stale) {
+                        tr("Bluetooth connected, telemetry pending", "Bluetooth connecté, télémétrie en attente")
+                    } else {
+                        tr("Bluetooth connected", "Bluetooth connecté")
+                    }
                 },
                 tint = when { !bluetooth -> colors.TextTertiary; stale -> colors.Warning; else -> colors.Value }, modifier = Modifier.size(18.dp))
             if (cloud) Icon(Icons.Rounded.Cloud, contentDescription = tr("Mammotion account", "Compte Mammotion"), tint = colors.Value, modifier = Modifier.size(18.dp))
@@ -203,9 +214,10 @@ fun SecondaryPillButton(text: String, onClick: () -> Unit, modifier: Modifier = 
     }
 }
 
-/** Map action bar item: coloured icon in a disc, label below (compact format). */
+/** Map action bar item: icon in a disc, label below (compact format). Only the highlighted action (Mow) takes the
+ * brand green; the others stay neutral so that it reads first. */
 @Composable
-fun ActionBarItem(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier,
+fun ActionBarItem(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
                   enabled: Boolean = true, highlighted: Boolean = false) {
     val colors = MammotionColors
     Column(
@@ -213,10 +225,10 @@ fun ActionBarItem(icon: ImageVector, label: String, tint: Color, onClick: () -> 
             .padding(vertical = 4.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Box(Modifier.size(38.dp).background(if (highlighted) tint else tint.copy(alpha = if (enabled) 0.14f else 0.06f), CircleShape),
+        Box(Modifier.size(38.dp).background(if (highlighted) colors.Green else colors.SurfaceMuted, CircleShape),
             contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp),
-                tint = if (highlighted) Color.White else if (enabled) tint else colors.TextTertiary)
+                tint = if (highlighted) Color.White else if (enabled) colors.TextSecondary else colors.TextTertiary)
         }
         Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
             color = if (enabled) colors.TextPrimary else colors.TextTertiary, textAlign = TextAlign.Center)
@@ -261,7 +273,11 @@ fun ChoiceTile(icon: ImageVector, label: String, selected: Boolean, onClick: () 
     }
 }
 
-/** Segmented control: the chosen option is an "ink" pill, like Mammotion's "Frequency". */
+/**
+ * Segmented control: the chosen option is a raised thumb on the grey track (surface, hairline, light shadow) rather
+ * than an ink pill, so that the ink pill stays the main action of the page (Next, Route preview, Start). Each option
+ * is selectable: TalkBack reads which one is chosen.
+ */
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier,
                   enabled: Boolean = true) {
@@ -270,11 +286,13 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
         Row(Modifier.padding(3.dp)) {
             options.forEach { (value, label) ->
                 val active = value == selected
-                Surface(onClick = { onSelect(value) }, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 38.dp),
-                    shape = CircleShape, color = if (active) colors.Ink else Color.Transparent) {
+                Surface(selected = active, onClick = { onSelect(value) }, enabled = enabled,
+                    modifier = Modifier.weight(1f).heightIn(min = 38.dp).semantics { role = Role.Tab },
+                    shape = CircleShape, color = if (active) colors.SegmentThumb else Color.Transparent,
+                    border = if (active) BorderStroke(1.dp, colors.Hairline) else null, shadowElevation = if (active) 1.dp else 0.dp) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (active) colors.OnInk else colors.TextSecondary, modifier = Modifier.padding(horizontal = 6.dp))
+                            color = if (active) colors.TextPrimary else colors.TextSecondary, modifier = Modifier.padding(horizontal = 6.dp))
                     }
                 }
             }
@@ -286,7 +304,8 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
 @Composable
 fun ScreenTitle(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
     Column(modifier.fillMaxWidth().padding(top = Dimens.Sm, start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
+        // Explicit colour: the tab content sits on a plain background, outside any Surface that would set it.
+        Text(title, style = MaterialTheme.typography.headlineMedium, color = MammotionColors.TextPrimary)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MammotionColors.TextSecondary)
     }
 }
@@ -323,16 +342,28 @@ fun PushedPage(
     }
 }
 
-/** Settings group: overline in spaced capitals, white card with a thin hairline. */
+/** Settings group: overline in sentence case, white card with a thin hairline. The overline sits closer to its own
+ * card than to the group above ([GROUP_TITLE_TOP] more above it), so that each title reads with its card. */
 @Composable
 fun SettingsGroup(modifier: Modifier = Modifier, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title != null) Text(title.uppercase(), style = EyebrowStyle, color = MammotionColors.TextSecondary,
-            modifier = Modifier.padding(start = 6.dp))
+        if (title != null) Text(title, style = EyebrowStyle, color = MammotionColors.TextSecondary,
+            modifier = Modifier.padding(start = 6.dp, top = GROUP_TITLE_TOP))
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MammotionColors.Surface,
             border = BorderStroke(1.dp, MammotionColors.Hairline)) {
             Column(Modifier.padding(horizontal = Dimens.Lg, vertical = Dimens.Md), verticalArrangement = Arrangement.spacedBy(Dimens.Md), content = content)
         }
+    }
+}
+
+/** Extra space above a [SettingsGroup] title, added to the gap between groups. */
+private val GROUP_TITLE_TOP = 8.dp
+
+/** Neutral square icon tile leading a setting row ([NavRow], [ToggleRow], value rows): the same column for every row. */
+@Composable
+fun RowIconTile(icon: ImageVector, modifier: Modifier = Modifier) {
+    Box(modifier.size(38.dp).background(MammotionColors.SurfaceMuted, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = MammotionColors.TextPrimary, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -341,11 +372,13 @@ fun SettingsGroup(modifier: Modifier = Modifier, title: String? = null, content:
 fun NavRow(title: String, modifier: Modifier = Modifier, value: String? = null, icon: ImageVector? = null,
            subtitle: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = MammotionColors
-    Row(modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.38f).clip(MaterialTheme.shapes.small).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
+    Row(
+        modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.38f)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (icon != null) Box(Modifier.size(38.dp).background(colors.SurfaceMuted, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = colors.TextPrimary, modifier = Modifier.size(20.dp))
-        }
+        if (icon != null) RowIconTile(icon)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.TextSecondary)

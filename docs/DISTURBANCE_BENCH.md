@@ -27,7 +27,7 @@ It runs in the quick suite (about 3 s).
 | Reference, firm flat ground, whole route | finished | 0 | **0.11 m** (pivot on the border loop) |
 | Cross-slope 1 cm/s | finished | 0 | 0.13 m |
 | Cross-slope 3 cm/s | **stopped** at 3 582 s of 4 467 ("slide of 34 cm inside the base safety zone") | **13** | 0.35 m |
-| Cross-slope 6 cm/s | **stopped** at 286 s, 2 false blockages (12.8 and 13.3 m of cutting left around) | 5 | 0.28 m |
+| Cross-slope 6 cm/s | **stopped** at 492 s, 1 run-up retry then 1 false blockage (286 s and 2 false blockages before the run-up) | 5 | 0.33 m |
 | Slope towards the border 1 cm/s | finished | 0 | 0.17 m |
 | Slope towards the border 3 cm/s | **stopped** at 43 s | 0 | 0.35 m |
 | … with the envelope check | **stopped** at 44 s | 2 | 0.08 m |
@@ -35,14 +35,16 @@ It runs in the quick suite (about 3 s).
 | Interior: wheel held 30°/s 1 s, 60°/s 1.5 s, 90°/s 2 s | finished | 0 / 1 / 0 | 0 |
 | Interior: wet patch (traction 0.3) | finished, +41 % on the stretch | 0 | 0 |
 | Interior: stuck 2 s | finished | 0 | 0 |
-| Interior: stuck 5 s, stuck for good | finished, 1 estimated obstacle bypassed | 0 | 0 |
+| Interior: stuck 5 s | finished, 1 run-up retry, no estimated obstacle | 0 | 0 |
+| Interior: stuck for good | finished, 1 run-up retry then 1 estimated obstacle bypassed | 0 | 0 |
 | Interior: RTK noise 5 cm | finished | 1 | 0 |
 | Interior: RTK noise 10 / 25 cm (stretch of 750 s) | **stopped** at 1 110 / 64 s | 16 / 3 | 0 |
 | Interior: branch 2 m × 5 cm across the pass, 20° / 60° | finished, 2 contacts | 0 | 0 |
 | Border loop: wheel held 30°/s 1 s | finished | 0 | **0.17 m** (0.12 m + envelope) |
 | Border loop: wheel held 60°/s 1.5 s | finished | 1 | **0.47 m** (0.29 m + envelope) |
 | Border loop: wheel held 90°/s 2 s | finished | 1 | 0.51 m |
-| Border loop: stuck 5 s, stuck for good | finished, 1 estimated obstacle bypassed | 0 | 0.12 m |
+| Border loop: stuck 5 s | finished, 1 run-up retry, no estimated obstacle | 0 | 0.03 m |
+| Border loop: stuck for good | finished, 1 run-up retry then 1 estimated obstacle bypassed | 0 | 0.10 m |
 | Border loop: RTK noise 5 cm | finished | 2 | **0.47 m** |
 | … with the envelope check | **stopped** at 94 s (4th exit at the same place) | 3 | 0.09 m |
 | Border loop: RTK noise 10 / 25 cm | **stopped** at 63 / 38 s | 0 / 3 | 0.16 / 0.02 m |
@@ -54,9 +56,16 @@ clears within the 3 s of the progress guard.
 ## Fixed with the bench
 
 **Blockage in the simulation**: wheels turning without moving for 3 s (branch under the chassis, root) ended the
-simulated mission, while actual mowing (`RouteOrchestrator.stallEncounter`) estimates an obstacle in front of the
+simulated mission, while actual mowing (`RouteMission.stalled`) estimates an obstacle in front of the
 robot, backs off and bypasses it. The simulation now takes the same path (no border classification, 0.3 m margin,
 label "Blockage during the mission"): stuck 5 s or for good → 1 estimated obstacle, route finished.
+
+**Run-up retry before the estimated obstacle** (2026-11-08): wheels slipping on a slope stopped the robot on "no
+translation for 3 s"; the obstacle presumed in front of it closed the rest of the mowing and the mowing stopped,
+although nothing had been hit. A first stall at a place now backs off at least 30 cm along the trail and drives the
+same route again (`StallRetry`, shared by actual mowing and the simulation); only a second stall within 1.5 m takes the
+obstacle path. Stuck 5 s → 1 run-up, no estimated obstacle; stuck for good → 1 run-up, then 1 estimated obstacle
+bypassed; cross-slope 6 cm/s goes on to 492 s instead of 286 s (one false blockage instead of two).
 
 ## Points to improve (not changed)
 

@@ -20,15 +20,17 @@ class TaskHistoryTextTest {
             recharges = recharges, excluded = excluded, kind = kind)
 
     @Test fun `durations rounded to the minute, hours beyond 59 min`() {
-        assertEquals("0 min", MowingText.duration(29.0))
-        assertEquals("30 min", MowingText.duration(1_799.0))
-        assertEquals("1 h 00", MowingText.duration(3_570.0))
-        assertEquals("2 h 05", MowingText.duration(7_500.0))
+        assertEquals("0\u00A0min", MowingText.duration(29.0))
+        assertEquals("30\u00A0min", MowingText.duration(1_799.0))
+        assertEquals("1\u00A0h\u00A000", MowingText.duration(3_570.0))
+        assertEquals("2\u00A0h\u00A005", MowingText.duration(7_500.0))
+        // Runtime and recharge of the report: the unit stays with its figure like the durations.
+        assertEquals("42\u00A0min", MowingText.minutes(42.4))
         assertEquals("0 min 59 s", TaskText.elapsed(59_999))
         assertEquals("59 min 59 s", TaskText.elapsed(3_599_999))
         assertEquals("1 h 00 min", TaskText.elapsed(3_600_000))
         assertEquals("0 min 00 s", TaskText.elapsed(-5_000))
-        assertEquals("43 %", MowingText.percent(42.6))
+        assertEquals("43\u00A0%", MowingText.percent(42.6))
         assertEquals("×1,25", MowingText.factor(1.25))
     }
 
@@ -43,13 +45,13 @@ class TaskHistoryTextTest {
     }
 
     @Test fun `summary, deviation from estimate, recharges and part done`() {
-        assertEquals("${MowingText.duration(forecast.totalSeconds)} (+0 %) · 0 recharge", MowingText.summary(record()))
+        assertEquals("${MowingText.duration(forecast.totalSeconds)} (+0\u00A0%) · 0 recharge", MowingText.summary(record()))
         val slow = MowingText.summary(record(active = forecast.totalSeconds * 1.2, recharges = 2))
-        assertTrue(slow, slow.contains("(+20 %)") && slow.endsWith("· 2 recharges"))
+        assertTrue(slow, slow.contains("(+20\u00A0%)") && slow.endsWith("· 2 recharges"))
         // 40 % of the 3600 s run, before the recharge planned at 80 %: 1440 s expected.
         val partial = MowingText.summary(record(outcome = MowingOutcome.INTERRUPTED, done = 40.0, active = 1080.0))
-        assertTrue(partial, partial.contains("(−25 %)") && partial.endsWith("· 40 % tondus"))
-        assertTrue(MowingText.summary(record(TaskKind.SURVEY, MowingOutcome.INTERRUPTED, done = 50.0)).endsWith("50 % parcourus"))
+        assertTrue(partial, partial.contains("(−25\u00A0%)") && partial.endsWith("· 40\u00A0% tondus"))
+        assertTrue(MowingText.summary(record(TaskKind.SURVEY, MowingOutcome.INTERRUPTED, done = 50.0)).endsWith("50\u00A0% parcourus"))
         // Too short to compare: no deviation shown.
         assertFalse(MowingText.summary(record(outcome = MowingOutcome.INTERRUPTED, done = 0.0, active = 30.0)).contains("%)"))
         val subtitle = TaskText.subtitle(record(excluded = true))

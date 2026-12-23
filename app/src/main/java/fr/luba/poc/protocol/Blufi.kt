@@ -24,6 +24,12 @@ class Blufi {
         return template.copyOf().also { it[2] = tx.toByte() }
     }
 
+    /**
+     * The frame just numbered by [forWrite] was not sent (refused by the link): its sequence number goes to the next
+     * frame. A gap would make the robot drop every later frame of the connection, the STOP included.
+     */
+    fun withdraw() { tx = (tx - 1) and 255 }
+
     fun fragment(payload: ByteArray, mtu: Int): List<ByteArray> {
         require(payload.isNotEmpty() && payload.size <= 65535)
         val capacity = minOf(255, mtu - 7) // ATT 3 + BluFi 4

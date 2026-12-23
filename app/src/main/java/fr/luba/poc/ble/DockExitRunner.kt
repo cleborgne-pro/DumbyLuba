@@ -1,9 +1,6 @@
 package fr.luba.poc.ble
 
-import android.bluetooth.*
-import android.bluetooth.le.*
 import android.os.SystemClock
-import fr.luba.poc.alerts.*
 import fr.luba.poc.autonomy.LegObstacle
 import fr.luba.poc.autonomy.LegProgress
 import fr.luba.poc.autonomy.LegRunner
@@ -13,12 +10,12 @@ import fr.luba.poc.diagnostics.*
 import fr.luba.poc.gateway.GatewayLink
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.*
 import fr.luba.poc.obstacles.*
 import fr.luba.poc.protocol.*
 import fr.luba.poc.simulation.*
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /** Result of [DockExitRunner.straightDockExit]: run by the gateway, or tracked from here with the heading jump observed. */
@@ -68,11 +65,20 @@ internal class DockExitRunner(private val host: RobotBle) {
                 attempt++
                 try {
                     val leg = if (attempt==1) spec else spec.copy(legId=legs.nextLegId(), routeId=legs.ensureRoute(exitPath), guardId=legs.ensureGuard(routes.physicalSurface))
-                    host.routes.runRemoteLeg(link, leg, exitPath, obstacles = obstacles, planned = { state.value.obstacles.map { it.id }.toSet() }, originOf = { -1 }, navProgress = navProgress)
+                    host.routes.runRemoteLeg(
+                        link, leg, exitPath, obstacles = obstacles,
+                        planned = { state.value.obstacles.map { it.id }.toSet() }, originOf = { -1 }, navProgress = navProgress,
+                    )
                     break
+                } catch (cancel: CancellationException) {
+                    throw cancel
                 } catch (retry: IllegalStateException) {
                     if (attempt>=3 || (retry !is RouteLegLost && retry !is RemoteLegs.RefusedLeg)) throw retry
-                    event("route_dock_exit_retry",tr("Base exit sent again to the gateway: ${retry.message}", "Sortie de base renvoyée à la passerelle : ${retry.message}"),mapOf("attempt" to attempt))
+                    event(
+                        "route_dock_exit_retry",
+                        tr("Base exit sent again to the gateway: ${retry.message}", "Sortie de base renvoyée à la passerelle : ${retry.message}"),
+                        mapOf("attempt" to attempt),
+                    )
                     delay(1000)
                 }
             }
@@ -106,7 +112,12 @@ internal class DockExitRunner(private val host: RobotBle) {
                         mapOf("x" to position.x,"y" to position.y,"heading" to step.heading,"baseDistanceM" to position.distance(base)))
                 }
             }
-            check(obstacles().none { obstacle -> Geometry.distance(Point(obstacle.x,obstacle.y),position,next.position) < obstacle.exclusionRadiusM+RobotEnvelope.LUBA2.turnClearanceM }) { tr("Obstacle on the station exit", "Obstacle sur la sortie de station") }
+            check(
+                obstacles().none { obstacle ->
+                    Geometry.distance(Point(obstacle.x, obstacle.y), position, next.position) <
+                        obstacle.exclusionRadiusM + RobotEnvelope.LUBA2.turnClearanceM
+                },
+            ) { tr("Obstacle on the station exit", "Obstacle sur la sortie de station") }
             host.send(commands.movement(step.linear,0),stopLabel)
             delay(200)
         }

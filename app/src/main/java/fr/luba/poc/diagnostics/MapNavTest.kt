@@ -102,7 +102,10 @@ object MapNavPlanner {
             val clearance = (listOf(zone.points) + holes).minOf { contour ->
                 (contour + contour.first()).zipWithNext().minOf { (a,b) -> Geometry.distance(start,a,b) }
             }
-            tr("Start %.2f m from a map limit or a no-go zone; clearance required: 0.95 m", "Départ à %.2f m d'une limite ou d'une exclusion ; dégagement requis : 0,95 m").format(clearance)
+            tr(
+                "Start %.2f m from a map limit or a no-go zone; clearance required: 0.95 m",
+                "Départ à %.2f m d'une limite ou d'une exclusion ; dégagement requis : 0,95 m",
+            ).format(clearance)
         }
         val routes = RoutePlanning.navigation(map.copy(shapes=listOf(zone)),MARGIN_M+0.05,holes,limitCenter=start,limitRadius=radius-0.3,curveSegments=16)
         val path = mutableListOf(start)
@@ -202,9 +205,18 @@ object MapNavGuard {
         val routes = plan.routes
         if (plan.physicalGuard && routes != null) {
             // Heading not confirmed by motion: the oriented footprint would be wrong; check the center.
-            if (heading == null || !headingTrusted)
-                return if (routes.safe(position, position)) null else tr("Robot outside the navigable area (map limit or no-go zone)", "Robot hors de la surface navigable (limite ou exclusion)")
-            return if (routes.footprintSafe(RobotPose(position, heading))) null else tr("Robot footprint outside the safe area (map limit or no-go zone)", "Emprise du robot hors de la surface sûre (limite ou exclusion)")
+            if (heading == null || !headingTrusted) {
+                return if (routes.safe(position, position)) {
+                    null
+                } else {
+                    tr("Robot outside the navigable area (map limit or no-go zone)", "Robot hors de la surface navigable (limite ou exclusion)")
+                }
+            }
+            return if (routes.footprintSafe(RobotPose(position, heading))) {
+                null
+            } else {
+                tr("Robot footprint outside the safe area (map limit or no-go zone)", "Emprise du robot hors de la surface sûre (limite ou exclusion)")
+            }
         }
         return if (Geometry.safe(position, position, plan.zone, plan.holes, POSITION_MARGIN_M)) null
             else tr("Map limit / no-go margin reached (physical reserve %.2f m)", "Marge carte / exclusion atteinte (réserve physique %.2f m)").format(POSITION_MARGIN_M)

@@ -1,5 +1,6 @@
 package fr.luba.poc.map
 
+import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.ui.geometry.CornerRadius
@@ -53,7 +54,7 @@ fun DrawScope.drawRouteStart(at: Offset, zoom: Float = 1f, mapRotation: Float = 
         drawPath(head, purple)
     }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.WHITE
+        color = AndroidColor.WHITE
         textSize = 13 * unit
         typeface = Typeface.DEFAULT_BOLD
     }

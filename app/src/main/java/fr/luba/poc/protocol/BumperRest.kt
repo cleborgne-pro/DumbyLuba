@@ -74,8 +74,15 @@ class BumperRest {
             val slot = sensors?.let { it and 7 } ?: return tr("Bumper health alert", "Alerte de santé bumper")
             return when {
                 slot == ModelTrial.BUMPER_REST_ALERT && validated -> tr(
-                    "Bumper health alert (1), not taken as the resting value of this connection: check that the bumper moves freely. If the robot reports it all the time, disconnect and reconnect it while it is stopped and ready: a value present from the connection is taken as its resting value",
-                    "Alerte de santé bumper (1), non retenue comme valeur de repos de cette connexion : vérifier que le pare-chocs bouge librement. Si le robot la signale en permanence, le déconnecter puis le reconnecter à l'arrêt, robot prêt : une valeur présente dès la connexion est prise comme sa valeur de repos")
+                    "Bumper health alert (1), not taken as the resting value of this connection: check that the bumper moves freely. ",
+                    "Alerte de santé bumper (1), non retenue comme valeur de repos de cette connexion : vérifier que le pare-chocs bouge librement. ",
+                ) + tr(
+                    "If the robot reports it all the time, disconnect and reconnect it while it is stopped and ready: ",
+                    "Si le robot la signale en permanence, le déconnecter puis le reconnecter à l'arrêt, robot prêt : ",
+                ) + tr(
+                    "a value present from the connection is taken as its resting value",
+                    "une valeur présente dès la connexion est prise comme sa valeur de repos",
+                )
                 slot == ModelTrial.BUMPER_REST_ALERT -> tr("Bumper health alert (1)", "Alerte de santé bumper (1)")
                 else -> tr("Bumper error or obstacle ($slot): free the bumper and check it", "Erreur ou obstacle pare-chocs ($slot) : dégager le pare-chocs et le vérifier")
             }

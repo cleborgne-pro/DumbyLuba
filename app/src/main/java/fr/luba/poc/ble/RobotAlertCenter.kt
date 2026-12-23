@@ -1,16 +1,11 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
-import android.annotation.SuppressLint
-import android.bluetooth.*
-import android.bluetooth.le.*
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import fr.luba.poc.Clock
 import fr.luba.poc.alerts.*
 import fr.luba.poc.autonomy.GatewayDetachment
 import fr.luba.poc.camera.ObstaclePhotoRequest
-import fr.luba.poc.diagnostics.*
 import fr.luba.poc.difficulty.DifficultyClassifier
 import fr.luba.poc.gateway.EMERGENCY_STOP_EVENT
 import fr.luba.poc.gateway.GatewayHealthStore
@@ -23,7 +18,6 @@ import fr.luba.poc.maintenance.BladeMaintenanceSettings
 import fr.luba.poc.maintenance.BladeWear
 import fr.luba.poc.map.*
 import fr.luba.poc.mowing.*
-import fr.luba.poc.obstacles.*
 import fr.luba.poc.planning.RoutePlanning
 import fr.luba.poc.protocol.*
 import fr.luba.poc.simulation.*
@@ -45,30 +39,10 @@ import kotlinx.coroutines.withContext
  * Extracted from [RobotBle] by delegation: the host keeps the shared link and state, this class owns its own
  * state; the forwarders below list what it still reads from the host.
  */
-@SuppressLint("MissingPermission")
 internal class RobotAlertCenter(private val host: RobotBle) {
     // Host members used here (forwarders keep the moved code unchanged).
     private fun update(block: (RobotUi) -> RobotUi) = host.update(block)
     private fun event(kind: String, text: String, fields: Map<String, Any?> = emptyMap()) = host.event(kind, text, fields)
-    private var alertCommunicationExpected
-        get() = host.alertCommunicationExpected
-        set(value) { host.alertCommunicationExpected = value }
-    private var alertDeviceAt: Long?
-        get() = host.alertDeviceAt
-        set(value) { host.alertDeviceAt = value }
-    private var alertLastTelemetryAt
-        get() = host.alertLastTelemetryAt
-        set(value) { host.alertLastTelemetryAt = value }
-    private var alertLinkFault
-        get() = host.alertLinkFault
-        set(value) { host.alertLinkFault = value }
-    private val alertMonitor get() = host.alertMonitor
-    private var alertRtkAt: Long?
-        get() = host.alertRtkAt
-        set(value) { host.alertRtkAt = value }
-    private var bladeMayBeOn
-        get() = host.bladeMayBeOn
-        set(value) { host.bladeMayBeOn = value }
     private var closing
         get() = host.closing
         set(value) { host.closing = value }
@@ -98,16 +72,79 @@ internal class RobotAlertCenter(private val host: RobotBle) {
         get() = host.workWindowEnding
         set(value) { host.workWindowEnding = value }
 
+    private val alertMonitor = AlertMonitor()
+    private var alertLastTelemetryAt = 0L
+    private var alertDeviceAt: Long? = null
+    private var alertRtkAt: Long? = null
+    private var alertCommunicationExpected = false
+    private var alertLinkFault = false
+
+    internal fun onConnect(address: String) {
+        val recovering = alertLinkFault && state.value.selected?.address == address
+        if (!recovering) intentionalAlertStop()
+        alertLinkFault = recovering
+        alertDeviceAt = null
+        alertRtkAt = null
+    }
+
+    internal fun onLinkLost() {
+        alertLinkFault = alertMonitor.armed
+        alertCommunicationExpected = alertMonitor.armed
+    }
+
+    internal fun onTelemetry(hasRtk: Boolean, hasDev: Boolean, accepted: Boolean, now: Long) {
+        if (hasRtk) alertRtkAt = now
+        if (accepted && hasDev) alertDeviceAt = now
+        if (!accepted) return
+        alertMonitor.report()
+        alertLastTelemetryAt = now
+        if (alertLinkFault && !alertMonitor.communicationLost) alert(AlertKind.RECOVERY, Severity.INFO)
+        alertMonitor.condition(AlertKind.GATEWAY_LOST, null) { _, _ -> }
+        alertLinkFault = false
+        alertCommunicationExpected = true
+        observeAlerts()
+    }
+
+    internal fun onBumperEvent(now: Long, latched: Boolean, code: Int) {
+        alertMonitor.bumper(now, latched) { kind, severity ->
+            alert(kind, severity, tr("Collision / robot fault $code", "Collision / défaut robot $code"))
+        }
+    }
+
+    internal fun onRequestStop(intentional: Boolean, external: Boolean, reason: String) {
+        if (intentional) intentionalAlertStop()
+        if (!alertLinkFault) alertCommunicationExpected = false
+        if (!intentional && (external || state.value.navTest.running || state.value.manualActive)) {
+            alertRouteFailure(reason)
+            alertMotionFailure(reason)
+            alert(AlertKind.UNEXPECTED_STOP, Severity.CRITICAL, reason)
+        }
+    }
+
     /** Return to base on confirmed rain and resume after it ([fr.luba.poc.weather.RainReturn]). */
     internal val rain = RainReturnRunner(host)
 
     /** Reason of the mission stop requested through [workWindowEnding], robot on the base: rain or end of the working hours. */
-    internal fun stopReason(): String = if (rain.stopping) tr("Rain confirmed: robot on the base, mowing resumes after the rain", "Pluie confirmée : robot sur la base, tonte reprise après la pluie")
-        else tr("End of the working hours (${WorkWindowSetting.value.label}): robot on the base, mowing to be resumed", "Fin de la plage horaire de travail (${WorkWindowSetting.value.label}) : robot sur la base, tonte à reprendre")
+    internal fun stopReason(): String = if (rain.stopping) {
+        tr(
+            "Rain confirmed: robot on the base, mowing resumes after the rain",
+            "Pluie confirmée : robot sur la base, tonte reprise après la pluie",
+        )
+    } else {
+        tr(
+            "End of the working hours (${WorkWindowSetting.value.label}): robot on the base, mowing to be resumed",
+            "Fin de la plage horaire de travail (${WorkWindowSetting.value.label}) : robot sur la base, tonte à reprendre",
+        )
+    }
 
     /** Status of the return of that stop. */
     internal fun stopReturnStatus(): String = if (rain.stopping) tr("Rain confirmed · BLE return · blades OFF", "Pluie confirmée · retour BLE · lames OFF")
-        else tr("End of the working hours ${WorkWindowSetting.value.label} · BLE return · blades OFF", "Fin de la plage horaire ${WorkWindowSetting.value.label} · retour BLE · lames OFF")
+        else {
+            tr(
+                "End of the working hours ${WorkWindowSetting.value.label} · BLE return · blades OFF",
+                "Fin de la plage horaire ${WorkWindowSetting.value.label} · retour BLE · lames OFF",
+            )
+        }
 
     internal fun alert(kind: AlertKind, severity: Severity, detail: String = kind.title, photo: String? = null) {
         val ui = state.value
@@ -117,7 +154,10 @@ internal class RobotAlertCenter(private val host: RobotBle) {
             SimpleDateFormat("dd/MM HH:mm:ss", I18n.locale).format(Date(it.at))) }
         notifications.emit(RobotAlert(kind, severity, Clock.now(), AlertContext(
             ui.selected?.address ?: known?.robotId ?: tr("unknown", "inconnu"), ui.selected?.name ?: known?.robotName ?: "Robot",
-            tr("${ui.connection.label} · state ${ui.telemetry.robotState ?: known?.robotState ?: "unknown"} · ${ui.robotRoute.phase}", "${ui.connection.label} · état ${ui.telemetry.robotState ?: known?.robotState ?: "inconnu"} · ${ui.robotRoute.phase}"),
+            tr(
+                "${ui.connection.label} · state ${ui.telemetry.robotState ?: known?.robotState ?: "unknown"} · ${ui.robotRoute.phase}",
+                "${ui.connection.label} · état ${ui.telemetry.robotState ?: known?.robotState ?: "inconnu"} · ${ui.robotRoute.phase}",
+            ),
             ui.telemetry.battery ?: known?.battery, position), detail, photo = photo))
     }
     /**
@@ -127,13 +167,21 @@ internal class RobotAlertCenter(private val host: RobotBle) {
     internal fun alertObstacle(request: ObstaclePhotoRequest, outcome: String, photo: File? = null) {
         val where = if (request.x != null && request.y != null)
             tr(" at x=%.2f m, y=%.2f m", " à x=%.2f m, y=%.2f m").format(I18n.locale, request.x, request.y) else ""
-        alert(AlertKind.OBSTACLE, Severity.WARNING, tr("Bumper contact (${request.code})$where · $outcome", "Contact pare-chocs (${request.code})$where · $outcome"), photo?.absolutePath)
+        alert(
+            AlertKind.OBSTACLE,
+            Severity.WARNING,
+            tr(
+                "Bumper contact (${request.code})$where · $outcome",
+                "Contact pare-chocs (${request.code})$where · $outcome",
+            ),
+            photo?.absolutePath,
+        )
     }
     /** Activity that moves or may move the robot or spin the blades. */
     internal fun motionActive(): Boolean {
         val s = state.value
         return s.robotRoute.running || s.navTest.running || s.manualActive || s.teach.running || s.silenceTest.running ||
-            s.bladeTestActive || s.heightSequence.running || s.mowing.running || bladeMayBeOn ||
+            s.bladeTestActive || s.heightSequence.running || host.blades.bladeMayBeOn ||
             preparationJob?.isActive == true || liftGuard.moving(SystemClock.elapsedRealtime())
     }
     /**
@@ -143,7 +191,13 @@ internal class RobotAlertCenter(private val host: RobotBle) {
     internal fun triageRobotError(error: RobotError): Boolean {
         val info = RobotErrorCatalog.describe(error.code)
         update { it.copy(lastRobotError = RobotErrorReport(info, error.source, error.timestamp, Clock.now())) }
-        DifficultyClassifier.fromErrorCode(error.code)?.let { difficulties.recordDifficulty(it, tr("Robot error ${info.summary}", "Erreur robot ${info.summary}"), code = error.code) }
+        DifficultyClassifier.fromErrorCode(error.code)?.let {
+            difficulties.recordDifficulty(
+                it,
+                tr("Robot error ${info.summary}", "Erreur robot ${info.summary}"),
+                code = error.code,
+            )
+        }
         if (info.response == RobotErrorResponse.SAFETY) return true
         event("robot_error", tr("Robot error ${info.summary}", "Erreur robot ${info.summary}"), mapOf("code" to error.code, "source" to error.source,
             "robotErrorTime" to error.timestamp, "category" to info.category.name, "response" to info.response.name, "known" to info.known))
@@ -157,7 +211,11 @@ internal class RobotAlertCenter(private val host: RobotBle) {
                 val active = motionActive()
                 // Route, navigation and manual control already get the "Unexpected stop" alert from requestStop.
                 val alerted = active && (state.value.robotRoute.running || state.value.navTest.running || state.value.manualActive)
-                if (active) host.requestStop(false, tr("Robot error ${info.summary}", "Erreur robot ${info.summary}")) else host.status(tr("Robot: ${info.summary}", "Robot : ${info.summary}"))
+                if (active) {
+                    host.requestStop(false, tr("Robot error ${info.summary}", "Erreur robot ${info.summary}"))
+                } else {
+                    host.status(tr("Robot: ${info.summary}", "Robot : ${info.summary}"))
+                }
                 if (!alerted) alert(AlertKind.ROBOT_ERROR, if (active) Severity.CRITICAL else Severity.WARNING, "${info.summary} — ${info.advice}")
             }
         }
@@ -175,7 +233,7 @@ internal class RobotAlertCenter(private val host: RobotBle) {
             ::alert)
         // Rain observed or forecast within 30 min during a mowing: alert only, no command to the robot.
         val weather = WeatherService.flow.value
-        val rain = if (weather.monitoring && weather.location != null && (ui.mowing.running || ui.robotRoute.running))
+        val rain = if (weather.monitoring && weather.location != null && ui.robotRoute.running)
             MowingRainCheck.check(weather.assessment, weather.forecast, Clock.now(), 30).takeIf { it.warn } else null
         alertMonitor.condition(AlertKind.RAIN, rain?.let { Severity.WARNING }) { kind, severity -> alert(kind, severity, rain?.message ?: kind.title) }
         this.rain.observe(ui, weather)
@@ -200,7 +258,12 @@ internal class RobotAlertCenter(private val host: RobotBle) {
             if (routeIntent == RouteIntent.FOLLOW && !workWindowEnding) {
                 workWindowEnding = true
                 rain.windowEnding()
-                event("work_window_end", tr("End of the working hours (${window.label}): mowing stopped and return to base", "Fin de la plage horaire de travail (${window.label}) : arrêt de la tonte et retour à la base"),
+                event(
+                    "work_window_end",
+                    tr(
+                        "End of the working hours (${window.label}): mowing stopped and return to base",
+                        "Fin de la plage horaire de travail (${window.label}) : arrêt de la tonte et retour à la base",
+                    ),
                     mapOf("window" to window.label))
                 host.status(tr("End of the working hours (${window.label}): return to base", "Fin de la plage horaire de travail (${window.label}) : retour à la base"))
             }
@@ -210,7 +273,7 @@ internal class RobotAlertCenter(private val host: RobotBle) {
         val t = ui.telemetry
         val now = SystemClock.elapsedRealtime()
         val idle = ui.ready && gatt != null && !closing && !stopPending && !ui.manualActive && !ui.navTest.running && !ui.teach.running &&
-            !ui.mowing.active && !ui.nativeReturnActive && !ui.silenceTest.running && !ui.unlockPending && !ui.backOffPending &&
+            !ui.nativeReturnActive && !ui.silenceTest.running && !ui.unlockPending && !ui.backOffPending &&
             !ui.taskStopPending && !ui.campaign.running && !ui.bladeTestActive && preparationJob?.isActive != true
         // Robot charging, Mammotion task in progress (mowing, return, pause) or protection active: nothing to bring back.
         val x = t.x; val y = t.y
@@ -229,7 +292,12 @@ internal class RobotAlertCenter(private val host: RobotBle) {
     /** Return to base of a robot left outside out of hours: same station route as the "Recharge" button. */
     private fun workWindowReturn(window: WorkWindow, store: BaseStore,
                                  base: MapBase, map: RobotMap, start: Point) {
-        event("work_window_return", tr("Outside the working hours (${window.label}): robot left outside brought back to base", "Hors plage horaire (${window.label}) : robot resté dehors ramené à la base"),
+        event(
+            "work_window_return",
+            tr(
+                "Outside the working hours (${window.label}): robot left outside brought back to base",
+                "Hors plage horaire (${window.label}) : robot resté dehors ramené à la base",
+            ),
             mapOf("window" to window.label, "x" to start.x, "y" to start.y))
         host.status(tr("Outside the working hours (${window.label}): automatic return to base", "Hors plage horaire (${window.label}) : retour automatique à la base"))
         host.viewModelScope.launch {
@@ -247,8 +315,22 @@ internal class RobotAlertCenter(private val host: RobotBle) {
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) { error.message ?: error.javaClass.simpleName }
             if (failure != null) {
-                event("work_window_return_failed", tr("Automatic out-of-hours return failed: $failure", "Retour automatique hors plage impossible : $failure"), mapOf("window" to window.label))
-                alert(AlertKind.RETURN_FAILED, Severity.WARNING, tr("Outside the working hours: automatic return to base failed ($failure)", "Hors plage horaire : retour automatique à la base impossible ($failure)"))
+                event(
+                    "work_window_return_failed",
+                    tr(
+                        "Automatic out-of-hours return failed: $failure",
+                        "Retour automatique hors plage impossible : $failure",
+                    ),
+                    mapOf("window" to window.label),
+                )
+                alert(
+                    AlertKind.RETURN_FAILED,
+                    Severity.WARNING,
+                    tr(
+                        "Outside the working hours: automatic return to base failed ($failure)",
+                        "Hors plage horaire : retour automatique à la base impossible ($failure)",
+                    ),
+                )
             }
         }
     }
@@ -297,7 +379,16 @@ internal class RobotAlertCenter(private val host: RobotBle) {
     }
     internal fun gatewayStopReported(text: String) {
         val confirmed = GatewayStopReport.confirmed(text)
-        host.status(if (confirmed) tr("$text — confirmed by GATT, check the physical stop", "$text — confirmé par GATT, vérifier l'arrêt physique") else tr("$text — robot stop not guaranteed", "$text — arrêt du robot non garanti"))
+        host.status(
+            if (confirmed) {
+                tr(
+                    "$text — confirmed by GATT, check the physical stop",
+                    "$text — confirmé par GATT, vérifier l'arrêt physique",
+                )
+            } else {
+                tr("$text — robot stop not guaranteed", "$text — arrêt du robot non garanti")
+            },
+        )
         if (confirmed) alert(AlertKind.RECOVERY, Severity.INFO, tr("$text (confirmed by GATT, not mechanically)", "$text (confirmé par GATT, pas mécaniquement)"))
         else alert(AlertKind.UNEXPECTED_STOP, Severity.CRITICAL, tr("$text: check that the robot has physically stopped", "$text : vérifier l'arrêt physique du robot"))
     }

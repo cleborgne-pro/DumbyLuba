@@ -32,7 +32,9 @@ data class RouteRecharge(val low: Int, val high: Int) {
         fun reverseCommand(engine: MowingSimulation, position: Point, heading: Double): Pair<Int, Int> {
             val axis = (engine.dockEntryHeading + 180.0) % 360.0
             require(abs(headingError(axis, heading)) <= 8.0) { tr("Heading lost while reversing", "Cap perdu pendant le recul") }
-            require(Geometry.distance(position, engine.baseApproach, engine.base) <= 0.10) { tr("Deviation from the reversing corridor >10 cm", "Écart au couloir de recul >10 cm") }
+            require(Geometry.distance(position, engine.baseApproach, engine.base) <= 0.10) {
+                tr("Deviation from the reversing corridor >10 cm", "Écart au couloir de recul >10 cm")
+            }
             require(position.distance(engine.baseApproach) <= engine.baseApproach.distance(engine.base) + 0.10) { tr("Base overshot", "Dépassement de la base") }
             return if (position.distance(engine.base) <= 0.08) 0 to 0 else -10 to 0
         }

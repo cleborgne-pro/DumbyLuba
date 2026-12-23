@@ -19,8 +19,12 @@ class MammotionCloud internal constructor(private val store:SessionStore, privat
     constructor(store:SessionStore):this(store,{ it.openConnection() as HttpsURLConnection })
     private var token=store.read()?.let{JSONObject(it).optString("access_token")}.orEmpty()
     private val clientId="${Clock.now()}_${UUID.randomUUID().toString().take(7)}_1"
-    private fun trusted(url:String):URL {
-        val u=URL(url); require(u.protocol=="https" && (u.host=="mammotion.com" || u.host.endsWith(".mammotion.com")) && u.userInfo==null) { tr("HTTPS Mammotion domain required", "Domaine Mammotion HTTPS requis") }; return u
+    private fun trusted(url: String): URL {
+        val u = URL(url)
+        require(u.protocol == "https" && (u.host == "mammotion.com" || u.host.endsWith(".mammotion.com")) && u.userInfo == null) {
+            tr("HTTPS Mammotion domain required", "Domaine Mammotion HTTPS requis")
+        }
+        return u
     }
     fun request(url:String,method:String="GET",body:JSONObject?=null,headers:Map<String,String> = emptyMap()):JSONObject {
         return AuthorizedRequest.run(
@@ -48,15 +52,21 @@ class MammotionCloud internal constructor(private val store:SessionStore, privat
     }
     fun login(email:String,password:String) {
         require(email.isNotBlank() && password.isNotEmpty())
-        val params=linkedMapOf("username" to email,"password" to Base64.encodeToString(password.toByteArray(),Base64.NO_WRAP),"client_id" to OAUTH_CLIENT,"grant_type" to "password","authType" to "0")
+        val params = linkedMapOf(
+            "username" to email, "password" to Base64.encodeToString(password.toByteArray(), Base64.NO_WRAP),
+            "client_id" to OAUTH_CLIENT, "grant_type" to "password", "authType" to "0",
+        )
         val timestamp=Clock.now()
         val compact=params.entries.joinToString(",", "{", "}") { JSONObject.quote(it.key)+":"+JSONObject.quote(it.value) }
         val signature=OAuthSignature.sign(OAUTH_CLIENT,OAUTH_SECRET,timestamp,compact)
         val query=params.entries.joinToString("&") { it.key+"="+URLEncoder.encode(it.value,"UTF-8") }
         val json=try {
-            request("https://id.mammotion.com/oauth2/token?$query","POST",headers=mapOf("Ma-App-Key" to OAUTH_CLIENT,"Ma-Signature" to signature,"Ma-Timestamp" to timestamp.toString()))
+            val hdr = mapOf("Ma-App-Key" to OAUTH_CLIENT, "Ma-Signature" to signature, "Ma-Timestamp" to timestamp.toString())
+            request("https://id.mammotion.com/oauth2/token?$query", "POST", headers = hdr)
         } catch(e:CloudResponseException) {
-            if(e.code in listOf(400,401,403,40101,40102)) throw IllegalStateException(tr("Mammotion: email or password rejected (code ${e.code})", "Mammotion : e-mail ou mot de passe refusé (code ${e.code})"),e)
+            if (e.code in listOf(400, 401, 403, 40101, 40102)) {
+                throw IllegalStateException(tr("Mammotion: email or password rejected (code ${e.code})", "Mammotion : e-mail ou mot de passe refusé (code ${e.code})"), e)
+            }
             throw e
         }
         val data=json.getJSONObject("data"); check(data.optString("access_token").isNotBlank()) { tr("No session", "Session absente") }
@@ -104,16 +114,22 @@ class MammotionCloud internal constructor(private val store:SessionStore, privat
         try { login(account.email,account.password) }
         catch(e:IOException) { throw e }
         catch(e:Exception) {
-            logout(); throw IllegalStateException(tr("Mammotion: session expired and saved account refused, sign in again", "Mammotion : session expirée et compte enregistré refusé, reconnectez-vous"),e)
+            logout()
+            throw IllegalStateException(
+                tr("Mammotion: session expired and saved account refused, sign in again", "Mammotion : session expirée et compte enregistré refusé, reconnectez-vous"),
+                e,
+            )
         }
     }
     /**
      * Authorization code of the Aliyun sign-in ([AliyunCloud.signIn]): a fresh one (PyMammotion `fetch_authorization_token`,
      * POST `id.mammotion.com/authorization/code`), otherwise the one of the last sign-in (`authorization_code`).
      */
-    internal fun authorizationCode():AuthorizationCode {
-        val fresh=try { Result.success(request("https://id.mammotion.com/authorization/code","POST",JSONObject().put("clientId",AUTH_CODE_CLIENT)).optJSONObject("data")?.optString("code").orEmpty()) }
-            catch(e:CloudResponseException) { if(e.code in listOf(401,403,40101,40102)) throw e; Result.failure(e) }
+    internal fun authorizationCode(): AuthorizationCode {
+        val fresh = try {
+            val reply = request("https://id.mammotion.com/authorization/code", "POST", JSONObject().put("clientId", AUTH_CODE_CLIENT))
+            Result.success(reply.optJSONObject("data")?.optString("code").orEmpty())
+        } catch (e: CloudResponseException) { if (e.code in listOf(401, 403, 40101, 40102)) throw e; Result.failure(e) }
         fresh.getOrNull()?.takeIf { it.isNotBlank() }?.let { return AuthorizationCode(it,true,null) }
         val saved=store.read()?.let { JSONObject(it).optString("authorization_code") }.orEmpty()
         check(saved.isNotBlank()) { tr("Mammotion: no authorization code for the Aliyun cloud", "Mammotion : pas de code d'autorisation pour le cloud Aliyun") }
@@ -182,7 +198,13 @@ class MammotionCloud internal constructor(private val store:SessionStore, privat
     fun invoke(payload:ByteArray,name:String,id:String,nativeReturn:Boolean=false,
                navReceiver:LubaMsgProto.MsgDevice=LubaMsgProto.MsgDevice.DEV_NAVIGATION):JSONObject {
         CloudReadOnly.requireAllowed(payload,nativeReturn,navReceiver)
-        return request(iot()+"/v1/mqtt/rpc/thing/service/invoke","POST",JSONObject().put("args",JSONObject().put("content",Base64.encodeToString(payload,Base64.NO_WRAP))).put("deviceName",name).put("identifier","device_protobuf_sync_service").put("iotId",id).put("productKey",""))
+        val body = JSONObject()
+            .put("args", JSONObject().put("content", Base64.encodeToString(payload, Base64.NO_WRAP)))
+            .put("deviceName", name)
+            .put("identifier", "device_protobuf_sync_service")
+            .put("iotId", id)
+            .put("productKey", "")
+        return request(iot() + "/v1/mqtt/rpc/thing/service/invoke", "POST", body)
     }
     /** Reply of [devicePage]: IoT domain (host name only), API `code`, `total` (null if absent) and the records. */
     data class DevicePage(val host:String,val apiCode:Int,val total:Int?,val records:org.json.JSONArray) {
@@ -200,4 +222,14 @@ class MammotionCloud internal constructor(private val store:SessionStore, privat
         private const val OAUTH_SECRET="JP0508SRJFa0A90ADpzLINDBxMa4Vj"
     }
 }
-private fun InputStream.readBytesLimited(limit:Int):ByteArray {val out=ByteArrayOutputStream(); val buffer=ByteArray(8192); while(true){val n=read(buffer); if(n<0)break; check(out.size()+n<=limit){tr("Response too large", "Réponse trop grande")}; out.write(buffer,0,n)}; return out.toByteArray()}
+private fun InputStream.readBytesLimited(limit: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val n = read(buffer)
+        if (n < 0) break
+        check(out.size() + n <= limit) { tr("Response too large", "Réponse trop grande") }
+        out.write(buffer, 0, n)
+    }
+    return out.toByteArray()
+}

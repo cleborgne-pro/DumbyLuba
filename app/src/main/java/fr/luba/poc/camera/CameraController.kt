@@ -2,6 +2,7 @@ package fr.luba.poc.camera
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -113,7 +114,7 @@ object CameraController {
         // Chromium then sets the CSS viewport height to 0, the video (height 100 %) is decoded but invisible
         // (black screen with "Camera live", observed on 2026-10-13).
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        setBackgroundColor(android.graphics.Color.BLACK)
+        setBackgroundColor(Color.BLACK)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false

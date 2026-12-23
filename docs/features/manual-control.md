@@ -16,7 +16,9 @@ Two on-screen joysticks to drive the robot, with no map and no RTK. The blades s
 
 ## Usage
 
-1. Tick **I am supervising the robot**.
+1. Tick **I am supervising the robot**. Until then the joysticks are locked and the page only says how to unlock
+   them; the "Joystick ready — blades OFF" status appears once the box is ticked (a stop or refusal reason is shown
+   either way).
 2. Set the **Maximum speed** (10 to 100 %, 30 % by default; the label gives the estimated speed in m/s). The last
    value is kept from one opening and one launch to the next.
 3. Left joystick **Forward / reverse**, right joystick **Turn**. Both can be used at the same time; releasing an
@@ -88,7 +90,7 @@ arrives with a slight delay: keep the speed moderate.
   [safety](safety.md#self-check-25-beyond-the-mapped-zones-version-1110)), no bumper or lift alert (a bumper "alert" read
   from the connection on, robot at rest, is the robot's resting value:
   [X series](supported-models.md#bumper-alert-at-rest-of-the-x-series)), no mission, test, map
-  reading, height adjustment or Mammotion task cancellation in progress. A refusal reads "Control refused: …".
+  reading, height adjustment, back-off ("Unblock", collision lock) or Mammotion task cancellation in progress. A refusal reads "Control refused: …".
 - A joystick input not refreshed for 500 ms, a protection, a bumper or lift alert, a robot error, a stale state, a
   link loss or a saturated send queue (more than 4 commands) stops control with a critical alert; it only resumes
   with a new press.

@@ -32,7 +32,7 @@ import org.json.JSONObject
  * [identitySeed]: stable per installation, it derives the app identity registered by `/app/aepauth/handle` (PyMammotion
  * `generate_hardware_string`), so that the same phone keeps the same Aliyun app device. [open]: replaced only by the JVM
  * tests (local server). [onStep]: one call per request of the chain, for the diagnostics (never a token or an identifier).
- * [onRateLimited]: pause in ms imposed by a 429 of the gateway, before the command is sent again ([AliyunRateLimit]).
+ * [onRateLimited]: ban in ms imposed by a 429 of the gateway ([AliyunRateLimit]), for the diagnostics.
  */
 class AliyunCloud internal constructor(
     private val mammotion: MammotionCloud,
@@ -40,7 +40,8 @@ class AliyunCloud internal constructor(
     private val open: (URL) -> HttpURLConnection,
     private val rateLimit: AliyunRateLimit = AliyunRateLimit(),
 ) {
-    constructor(mammotion: MammotionCloud, context: Context) : this(mammotion, { installSeed(context) }, { it.openConnection() as HttpsURLConnection })
+    constructor(mammotion: MammotionCloud, context: Context) : this(mammotion, { installSeed(context) }, { it.openConnection() as HttpsURLConnection },
+        AliyunRateLimit(store = quotaStore(context)))
 
     /** Request of the chain, as logged: path, domain, HTTP status, API code (null when not read). */
     data class Step(val endpoint: String, val host: String, val httpCode: Int?, val apiCode: Int?) {
@@ -71,8 +72,11 @@ class AliyunCloud internal constructor(
 
     fun clear() { session = null }
 
-    /** Remaining pause after a 429 of the gateway, 0 when commands may be sent. */
-    fun pauseMs(): Long = rateLimit.pauseMs(Clock.now())
+    /** Time before a command may be sent (ban after a 429, or budget used up), 0 when allowed. */
+    fun blockedMs(): Long = rateLimit.blockedMs(Clock.now())
+
+    /** Throws [AliyunRateLimitedException] when no command may be sent now: a reading checks it before connecting. */
+    fun requireCommandsAllowed() = rateLimit.requireAllowed(Clock.now())
 
     /** Valid session: the current one, renewed when its IoT token expires within the hour, otherwise a new sign-in. */
     @Synchronized fun session(): Session {
@@ -137,40 +141,37 @@ class AliyunCloud internal constructor(
 
     /**
      * Protobuf command through `/thing/service/invoke` (`device_protobuf_sync_service`), same [CloudReadOnly] barrier as
-     * [MammotionCloud.invoke]. An IoT token refused (460, 29003) renews the session once. Commands are spaced and a 429
-     * pauses them ([AliyunRateLimit]): the command waits for the end of the pause and is sent again, [RATE_LIMIT_RETRIES]
-     * times at most, then [AliyunRateLimitedException]. Suspended, so a reading that ends cancels the wait.
+     * [MammotionCloud.invoke]. An IoT token refused (460, 29003) renews the session once. Commands are spaced, counted
+     * in the budget of the account and refused during a ban ([AliyunRateLimit]): [AliyunRateLimitedException], nothing
+     * sent. A 429 arms the ban and is never retried. Suspended, so a reading that ends cancels the wait for the turn.
      */
     suspend fun invoke(payload: ByteArray, iotId: String, nativeReturn: Boolean = false,
                        navReceiver: LubaMsgProto.MsgDevice = LubaMsgProto.MsgDevice.DEV_NAVIGATION) {
         CloudReadOnly.requireAllowed(payload, nativeReturn, navReceiver)
         val params = JSONObject().put("args", JSONObject().put("content", Base64.getEncoder().encodeToString(payload)))
             .put("identifier", "device_protobuf_sync_service").put("iotId", iotId)
-        var retries = 0
-        while (true) {
-            delay(rateLimit.reserve(Clock.now()))
-            try { return invokeOnce(params).also { rateLimit.accepted() } } catch (e: AliyunRateLimitedException) {
-                if (++retries > RATE_LIMIT_RETRIES) throw e
-                onRateLimited(e.retryInMs)
+        rateLimit.requireAllowed(Clock.now())
+        delay(rateLimit.reserve(Clock.now()))
+        try {
+            val s = session()
+            try { send(s, params) } catch (e: CloudResponseException) {
+                if (e.http || e.code !in TOKEN_REFUSED) throw e
+                synchronized(this) { session = null }
+                send(session(), params)
             }
+        } catch (e: CloudResponseException) {
+            if (e.code != AliyunRateLimit.TOO_MANY_REQUESTS || e.endpoint != INVOKE) throw e
+            val banMs = rateLimit.limited(Clock.now())
+            onRateLimited(banMs)
+            throw AliyunRateLimitedException(banMs, byCloud = true)
         }
     }
 
-    /** One attempt, nothing sent during a pause; a 429 (HTTP status or API code) arms the next pause. */
-    private fun invokeOnce(params: JSONObject) {
-        rateLimit.pauseMs(Clock.now()).takeIf { it > 0 }?.let { throw AliyunRateLimitedException(it) }
-        try {
-            val s = session()
-            try { gateway(s.apiGateway, "/thing/service/invoke", "1.0.5", params, s.iotToken) } catch (e: CloudResponseException) {
-                if (e.http || e.code !in TOKEN_REFUSED) throw e
-                synchronized(this) { session = null }
-                val renewed = session()
-                gateway(renewed.apiGateway, "/thing/service/invoke", "1.0.5", params, renewed.iotToken)
-            }
-        } catch (e: CloudResponseException) {
-            if (e.code != AliyunRateLimit.TOO_MANY_REQUESTS || e.endpoint != "/thing/service/invoke") throw e
-            throw AliyunRateLimitedException(rateLimit.limited(Clock.now()))
-        }
+    /** One command through the gateway, counted in the budget; refused during a ban armed by another caller meanwhile. */
+    private fun send(s: Session, params: JSONObject) {
+        rateLimit.requireAllowed(Clock.now())
+        rateLimit.sent(Clock.now())
+        gateway(s.apiGateway, INVOKE, "1.0.5", params, s.iotToken)
     }
 
     /** `/app/aepauth/handle`: app identity (product key, device name and secret) of this installation on the Aliyun broker. */
@@ -271,8 +272,7 @@ class AliyunCloud internal constructor(
         private const val OPEN_ACCOUNT_DOMAIN = "sdk.openaccount.aliyun.com"
         /** IoT token refused: 460 (expired), 29003 (identityId blank). */
         private val TOKEN_REFUSED = setOf(460, 29003)
-        /** Sends again after a 429: 2, so 60 + 120 s of pause at most before giving up. */
-        const val RATE_LIMIT_RETRIES = 2
+        private const val INVOKE = "/thing/service/invoke"
         /** The IoT token is renewed when it expires within the hour (PyMammotion). */
         private const val TOKEN_MARGIN_MS = 3_600_000L
         private const val MAX_REPLY_BYTES = 4 * 1024 * 1024
@@ -290,6 +290,18 @@ class AliyunCloud internal constructor(
         private fun httpDate(): String = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("GMT") }.format(Date(Clock.now()))
 
+        /** Budget and ban of the Aliyun commands, kept across processes ([AliyunRateLimit.Store]). */
+        private fun quotaStore(context: Context) = object : AliyunRateLimit.Store {
+            private val prefs = context.getSharedPreferences("aliyun_quota", Context.MODE_PRIVATE)
+            override fun read(): AliyunRateLimit.Saved? {
+                if (!prefs.contains("bannedUntil")) return null
+                val sends = prefs.getString("sends", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+                return AliyunRateLimit.Saved(prefs.getLong("bannedUntil", 0), sends)
+            }
+            override fun write(saved: AliyunRateLimit.Saved) =
+                prefs.edit { putLong("bannedUntil", saved.bannedUntil); putString("sends", saved.sends.joinToString(",")) }
+        }
+
         /** Random seed kept for the installation (identity of the app on the Aliyun broker). */
         private fun installSeed(context: Context): String {
             val prefs = context.getSharedPreferences("aliyun_identity", Context.MODE_PRIVATE)
@@ -298,7 +310,12 @@ class AliyunCloud internal constructor(
 
         private fun InputStream.readLimited(): ByteArray {
             val out = ByteArrayOutputStream(); val buffer = ByteArray(8192)
-            while (true) { val n = read(buffer); if (n < 0) break; check(out.size() + n <= MAX_REPLY_BYTES) { tr("Response too large", "Réponse trop grande") }; out.write(buffer, 0, n) }
+            while (true) {
+                val n = read(buffer)
+                if (n < 0) break
+                check(out.size() + n <= MAX_REPLY_BYTES) { tr("Response too large", "Réponse trop grande") }
+                out.write(buffer, 0, n)
+            }
             return out.toByteArray()
         }
     }

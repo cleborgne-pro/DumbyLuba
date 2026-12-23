@@ -67,6 +67,8 @@ internal class RainReturnRunner(private val host: RobotBle) {
         while (true) {
             delay(POLL_MS)
             val s = state.value
+            // Global STOP pressed while waiting: the mowing is never resumed by itself afterwards.
+            if (host.userStopAt > since) return done(tr("Rain return: automatic resume canceled by STOP", "Retour pluie : reprise automatique annulée par STOP"))
             if (s.robotRoute.running) { update { it.copy(autoResumeStatus = "") }; return }
             val checkpoint = s.missionCheckpoint ?: return done(tr("Rain return: no mowing left to resume", "Retour pluie : plus de tonte à reprendre"))
             val waited = SystemClock.elapsedRealtime() - since
@@ -74,8 +76,14 @@ internal class RainReturnRunner(private val host: RobotBle) {
             when (RainReturn.resume(level, waited, resumes)) {
                 RainWait.WAIT -> update { it.copy(autoResumeStatus = RainReturn.waitingStatus(level, waited)) }
                 RainWait.GIVE_UP -> {
-                    event("rain_resume_given_up", tr("Rain return: no automatic resume, mowing to be resumed by hand", "Retour pluie : pas de reprise automatique, tonte à reprendre à la main"),
-                        mapOf("waitedMs" to waited, "resumes" to resumes))
+                    event(
+                        "rain_resume_given_up",
+                        tr(
+                            "Rain return: no automatic resume, mowing to be resumed by hand",
+                            "Retour pluie : pas de reprise automatique, tonte à reprendre à la main",
+                        ),
+                        mapOf("waitedMs" to waited, "resumes" to resumes),
+                    )
                     return done(tr("Rain: mowing to be resumed by hand", "Pluie : tonte à reprendre à la main"))
                 }
                 RainWait.RESUME -> {

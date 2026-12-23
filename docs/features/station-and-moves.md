@@ -25,7 +25,8 @@ shown: robot on its base, **Leave the station** alone (note "Robot on its base. 
 driving forward, slowly, blades stopped." and box **I am supervising the robot and the exit in front of the station
 is clear**); robot away from the base, **Recharge** alone. Without a recent report, both are shown and the route checks
 the contact itself. Tick the supervision box (away from the base: **I am supervising the robot and the way to the
-station is clear**), then:
+station is clear**), then (the dialog closes as soon as the route starts, the map and its STOP bar showing it; reopened
+while the robot drives, it shows the STOP itself, like every dialog of the app):
 
 - **Leave the station**: charging contact required, exit driving forward, in a straight line and slowly (≈ 10 cm/s,
   no pivot on the base, heading within ±10°, ±10 cm corridor, at most 60 s). Release of the contact is confirmed within
@@ -83,9 +84,10 @@ With the [Mammotion account](mammotion-account.md) connected and no Bluetooth li
   stops a move in progress.
 - **Resume** (0.61.0): the destination is saved at the start. If the move does not complete (STOP, contact, connection
   lost, app closed or restarted), the map shows **Move to a point interrupted** with the time, the reason and the
-  remaining distance ("Destination 8.4 m from the robot: route recomputed from its position."): **Resume** recomputes
-  the path from the robot's actual position to the same destination, with the same checks; **Discard** deletes the
-  save. "Stay nearby during the resume." appears while the robot self-stop is not demonstrated. Arrival deletes it too, as does starting a coverage task (mowing, survey,
+  remaining distance ("Destination 8.4 m from the robot: route recomputed from its position."): **Resume** reopens the
+  **Move to a point** panel on the same destination, the path recomputed from the robot's actual position and drawn,
+  with the same checks: the supervision box and, for a section beyond the map, its own box are ticked again before
+  **Go to the point** (it used to drive again at once, without them); **Discard** deletes the save. "Stay nearby during the resume." appears while the robot self-stop is not demonstrated. Arrival deletes it too, as does starting a coverage task (mowing, survey,
   border).
 
 ### Leaving the base first

@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +63,7 @@ import fr.luba.poc.planning.FinishingOffer
 import fr.luba.poc.planning.FinishingPass
 import fr.luba.poc.ui.components.InfoNote
 import fr.luba.poc.ui.components.KeyValueRow
+import fr.luba.poc.ui.components.LubaSlider
 import fr.luba.poc.ui.components.NavRow
 import fr.luba.poc.ui.components.NoteTone
 import fr.luba.poc.ui.components.PushedPage
@@ -127,11 +127,26 @@ fun TaskHistorySheet(history: List<MowingRecord>, current: MowingRecord?, onOpen
             Text(tr("Latest tasks", "Dernières tâches"), style = MaterialTheme.typography.headlineSmall)
             current?.let { r -> SettingsGroup(title = tr("In progress", "En cours")) { TaskRow(r, onOpen) } }
             val finished = history.filter { it.finished }.take(RECENT)
-            SettingsGroup(title = if (finished.isEmpty()) tr("Completed", "Réalisées") else tr("Completed · ${finished.size} most recent", "Réalisées · ${finished.size} plus récentes")) {
-                if (finished.isEmpty()) InfoNote(tr("No completed task. Every mowing, signal survey or run with blades stopped appears here, with its actual route to replay on the map.", "Aucune tâche réalisée. Chaque tonte, relevé des signaux ou parcours lames arrêtées apparaît ici, avec son trajet réel à revoir sur la carte."))
+            val recentTitle = if (finished.isEmpty()) {
+                tr("Completed", "Réalisées")
+            } else {
+                tr("Completed · ${finished.size} most recent", "Réalisées · ${finished.size} plus récentes")
+            }
+            SettingsGroup(title = recentTitle) {
+                if (finished.isEmpty()) InfoNote(
+                    tr("No completed task. ", "Aucune tâche réalisée. ") + tr(
+                        "Every mowing, signal survey or run with blades stopped appears here, with its actual route to replay on the map.",
+                        "Chaque tonte, relevé des signaux ou parcours lames arrêtées apparaît ici, avec son trajet réel à revoir sur la carte.",
+                    ),
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.Xs)) { finished.forEach { TaskRow(it, onOpen) } }
             }
-            NavRow(tr("Full history", "Tout l'historique"), icon = Icons.Rounded.History, subtitle = tr("All tasks and adjusted estimates", "Toutes les tâches et estimations ajustées"), onClick = onOpenAll)
+            NavRow(
+                tr("Full history", "Tout l'historique"),
+                icon = Icons.Rounded.History,
+                subtitle = tr("All tasks and adjusted estimates", "Toutes les tâches et estimations ajustées"),
+                onClick = onOpenAll,
+            )
         }
     }
 }
@@ -183,9 +198,17 @@ fun TaskDetailPage(record: MowingRecord, history: List<MowingRecord>, fallbackMa
     }
     PushedPage(tr("${record.kind.label} of ${MowingText.date(record.startedAt)}", "${record.kind.label} du ${MowingText.date(record.startedAt)}"), onBack, modifier) {
         StatusNote(when (record.outcome) {
-            MowingOutcome.COMPLETE -> "${record.kind.label} ${TaskText.outcome(record).lowercase()}${record.reason?.let { if (finishedReason(it, withRoute = true)) "" else " · ${reasonText(it)}" } ?: ""}"
-            MowingOutcome.INTERRUPTED -> tr("${record.kind.label} ${TaskText.outcome(record).lowercase()} at ${MowingText.percent(record.progress * 100)}: ${record.reason?.let(::reasonText) ?: "unknown cause"}",
-                "${record.kind.label} ${TaskText.outcome(record).lowercase()} à ${MowingText.percent(record.progress * 100)} : ${record.reason?.let(::reasonText) ?: "cause inconnue"}")
+            MowingOutcome.COMPLETE -> {
+                val reason = record.reason?.let { if (finishedReason(it, withRoute = true)) "" else " · ${reasonText(it)}" } ?: ""
+                "${record.kind.label} ${TaskText.outcome(record).lowercase()}$reason"
+            }
+            MowingOutcome.INTERRUPTED -> {
+                val pct = MowingText.percent(record.progress * 100)
+                val out = TaskText.outcome(record).lowercase()
+                val causeEn = record.reason?.let(::reasonText) ?: "unknown cause"
+                val causeFr = record.reason?.let(::reasonText) ?: "cause inconnue"
+                tr("${record.kind.label} $out at $pct: $causeEn", "${record.kind.label} $out à $pct : $causeFr")
+            }
             MowingOutcome.RUNNING -> tr("${record.kind.label} in progress", "${record.kind.label} en cours")
         }, tone = when (record.outcome) { MowingOutcome.COMPLETE -> NoteTone.SUCCESS; MowingOutcome.INTERRUPTED -> NoteTone.WARNING; else -> NoteTone.INFO })
         TaskReplay(record, track, loading, fallbackMap, coverage, jump)
@@ -219,7 +242,12 @@ fun TaskDetailPage(record: MowingRecord, history: List<MowingRecord>, fallbackMa
             KeyValueRow(tr("Route", "Trajet"), "${MowingForecaster.num(record.doneMeters, 0)} / ${MowingForecaster.num(record.cuttingMeters, 0)} m · ${record.mode}")
             KeyValueRow(tr("Battery", "Batterie"), "${record.batteryStart?.let { "$it %" } ?: "—"} → ${record.batteryEnd?.let { "$it %" } ?: "—"}")
             if (record.obstacles > 0) KeyValueRow(tr("Obstacles bypassed", "Obstacles contournés"), "${record.obstacles}")
-            InfoNote(tr("Route with blades stopped: it does not adjust the mowing duration estimates.", "Trajet lames arrêtées : il n'ajuste pas les estimations de durée des tontes."))
+            InfoNote(
+                tr(
+                    "Route with blades stopped: it does not adjust the mowing duration estimates.",
+                    "Trajet lames arrêtées : il n'ajuste pas les estimations de durée des tontes.",
+                ),
+            )
         }
     }
 }
@@ -288,11 +316,18 @@ private fun TaskReplay(record: MowingRecord, track: TaskTrack?, loading: Boolean
         when {
             loading -> InfoNote(tr("Loading the track…", "Chargement de la piste…"))
             samples.isEmpty() -> InfoNote(if (track?.meta != null) tr("No position received during this task.", "Aucune position reçue pendant cette tâche.")
-                else tr("Positions not recorded: replay covers tasks started since version 0.53.0.", "Positions non enregistrées : la relecture concerne les tâches lancées depuis la version 0.53.0."))
+                else tr(
+                    "Positions not recorded: replay covers tasks started since version 0.53.0.",
+                    "Positions non enregistrées : la relecture concerne les tâches lancées depuis la version 0.53.0.",
+                ),
+            )
             else -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Xs)) {
                     IconButton(onClick = { playing = !playing }) {
-                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = if (playing) tr("Pause the replay", "Mettre la relecture en pause") else tr("Play the route", "Lire le trajet"))
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) tr("Pause the replay", "Mettre la relecture en pause") else tr("Play the route", "Lire le trajet"),
+                        )
                     }
                     IconButton(onClick = { playing = false; cursor = start }) { Icon(Icons.Rounded.Replay, contentDescription = tr("Back to start", "Revenir au début")) }
                     Column(Modifier.weight(1f)) {
@@ -302,7 +337,7 @@ private fun TaskReplay(record: MowingRecord, track: TaskTrack?, loading: Boolean
                             style = MaterialTheme.typography.labelMedium, color = colors.TextSecondary)
                     }
                 }
-                Slider(value = if (end > start) ((cursor - start).toFloat() / (end - start)).coerceIn(0f, 1f) else 1f,
+                LubaSlider(value = if (end > start) ((cursor - start).toFloat() / (end - start)).coerceIn(0f, 1f) else 1f,
                     onValueChange = { playing = false; cursor = start + ((end - start) * it).toLong() })
                 Segmented(listOf(10 to "×10", 60 to "×60", 300 to "×300", 1000 to "×1000"), speed, { speed = it })
                 if (incidents.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -317,13 +352,30 @@ private fun TaskReplay(record: MowingRecord, track: TaskTrack?, loading: Boolean
                     }
                 }
                 Legend(samples)
-                ToggleRow(tr("Prepared route", "Trajet préparé"), showPlanned, { showPlanned = it },
-                    subtitle = tr("Cutting stripes and links computed at start, under the actual positions.", "Bandes de coupe et raccords calculés au lancement, sous les positions réelles."), enabled = track?.meta != null)
+                ToggleRow(
+                    tr("Prepared route", "Trajet préparé"),
+                    showPlanned,
+                    { showPlanned = it },
+                    subtitle = tr(
+                        "Cutting stripes and links computed at start, under the actual positions.",
+                        "Bandes de coupe et raccords calculés au lancement, sous les positions réelles.",
+                    ),
+                    enabled = track?.meta != null,
+                )
                 if (coverage != null) ToggleRow(tr("Real coverage", "Couverture réelle"), showCoverage, { showCoverage = it },
                     subtitle = if (record.finished) tr("Mowed area in green, gaps left in orange.", "Surface tondue en vert, manques restants en orange.")
                         else tr("Mowed area so far, in green.", "Surface tondue jusqu'ici, en vert."))
-                KeyValueRow(tr("Recorded positions", "Positions relevées"), tr("${samples.size} · ${MowingForecaster.num(distance(samples), 0)} m traveled", "${samples.size} · ${MowingForecaster.num(distance(samples), 0)} m parcourus"))
-                if (track?.meta == null) InfoNote(tr("Current robot map shown: the task map was not recorded.", "Carte actuelle du robot affichée : la carte de la tâche n'a pas été enregistrée."))
+                val totalDist = MowingForecaster.num(distance(samples), 0)
+                KeyValueRow(
+                    tr("Recorded positions", "Positions relevées"),
+                    tr("${samples.size} · $totalDist m traveled", "${samples.size} · $totalDist m parcourus"),
+                )
+                if (track?.meta == null) InfoNote(
+                    tr(
+                        "Current robot map shown: the task map was not recorded.",
+                        "Carte actuelle du robot affichée : la carte de la tâche n'a pas été enregistrée.",
+                    ),
+                )
             }
         }
     }
@@ -347,9 +399,24 @@ private fun RealCoverageSection(record: MowingRecord, coverage: CoverageMap) {
             "${CoverageText.percent(coverage.fraction)} · ${CoverageText.area(coverage.coveredM2)} sur ${CoverageText.area(coverage.areaM2)}"))
         if (coverage.zones.size > 1) coverage.zones.forEach { z -> KeyValueRow(z.name.trim().ifBlank { tr("Unnamed zone", "Zone sans nom") }, CoverageText.zone(z)) }
         KeyValueRow(tr("Mowed twice or more", "Tondu plusieurs fois"), CoverageText.area(coverage.repeatedM2))
-        if (record.finished) KeyValueRow(tr("Gaps of ${CoverageText.area(CoverageMap.MIN_GAP_M2)} or more", "Manques de ${CoverageText.area(CoverageMap.MIN_GAP_M2)} ou plus"), gaps?.let(CoverageText::gaps) ?: "…")
-        InfoNote(tr("Cutting width (${MowingForecaster.num(coverage.cutWidthM * 100, 0)} cm) swept around the positions received with the blades running, on a ${MowingForecaster.num(coverage.cellM * 100, 0)} cm grid; no-go zones excluded. Strips narrower than about 30 cm along the edges are not counted as gaps.",
-            "Largeur de coupe (${MowingForecaster.num(coverage.cutWidthM * 100, 0)} cm) balayée autour des positions reçues lames en marche, sur une grille de ${MowingForecaster.num(coverage.cellM * 100, 0)} cm ; zones interdites exclues. Les bandes de moins de 30 cm environ le long des bords ne comptent pas comme des manques."))
+        if (record.finished) {
+            val minGap = CoverageText.area(CoverageMap.MIN_GAP_M2)
+            KeyValueRow(tr("Gaps of $minGap or more", "Manques de $minGap ou plus"), gaps?.let(CoverageText::gaps) ?: "…")
+        }
+        val cutWidthCm = MowingForecaster.num(coverage.cutWidthM * 100, 0)
+        val cellCm = MowingForecaster.num(coverage.cellM * 100, 0)
+        InfoNote(
+            tr(
+                "Cutting width ($cutWidthCm cm) swept around the positions received with the blades running, ",
+                "Largeur de coupe ($cutWidthCm cm) balayée autour des positions reçues lames en marche, ",
+            ) + tr(
+                "on a $cellCm cm grid; no-go zones excluded. ",
+                "sur une grille de $cellCm cm ; zones interdites exclues. ",
+            ) + tr(
+                "Strips narrower than about 30 cm along the edges are not counted as gaps.",
+                "Les bandes de moins de 30 cm environ le long des bords ne comptent pas comme des manques.",
+            ),
+        )
     }
 }
 
@@ -370,8 +437,15 @@ private fun TrackingQuality(record: MowingRecord, track: TaskTrack?) {
         KeyValueRow(tr("Deviation from the stripes · median · 95 % · max", "Écart aux bandes · médian · 95 % · max"), TrackingText.deviation(deviation))
         KeyValueRow(tr("Positions beyond 30 cm", "Positions au-delà de 30 cm"), TrackingText.beyond(deviation))
         KeyValueRow(tr("Position holes over 15 s", "Trous de positions de plus de 15 s"), TrackingText.gaps(deviation))
-        InfoNote(tr("Measured on the positions received while mowing, against the stripes prepared at start: a bypass or a repaired route counts as a deviation. A hole means positions not received (Wi-Fi or link lost).",
-            "Mesuré sur les positions reçues pendant la tonte, par rapport aux bandes préparées au lancement : un contournement ou un trajet réparé compte comme un écart. Un trou signale des positions non reçues (Wi-Fi ou liaison perdus)."))
+        InfoNote(
+            tr(
+                "Measured on the positions received while mowing, against the stripes prepared at start: a bypass or a repaired route counts as a deviation. ",
+                "Mesuré sur les positions reçues pendant la tonte, par rapport aux bandes préparées au lancement : un contournement ou un trajet réparé compte comme un écart. ",
+            ) + tr(
+                "A hole means positions not received (Wi-Fi or link lost).",
+                "Un trou signale des positions non reçues (Wi-Fi ou liaison perdus).",
+            ),
+        )
     }
 }
 
@@ -431,8 +505,12 @@ private fun BlackBoxSection(track: TaskTrack?, onJump: (Long) -> Unit) {
             }
             if (open == i) BlackBoxDetail(b, onJump)
         }
-        InfoNote(tr("Frozen at each incident (blockage, bumper contact, obstacle, lift, robot error, STOP, link lost): 45 s before it and 3 s after, exported with the logs.",
-            "Figée à chaque incident (blocage, contact pare-chocs, obstacle, soulèvement, erreur robot, STOP, perte de liaison) : 45 s avant et 3 s après, exportée avec les journaux."))
+        InfoNote(
+            tr(
+                "Frozen at each incident (blockage, bumper contact, obstacle, lift, robot error, STOP, link lost): ",
+                "Figée à chaque incident (blocage, contact pare-chocs, obstacle, soulèvement, erreur robot, STOP, perte de liaison) : ",
+            ) + tr("45 s before it and 3 s after, exported with the logs.", "45 s avant et 3 s après, exportée avec les journaux."),
+        )
     }
 }
 
@@ -475,8 +553,10 @@ object BlackBoxText {
         val state = f?.let { listOfNotNull(it.link.label, tr("command ${command(it.linear, it.angular)}", "commande ${command(it.linear, it.angular)}"),
             it.battery.takeIf { v -> v >= 0 }?.let { v -> tr("battery $v %", "batterie $v %") },
             it.rtkStatus.takeIf { v -> v >= 0 }?.let { v -> "RTK $v" + (it.satellites.takeIf { s -> s >= 0 }?.let { s -> " ($s sat.)" } ?: "") }) }.orEmpty()
-        return (state + tr("${b.frames.size} states · ${b.commands.size} commands · ${b.notes.size} events", "${b.frames.size} états · ${b.commands.size} commandes · ${b.notes.size} événements"))
-            .joinToString(" · ")
+        return (state + tr(
+            "${b.frames.size} states · ${b.commands.size} commands · ${b.notes.size} events",
+            "${b.frames.size} états · ${b.commands.size} commandes · ${b.notes.size} événements",
+        )).joinToString(" · ")
     }
 
     /** One line every 2 s: time from the incident, position, heading, command, speed, robot state, RTK, link. */
@@ -526,8 +606,10 @@ object TrackingText {
     fun deviation(d: RouteDeviation): String =
         "${cm(d.medianM)} · ${cm(d.p95M)} · ${if (d.offRoute > 0) "≥ " else ""}${cm(d.maxM)}"
 
-    fun beyond(d: RouteDeviation): String =
-        tr("${d.over30} of ${d.samples} (${MowingText.percent(100.0 * d.over30 / d.samples)})", "${d.over30} sur ${d.samples} (${MowingText.percent(100.0 * d.over30 / d.samples)})")
+    fun beyond(d: RouteDeviation): String {
+        val pct = MowingText.percent(100.0 * d.over30 / d.samples)
+        return tr("${d.over30} of ${d.samples} ($pct)", "${d.over30} sur ${d.samples} ($pct)")
+    }
 
     fun gaps(d: RouteDeviation): String =
         if (d.gaps == 0) tr("None", "Aucun") else tr("${d.gaps} · longest ${TaskText.elapsed(d.longestGapMs)}", "${d.gaps} · le plus long ${TaskText.elapsed(d.longestGapMs)}")
@@ -537,7 +619,11 @@ object TrackingText {
 private fun Legend(samples: List<TrackSample>) {
     val phases = remember(samples) { samples.map { it.phase }.toSet() }
     Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Md), verticalAlignment = Alignment.CenterVertically) {
-        listOf(TrackPhase.CUTTING to tr("Mowing", "Tonte"), TrackPhase.TRAVEL to tr("Blades stopped", "Lames arrêtées"), TrackPhase.RETURN to tr("Return, recharge", "Retour, recharge"))
+        listOf(
+            TrackPhase.CUTTING to tr("Mowing", "Tonte"),
+            TrackPhase.TRAVEL to tr("Blades stopped", "Lames arrêtées"),
+            TrackPhase.RETURN to tr("Return, recharge", "Retour, recharge"),
+        )
             .filter { (p, _) -> p in phases || (p == TrackPhase.RETURN && (TrackPhase.CHARGING in phases || TrackPhase.DOCKING in phases)) }
             .forEach { (phase, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {

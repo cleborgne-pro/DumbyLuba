@@ -1,16 +1,10 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
-import android.annotation.SuppressLint
-import android.bluetooth.*
-import android.bluetooth.le.*
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import fr.luba.poc.alerts.*
-import fr.luba.poc.diagnostics.*
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.*
 import fr.luba.poc.obstacles.*
 import fr.luba.poc.protocol.*
 import fr.luba.poc.simulation.*
@@ -25,17 +19,10 @@ import kotlinx.coroutines.launch
  * Extracted from [RobotBle] by delegation: the host keeps the shared link and state, this class owns its own
  * state; the forwarders below list what it still reads from the host.
  */
-@SuppressLint("MissingPermission")
 internal class ManualDrive(private val host: RobotBle) {
     // Host members used here (forwarders keep the moved code unchanged).
     private fun update(block: (RobotUi) -> RobotUi) = host.update(block)
     private fun event(kind: String, text: String, fields: Map<String, Any?> = emptyMap()) = host.event(kind, text, fields)
-    private var bladeMayBeOn
-        get() = host.bladeMayBeOn
-        set(value) { host.bladeMayBeOn = value }
-    private var bladeOffPending
-        get() = host.bladeOffPending
-        set(value) { host.bladeOffPending = value }
     private var closing
         get() = host.closing
         set(value) { host.closing = value }
@@ -49,21 +36,22 @@ internal class ManualDrive(private val host: RobotBle) {
         get() = host.devicePrevious
         set(value) { host.devicePrevious = value }
     private val difficulties get() = host.difficulties
-    private var heightTarget: Int?
-        get() = host.heightTarget
-        set(value) { host.heightTarget = value }
     private val log get() = host.log
-    private var manualContactUntil
-        get() = host.manualContactUntil
-        set(value) { host.manualContactUntil = value }
-    private var manualLastLinear
-        get() = host.manualLastLinear
-        set(value) { host.manualLastLinear = value }
     private var periodic: Job?
         get() = host.periodic
         set(value) { host.periodic = value }
     private val queue get() = host.queue
     private val state get() = host.state
+
+    /** Last non-zero joystick speed (sign: forward / reverse), to place the object touched while driving. */
+    private var manualLastLinear = 0
+    /** Until then (elapsed realtime), a 1014 refines the contact of the joystick stopped on a protection. */
+    private var manualContactUntil = 0L
+    internal val reversing: Boolean get() = manualLastLinear < 0
+    internal fun inContactGrace(now: Long): Boolean = now < manualContactUntil
+    internal fun armStallContactGrace(now: Long) {
+        manualContactUntil = now + ManualContact.GRACE_MS
+    }
 
     private var manualJob: Job? = null
     private var manualCommand = 0 to 0
@@ -97,10 +85,12 @@ internal class ManualDrive(private val host: RobotBle) {
             check(linear in -Commands.JOYSTICK_MAX_LINEAR..Commands.JOYSTICK_MAX_LINEAR &&
                 angular in -Commands.JOYSTICK_MAX_ANGULAR..Commands.JOYSTICK_MAX_ANGULAR) { tr("Joystick out of bounds", "Joystick hors limites") }
             val t = state.value.telemetry
-            check(!state.value.taskStopPending && state.value.ready && !closing && log.healthy && !state.value.mowing.active &&
+            check(!state.value.taskStopPending && state.value.ready && !closing && log.healthy &&
                 !state.value.navTest.running && !state.value.teach.running && !state.value.borderFrontal.running && !state.value.campaign.running &&
-                !state.value.bladeTestActive && !state.value.mapLoading && heightTarget == null &&
-                !bladeMayBeOn && !bladeOffPending) { tr("Finish the mission or test in progress", "Terminer la mission ou l'essai en cours") }
+                !state.value.bladeTestActive && !state.value.mapLoading && host.blades.heightTarget == null &&
+                // A back-off ("Unblock", collision lock) drives the robot itself: the joystick would interleave its setpoints.
+                !state.value.backOffPending && !state.value.unlockPending &&
+                !host.blades.bladeMayBeOn && !host.blades.bladeOffPending) { tr("Finish the mission or test in progress", "Terminer la mission ou l'essai en cours") }
             val robotName = state.value.selected?.name
             check(ModelTrial.testAllowed(robotName, SystemClock.elapsedRealtime())) { tr("LUBA 2 required (or model trial armed)", "LUBA 2 requis (ou essai du modèle armé)") }
             // 20: manual mode kept by the previous gesture for bumper detection (released a moment ago).
@@ -118,8 +108,14 @@ internal class ManualDrive(private val host: RobotBle) {
             if (manualCommand.first != 0) manualLastLinear = manualCommand.first
             if (manualJob == null) {
                 val trial = !ModelSupport.motionValidated(robotName)
-                update { it.copy(manualActive = true, manualStatus = if (trial) tr("Model trial: low-speed control — release to stop", "Essai du modèle : pilotage lent — relâchez pour arrêter")
-                    else tr("Control active — release to stop", "Pilotage actif — relâchez pour arrêter")) }
+                update {
+                    it.copy(
+                        manualActive = true,
+                        manualStatus = if (trial) {
+                            tr("Model trial: low-speed control — release to stop", "Essai du modèle : pilotage lent — relâchez pour arrêter")
+                        } else tr("Control active — release to stop", "Pilotage actif — relâchez pour arrêter"),
+                    )
+                }
                 event("manual_start", tr("Joystick control, blades OFF", "Pilotage joystick, lames OFF"), if (trial) mapOf("modelTrial" to true, "robotName" to robotName,
                     "maxLinear" to ModelTrial.MAX_LINEAR, "maxAngular" to ModelTrial.MAX_ANGULAR) else emptyMap())
                 manualJob = host.viewModelScope.launch {
@@ -147,12 +143,14 @@ internal class ManualDrive(private val host: RobotBle) {
                             check(!TeachSafety.bumperHealthAlert(host.guardSensors(currentTelemetry.sensorStatus))) {
                                 BumperRest.refusal(host.guardSensors(currentTelemetry.sensorStatus), ModelSupport.motionValidated(state.value.selected?.name)) +
                                     tr(" (sensors ${currentTelemetry.sensorStatus})", " (capteurs ${currentTelemetry.sensorStatus})") }
-                            check(currentTelemetry.robotState in listOf(11,20)) { tr("Incompatible robot state (${currentTelemetry.robotState})", "État robot incompatible (${currentTelemetry.robotState})") }
+                            check(currentTelemetry.robotState in listOf(11, 20)) {
+                                tr("Incompatible robot state (${currentTelemetry.robotState})", "État robot incompatible (${currentTelemetry.robotState})")
+                            }
                             check(state.value.ready && !closing && log.healthy) { tr("Link unavailable", "Liaison indisponible") }
                             check(queue.size <= 4) { tr("BLE queue saturated", "File BLE saturée") }
                             if (current == null && queue.isEmpty()) host.send(commands.movement(manualCommand.first,manualCommand.second), "MANUAL_JOYSTICK")
-                            if (now >= bumperModeAt && currentTelemetry.robotState in listOf(11, 20) && !bladeMayBeOn) {
-                                host.send(commands.manualMow(1, 0, host.holdHeightMm()), "MANUAL_BUMPER_MODE", periodic = true); bumperModeAt = now + 500 }
+                            if (now >= bumperModeAt && currentTelemetry.robotState in listOf(11, 20) && !host.blades.bladeMayBeOn) {
+                                host.send(commands.manualMow(1, 0, host.blades.holdHeightMm()), "MANUAL_BUMPER_MODE", periodic = true); bumperModeAt = now + 500 }
                             if (now >= errorsAt) { host.send(commands.errorQuery(), "MANUAL_ERRORS", periodic = true); errorsAt = now + 500 }
                             delay(200)
                         }
@@ -201,7 +199,7 @@ internal class ManualDrive(private val host: RobotBle) {
         if (sendStop && state.value.ready && !closing) {
             host.purgeQueuedCommands(); host.send(commands.stop(), "MANUAL_STOP")
             // Leaves the manual mode used for bumper detection (blades already OFF).
-            if (manualBumperMode) host.send(commands.manualBlades(false, host.holdHeightMm()), "MANUAL_EXIT_MODE")
+            if (manualBumperMode) host.send(commands.manualBlades(false, host.blades.holdHeightMm()), "MANUAL_EXIT_MODE")
         }
         manualBumperMode = false
         event("manual_stop", reason)

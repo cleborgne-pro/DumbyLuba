@@ -119,8 +119,9 @@ deferred retry (`activeBlocked`). Without them the progress is linear, as before
   when the robot starts docked (manual or automatic resume, event `route_smart_resume`) and by the in-mission recharge
   cycle after the base exit (`replanMission`: same building, then `ObstacleBypass.repair` around the obstacles
   discovered during the mission; failure ⇒ usual resume at the interrupted point, event `route_replan_failed`).
-- **After a blockage**: `RouteBlocked` (presumed blockage 3 s, no progress 15 s, Fold or gateway leg) goes through
-  the contact bypass with an estimated obstacle (`ObstacleEncounter.blockage`). `deferBlockage` is called when the
+- **After a blockage**: `RouteBlocked` (presumed blockage 3 s, no progress 15 s, Fold or gateway leg) is first retried
+  with a run-up on the same route (`StallRetry`, see [obstacle bypass](OBSTACLE_BYPASS.md)); stalled again within 1.5 m
+  of an earlier stall, it goes through the contact bypass with an estimated obstacle (`ObstacleEncounter.blockage`). `deferBlockage` is called when the
   bypass is impossible (repair failure, 5th contact within 2.5 m) or after `DriftRecovery.MAX_SAME_SPOT` exits in a
   row at the same place: `deferBlocked` moves the segment from the progress to the first point of the remainder at
   least `CLEARANCE_M` (1.5 m) from the blocked pose and `MIN_SKIP_M` (0.5 m) further to the end, with `blockedAt`;
@@ -162,7 +163,8 @@ deferred then given up when blocked again, deferred portion given up near the bl
 portions. `SmartResumeReferenceTest` (JVM, reference map, Aire de jeux + Potager + Piscine + Fosse, real navigation):
 interrupted at 20 / 35 / 50 / 65 / 80 % of the plan, the reordered route from the approach point has 17.4 / 33.2 /
 35.4 / 19.0 m less transit than the usual resume (unchanged at 80 %), passes `missionEdges` and keeps every
-remaining stripe. `RobotBleBlockageTest` (bench, end to end): wheels spinning on soft ground ⇒ blockage on the map,
+remaining stripe. `RobotBleBlockageTest` (bench, end to end): wheels slipping until the robot backs off ⇒ run-up retry, no
+estimated obstacle, mowing complete; wheels spinning on soft ground ⇒ run-up retry, then blockage on the map,
 back-off, bypass, mowing complete; checkpoint with a deferred segment restored after a restart, resumed from the base,
 the robot goes back over the blocked place and the mowing completes.
 

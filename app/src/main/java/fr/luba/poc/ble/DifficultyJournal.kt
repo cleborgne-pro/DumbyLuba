@@ -1,25 +1,21 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
-import android.annotation.SuppressLint
-import android.bluetooth.*
-import android.bluetooth.le.*
+import android.app.Application
+import android.content.Context
 import android.os.SystemClock
 import androidx.core.content.edit
 import androidx.lifecycle.viewModelScope
 import fr.luba.poc.Clock
 import fr.luba.poc.alerts.*
-import fr.luba.poc.diagnostics.*
 import fr.luba.poc.difficulty.DifficultyEvent
 import fr.luba.poc.difficulty.DifficultyField
 import fr.luba.poc.difficulty.DifficultyKind
 import fr.luba.poc.difficulty.DifficultyLog
+import fr.luba.poc.difficulty.DifficultyStore
 import fr.luba.poc.difficulty.DifficultyUi
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.*
 import fr.luba.poc.obstacles.*
-import fr.luba.poc.protocol.*
 import fr.luba.poc.simulation.*
 import fr.luba.poc.weather.GrassWetness
 import fr.luba.poc.weather.WeatherService
@@ -33,20 +29,11 @@ import kotlinx.coroutines.launch
  * Extracted from [RobotBle] by delegation: the host keeps the shared link and state, this class owns its own
  * state; the forwarders below list what it still reads from the host.
  */
-@SuppressLint("MissingPermission")
 internal class DifficultyJournal(private val host: RobotBle) {
     // Host members used here (forwarders keep the moved code unchanged).
     private fun update(block: (RobotUi) -> RobotUi) = host.update(block)
     private fun event(kind: String, text: String, fields: Map<String, Any?> = emptyMap()) = host.event(kind, text, fields)
-    private val difficultyPrefs get() = host.difficultyPrefs
-    private val difficultyStore get() = host.difficultyStore
     private val handler get() = host.handler
-    private var manualContactUntil
-        get() = host.manualContactUntil
-        set(value) { host.manualContactUntil = value }
-    private var manualLastLinear
-        get() = host.manualLastLinear
-        set(value) { host.manualLastLinear = value }
     private var positionPrevious
         get() = host.positionPrevious
         set(value) { host.positionPrevious = value }
@@ -56,8 +43,26 @@ internal class DifficultyJournal(private val host: RobotBle) {
     private var slideField
         get() = host.slideField
         set(value) { host.slideField = value }
-    private val slideStore get() = host.slideStore
     private val state get() = host.state
+
+    private val difficultyStore = DifficultyStore(host.getApplication<Application>().filesDir)
+    /** Pivot slides learned during mowings ([SlideField]), remembered from one mowing to the next. */
+    private val slideStore = SlideFieldStore(host.getApplication<Application>().filesDir)
+    private val difficultyPrefs = host.getApplication<Application>().getSharedPreferences("difficulties", Context.MODE_PRIVATE)
+
+    /** Avoidance settings, recorded difficulties and the learned slide field, read when the app starts. */
+    internal fun load() {
+        update { it.copy(difficulties = it.difficulties.copy(avoidPresumed = difficultyPrefs.getBoolean("avoidPresumed", true),
+            avoidHot = difficultyPrefs.getBoolean("avoidHot", true))) }
+        host.viewModelScope.launch(Dispatchers.IO) {
+            val events = difficultyStore.load()
+            handler.post { publishDifficulties(events, persist = false) }
+        }
+        host.viewModelScope.launch(Dispatchers.IO) {
+            val field = synchronized(slideStore) { slideStore.load() }
+            handler.post { if (slideField.isEmpty) slideField = field }
+        }
+    }
 
     /**
      * Wet grass according to the garden weather ([fr.luba.poc.weather.GrassWetness]), if recent; null:
@@ -89,7 +94,15 @@ internal class DifficultyJournal(private val host: RobotBle) {
         val snapshot = slideField
         host.viewModelScope.launch(Dispatchers.IO) {
             runCatching { synchronized(slideStore) { if (slideField === snapshot) slideStore.save(snapshot) } }
-                .exceptionOrNull()?.let { e -> handler.post { event("slide_save_error", tr("Slide map not saved", "Carte des glissements non enregistrée"), mapOf("reason" to (e.message ?: e.javaClass.simpleName))) } }
+                .exceptionOrNull()?.let { e ->
+                    handler.post {
+                        event(
+                            "slide_save_error",
+                            tr("Slide map not saved", "Carte des glissements non enregistrée"),
+                            mapOf("reason" to (e.message ?: e.javaClass.simpleName)),
+                        )
+                    }
+                }
         }
     }
 
@@ -107,7 +120,13 @@ internal class DifficultyJournal(private val host: RobotBle) {
             val saved = runCatching { synchronized(difficultyStore) { difficultyStore.save(state.value.difficulties.events) } }
             handler.post {
                 update { it.copy(difficulties = it.difficulties.copy(saveError = saved.isFailure)) }
-                saved.exceptionOrNull()?.let { e -> event("difficulty_save_error", tr("Difficulty log not saved", "Journal des difficultés non enregistré"), mapOf("reason" to (e.message ?: e.javaClass.simpleName))) }
+                saved.exceptionOrNull()?.let { e ->
+                    event(
+                        "difficulty_save_error",
+                        tr("Difficulty log not saved", "Journal des difficultés non enregistré"),
+                        mapOf("reason" to (e.message ?: e.javaClass.simpleName)),
+                    )
+                }
             }
         }
     }
@@ -116,7 +135,6 @@ internal class DifficultyJournal(private val host: RobotBle) {
     private fun difficultySource(): String? = when {
         state.value.robotRoute.running -> if (remoteLegActive) "passerelle" else "trajet"
         state.value.navTest.running -> "navigation"
-        state.value.mowing.running -> "tonte native"
         else -> null
     }
 
@@ -149,7 +167,8 @@ internal class DifficultyJournal(private val host: RobotBle) {
     }
 
     /** Joystick running, or just stopped on a protection that may announce a contact ([ManualContact.GRACE_MS]). */
-    internal fun manualContactContext(): Boolean = state.value.manualActive || SystemClock.elapsedRealtime() < manualContactUntil
+    internal fun manualContactContext(): Boolean =
+        state.value.manualActive || host.manualDrive.inContactGrace(SystemClock.elapsedRealtime())
 
     /**
      * Contact while driving by hand ([code] 1014, or null for a collision protection / bumper alert without code yet):
@@ -162,16 +181,16 @@ internal class DifficultyJournal(private val host: RobotBle) {
         val y = t.y?.takeIf { it.isFinite() } ?: return
         val fresh = positionPrevious != 0L && SystemClock.elapsedRealtime() - positionPrevious in 0..2000
         val heading = t.heading?.takeIf { it.isFinite() && fresh }
-        manualContactUntil = SystemClock.elapsedRealtime() + ManualContact.GRACE_MS
+        host.manualDrive.armStallContactGrace(SystemClock.elapsedRealtime())
         val robot = Point(x, y)
-        val obstacle = ManualContact.obstacleCenter(robot, heading, manualLastLinear < 0)
+        val obstacle = ManualContact.obstacleCenter(robot, heading, host.manualDrive.reversing)
         val note = if (code != null) tr("Bumper contact ($code) while driving", "Contact pare-chocs ($code) pendant le pilotage")
             else tr("Collision protection while driving (self-check ${t.selfCheck}, sensors ${t.sensorStatus})",
                 "Protection collision pendant le pilotage (self-check ${t.selfCheck}, capteurs ${t.sensorStatus})")
         val id = recordDifficulty(DifficultyKind.CONTACT, note, robot, code, heading, obstacle, Clock.now(), source = "pilotage") ?: return
         update { it.copy(manualContactId = id) }
         event("manual_contact", tr("Contact while driving: obstacle sheet opened", "Contact pendant le pilotage : fiche obstacle ouverte"),
-            mapOf("id" to id, "code" to code, "x" to x, "y" to y, "heading" to heading, "reversing" to (manualLastLinear < 0),
+            mapOf("id" to id, "code" to code, "x" to x, "y" to y, "heading" to heading, "reversing" to host.manualDrive.reversing,
                 "obstacleX" to obstacle.x, "obstacleY" to obstacle.y, "selfCheck" to t.selfCheck, "sensorStatus" to t.sensorStatus))
     }
 

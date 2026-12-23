@@ -204,6 +204,9 @@ class ObstacleEncounterSimulation(
     private var missionPhysical = physical ?: routes
     /** Heading published by the simulated robot (noisy), realigned by dead reckoning as in actual mowing. */
     private var reportedHeading = pose.headingDegrees
+    /** Stalls retried with a run-up before the obstacle path ([StallRetry]). */
+    private val stallRetry = StallRetry()
+    val runUps: Int get() = stallRetry.retries
     /** Route exits recovered ([DriftRecovery]). */
     var driftRecoveries = 0; private set
     private var lastDrift: Point? = null
@@ -313,7 +316,10 @@ class ObstacleEncounterSimulation(
             ?.let { return halt(it) }
         val predicted = reckoning.predict(ms) ?: RobotPose(measured, pose.headingDegrees)
         // Adaptive speed of the actual tracking on the slowed stretches (RTK not simulated: always FIX here).
-        val nominal = AdaptiveSpeed.linear(PathFollower.linearFor(speedPercent), AdaptiveSpeed.percentAt(speedCaps.of(edges), AdaptiveSpeed.position(edges, f.index, predicted.position)))
+        val nominal = AdaptiveSpeed.linear(
+            PathFollower.linearFor(speedPercent),
+            AdaptiveSpeed.percentAt(speedCaps.of(edges), AdaptiveSpeed.position(edges, f.index, predicted.position)),
+        )
         val limit = if (!reckoning.headingConfirmed) minOf(nominal, DeadReckoning.UNCONFIRMED_LINEAR) else reckoning.postPivotLinear(nominal)
         val c = f.command(predicted.position, predicted.headingDegrees, limit, PathFollower.angularLimit(speedPercent),
             reckoning.degreesPerUnit, reckoning.metersPerUnit, RangeArrival.APPROACH_MIN_LINEAR, deviation, reckoning.rotationCalibrated)
@@ -335,7 +341,9 @@ class ObstacleEncounterSimulation(
             val next = if (c.linear == 0) RobotPose(measured, heading + if (c.angular > 0) 6.0 else -6.0)
                 else RobotPose(Point(measured.x + reach * cos(rad), measured.y + reach * sin(rad)), heading)
             val guard = if (edges[f.index].escape) missionPhysical else missionRoutes
-            if (guard.motionCollision(RobotPose(measured, heading), next) != null) return halt(tr("Robot envelope outside the safe corridor", "Enveloppe robot hors du couloir sûr"))
+            if (guard.motionCollision(RobotPose(measured, heading), next) != null) {
+                return halt(tr("Robot envelope outside the safe corridor", "Enveloppe robot hors du couloir sûr"))
+            }
         }
         drive(c.linear, c.angular)
     }
@@ -364,18 +372,27 @@ class ObstacleEncounterSimulation(
     /**
      * Contact: stop, classification, then back-off and resume, or estimated obstacle, acceptance rules and repair shared
      * with actual mowing. [blockage]: wheels turning without moving for 3 s, no bumper code (branch under the chassis,
-     * root, soft ground): like actual mowing (`RouteOrchestrator.stallEncounter`), no border classification, the place
-     * is an estimated obstacle in front of the robot, bypassed like after a contact.
+     * root, soft ground): like actual mowing (`RouteOrchestrator.stalled`), first a run-up retry of the same route
+     * ([StallRetry]); stalled again there, no border classification, the place is an estimated obstacle in front of the
+     * robot, bypassed like after a contact.
      */
     private fun contact(blockage: Boolean = false) {
         mower.halt(); follower = null
         val at = index.coerceAtMost(edges.lastIndex)
+        if (blockage) stallRetry.plan(missionRoutes, missionPhysical, edges, origins, at, pose.position, pose.headingDegrees, trail.takeLast(400))
+            ?.let { return runUp(it) }
         // Bumper code (-1014) always present in the simulation: classification b) of [EdgeContact].
         val edge = if (blockage) null
             else EdgeContact.classify(true, null, null, pose.position, pose.headingDegrees, border, edges, at, trail.takeLast(400), limits, discovered.toList())
-        note(if (blockage) tr("Presumed blockage (%.1f; %.1f): no translation for 3 s, stop, blades OFF", "Blocage présumé (%.1f ; %.1f) : aucune translation depuis 3 s, arrêt, lames OFF")
-                .format(pose.position.x, pose.position.y)
-            else tr("Contact detected (%.1f; %.1f): stop, blades OFF", "Contact détecté (%.1f ; %.1f) : arrêt, lames OFF").format(pose.position.x, pose.position.y))
+        note(
+            if (blockage) {
+                tr(
+                    "Presumed blockage (%.1f; %.1f): no translation for 3 s, stop, blades OFF",
+                    "Blocage présumé (%.1f ; %.1f) : aucune translation depuis 3 s, arrêt, lames OFF",
+                ).format(pose.position.x, pose.position.y)
+            } else tr("Contact detected (%.1f; %.1f): stop, blades OFF", "Contact détecté (%.1f ; %.1f) : arrêt, lames OFF")
+                .format(pose.position.x, pose.position.y),
+        )
         if (edge?.kind == EdgeContactKind.LIMIT && limitContact(edge)) return
         val estimated = ObstacleBypass.contactObstacle("simulation-${contacts.size + 1}", pose.position, pose.headingDegrees, ms,
             marginM = edge?.let { EdgeContact.marginM(it.kind) } ?: ObstacleBypass.CONTACT_MARGIN_M)
@@ -395,13 +412,19 @@ class ObstacleEncounterSimulation(
         backOff = target to {
             follow(repair.edges, repair.origins)
             missionRoutes = repair.routes; repair.physical?.let { missionPhysical = it }
-            message = tr("Route adapted${ObstacleBypass.sideLabel(repair.detours.firstOrNull())}: ${repair.bypasses} link(s), %.1f m of cutting left around",
-                "Trajet adapté${ObstacleBypass.sideLabel(repair.detours.firstOrNull())} : ${repair.bypasses} raccord(s), %.1f m de coupe laissés autour").format(repair.skippedCuttingMeters)
+            val side = ObstacleBypass.sideLabel(repair.detours.firstOrNull())
+            message = tr(
+                "Route adapted$side: ${repair.bypasses} link(s), %.1f m of cutting left around",
+                "Trajet adapté$side : ${repair.bypasses} raccord(s), %.1f m de coupe laissés autour",
+            ).format(repair.skippedCuttingMeters)
             note(message)
         }
         backOffStart = pose.position
         phase = EncounterPhase.BACKING_OFF
-        message = tr("Contact ${contacts.size}: back-off of %.0f cm then adapted route", "Contact ${contacts.size} : recul de %.0f cm puis trajet adapté").format(target.distance(pose.position) * 100)
+        message = tr(
+            "Contact ${contacts.size}: back-off of %.0f cm then adapted route",
+            "Contact ${contacts.size} : recul de %.0f cm puis trajet adapté",
+        ).format(target.distance(pose.position) * 100)
         note(message)
     }
 
@@ -431,7 +454,10 @@ class ObstacleEncounterSimulation(
         }
         backOffStart = position
         phase = EncounterPhase.BACKING_OFF
-        message = tr("Border contact: back-off of %.0f cm, then the route resumes", "Contact en bordure de zone : recul de %.0f cm puis reprise du trajet").format(target.distance(position) * 100)
+        message = tr(
+            "Border contact: back-off of %.0f cm, then the route resumes",
+            "Contact en bordure de zone : recul de %.0f cm puis reprise du trajet",
+        ).format(target.distance(position) * 100)
         note(message)
         return true
     }
@@ -460,6 +486,22 @@ class ObstacleEncounterSimulation(
     private fun halt(reason: String) {
         mower.halt(); follower = null
         if (DriftRecovery.recoverable(reason)) recover(reason) else stopFollowing(reason)
+    }
+
+    /** Run-up retry after a stall ([StallRetry]): back-off along the trail, then the same route through a blades-OFF link. */
+    private fun runUp(plan: DriftPlan) {
+        val position = pose.position
+        val target = requireNotNull(plan.backOff) { tr("Run-up without back-off", "Élan sans recul") }
+        note(tr("Presumed blockage: back-off of %.0f cm, then the same route with a run-up", "Blocage présumé : recul de %.0f cm puis même trajet avec de l'élan")
+            .format(target.distance(position) * 100))
+        backOff = target to {
+            follow(plan.edges, plan.origins)
+            message = tr("Run-up retry · link of %.1f m blades OFF", "Nouvel essai avec élan · raccord de %.1f m lames OFF").format(plan.rejoinMeters)
+            note(message)
+        }
+        backOffStart = position
+        phase = EncounterPhase.BACKING_OFF
+        message = tr("Presumed blockage: back-off for a run-up", "Blocage présumé : recul pour prendre de l'élan")
     }
 
     private fun stopFollowing(reason: String) {

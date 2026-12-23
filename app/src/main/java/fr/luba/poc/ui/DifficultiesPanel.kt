@@ -48,12 +48,20 @@ internal fun DifficultiesGroup(robot: RobotBle, state: RobotUi) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
                     Column(Modifier.weight(1f)) {
                         Text(o.label, style = MaterialTheme.typography.bodyMedium)
-                        Text(tr("${Format.num(o.x, 1)} / ${Format.num(o.y, 1)} m · radius ${Format.num(o.radiusM, 2)} m", "${Format.num(o.x, 1)} / ${Format.num(o.y, 1)} m · rayon ${Format.num(o.radiusM, 2)} m"),
+                        val posLabel = "${Format.num(o.x, 1)} / ${Format.num(o.y, 1)} m"
+                        Text(
+                            tr("$posLabel · radius ${Format.num(o.radiusM, 2)} m", "$posLabel · rayon ${Format.num(o.radiusM, 2)} m"),
                             style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
                     }
                     SecondaryPillButton(tr("Dismiss", "Écarter"), { robot.dismissPresumedObstacle(o.id) })
                     SecondaryPillButton(tr("Save", "Enregistrer"), {
-                        robot.saveObstacle(o.copy(id = UUID.randomUUID().toString(), label = tr("Encountered obstacle (${o.label.substringAfter("(").removeSuffix(")")})", "Obstacle rencontré (${o.label.substringAfter("(").removeSuffix(")")})")))
+                        val detail = o.label.substringAfter("(").removeSuffix(")")
+                        robot.saveObstacle(
+                            o.copy(
+                                id = UUID.randomUUID().toString(),
+                                label = tr("Encountered obstacle ($detail)", "Obstacle rencontré ($detail)"),
+                            ),
+                        )
                     })
                 }
             }
@@ -70,7 +78,9 @@ internal fun DifficultiesGroup(robot: RobotBle, state: RobotUi) {
                     Column(Modifier.weight(1f)) {
                         Text(SimpleDateFormat("dd/MM HH:mm", I18n.locale).format(Date(e.atMs)),
                             style = MaterialTheme.typography.titleSmall)
-                        val side = e.side?.takeIf { it != 0 }?.let { if (it > 0) tr(" · bypassed on the left", " · contourné par la gauche") else tr(" · bypassed on the right", " · contourné par la droite") }.orEmpty()
+                        val side = e.side?.takeIf { it != 0 }?.let {
+                            if (it > 0) tr(" · bypassed on the left", " · contourné par la gauche") else tr(" · bypassed on the right", " · contourné par la droite")
+                        }.orEmpty()
                         Text("${e.source.ifBlank { "contact" }} · ${Format.num(e.point.x, 1)} / ${Format.num(e.point.y, 1)} m$side" +
                             (if (e.inner == true && side.isNotEmpty()) tr(", inner side", ", côté intérieur") else ""),
                             style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
@@ -78,7 +88,14 @@ internal fun DifficultiesGroup(robot: RobotBle, state: RobotUi) {
                 }
             }
         }
-        if (ui.saveError) InfoNote(tr("Difficulty log not saved: it will be written again at the next difficulty.", "Journal des difficultés non enregistré : il sera réécrit à la prochaine difficulté."))
+        if (ui.saveError) {
+            InfoNote(
+                tr(
+                    "Difficulty log not saved: it will be written again at the next difficulty.",
+                    "Journal des difficultés non enregistré : il sera réécrit à la prochaine difficulté.",
+                ),
+            )
+        }
         if (ui.events.isNotEmpty()) SecondaryPillButton(tr("Clear the difficulty log", "Effacer le journal des difficultés"), { clearing = true }, Modifier.fillMaxWidth())
     }
     // Settings kept apart from the data: use in routes, then display on the map.

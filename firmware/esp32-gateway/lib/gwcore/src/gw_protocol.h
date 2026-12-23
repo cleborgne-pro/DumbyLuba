@@ -145,19 +145,43 @@ class Parser {
   std::deque<Frame> ready_;
 };
 
-// Limits code attempts: [maxFailures] failures per [windowMs], then refused until they expire.
+// Limits code attempts per address ([peer], an IPv4 address; 0 for a single shared count): [maxFailures] failures per
+// [windowMs], then refused until they expire. Counted for the whole gateway, the failures of any host of the network
+// kept the pilot out too (audit of 2026-11-05, item 2). At most [maxPeers] addresses are followed: beyond, the one
+// whose last failure is the oldest is forgotten. As AttemptLimiter in GatewayProtocol.kt.
 class AttemptLimiter {
  public:
-  AttemptLimiter(size_t maxFailures = 5, uint32_t windowMs = 60000) : max_(maxFailures), window_(windowMs) {}
-  bool blocked(uint32_t nowMs);
-  void failed(uint32_t nowMs);
+  AttemptLimiter(size_t maxFailures = 5, uint32_t windowMs = 60000, size_t maxPeers = 32)
+      : max_(maxFailures), window_(windowMs), maxPeers_(maxPeers) {}
+  bool blocked(uint32_t nowMs, uint32_t peer = 0);
+  void failed(uint32_t nowMs, uint32_t peer = 0);
 
  private:
-  void purge(uint32_t nowMs);
+  struct Peer {
+    uint32_t address;
+    std::deque<uint32_t> failures;
+  };
+  size_t recent(uint32_t nowMs, uint32_t peer);
   size_t max_;
   uint32_t window_;
-  std::deque<uint32_t> failures_;
+  size_t maxPeers_;
+  std::deque<Peer> peers_;
 };
+
+// Wi-Fi page of the board (/wifi). Saving a network restarts the board at once and a network scan blocks its main
+// loop for seconds: neither while a pilot holds a session or the gateway follows a route (the robot link dropped
+// without a safety stop, the route state lost). Saving also needs the board's own access point (its WPA2 password)
+// or the pairing window (the board restarted by hand less than 3 min ago): any host of the network, or a web page
+// opened on a phone of the network, could otherwise send the board to another network.
+struct WifiPage {
+  bool pilotConnected = false;   // a pilot phone has an open session
+  bool robotPiloted = false;     // the robot link is held for a pilot
+  bool autonomyRunning = false;  // the gateway follows a route on its own
+  bool viaAccessPoint = false;   // request received on the board's access point
+  bool pairingOpen = false;      // pairing window open
+};
+// Reason for refusing to show the form ([save] false: network scan) or to save a network, empty when allowed.
+std::string wifiPageRefusal(const WifiPage &page, bool save);
 
 // Pairing window opened by a press on the board's PWR button (on the T-Call it resets the ESP32: power-on reset).
 // While open, GET /pair hands the code over Wi-Fi to the phone that asks for it, so that the pilot can be paired

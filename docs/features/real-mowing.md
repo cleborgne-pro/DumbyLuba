@@ -34,7 +34,7 @@ During mowing, the bottom bar of the map shows, on a first line "Local mowing ·
 - **Battery** and **duration** (actual / estimated, "1 h 05 / ≈ 2 h 10");
 - **Recharge n/total** (0.62.0): recharges started since the task began, resumes included, out of the total planned
   at launch (raised if the task needs more); absent for a task that plans no recharge;
-- **Covered x %**: share of the task zones actually mowed so far according to the track
+- **Covered x %**: share of the task zones actually mowed so far according to the track, previous mowings of their cycle included ([real coverage layer](map.md#real-coverage-layer))
   ([real coverage](mowing-history.md#real-coverage)), once something is mowed;
 - **Mission control** line: deviation of the robot from the edge being driven ("Deviation 4 cm left", signed
   distance to the edge, "on the line" under 5 mm) and **waypoint** aimed at with its distance ("waypoint 12/240 in
@@ -46,7 +46,9 @@ During mowing, the bottom bar of the map shows, on a first line "Local mowing ·
   (`FinishPolicy`). While the robot charges, the charge up to its departure level comes first. Until 3 min of
   activity and 10 m mowed (3 % of battery used, 5 min of charge for the charge rate), the forecast values fill in and
   the line ends with "(forecast)" (`history/LiveEta.kt`);
-- then the current step, a **STOP** button and "⋯", with a progress bar below.
+- then the current step, a **Pause** button (stops the robot and blades without an alarm while keeping the link and the
+  progress so the resume panel continues from "Paused"), a **STOP** button (full safety stop, closes the link) and
+  "⋯", with a progress bar below.
 
 "⋯" (or a tap on the bar) opens the **Local mowing** sheet: **State** (current step), **Height**, **Recharge**
 ("return 20 % · resume 90 %"), **Recharges** ("1 / ≈ 2"), the **Travel speed** slider (0.62.0: it no longer takes up
@@ -181,6 +183,8 @@ leave, the safe corridor:
 1. STOP, blades stopped, physical stop confirmed by two positions.
 2. **Straight-line back-off** along the trail the robot just covered, heading unchanged, blades stopped, to the first
    point (10 cm to 1 m) where the chassis is entirely back inside the zone. No back-off if the chassis stayed inside.
+   The reverse itself is checked, not only its end: a back-off that would sweep the chassis over a no-go zone, an
+   obstacle or a border corner to reach a clear point behind it is refused, and the points beyond are not tried.
    If no point of the trail behind the robot brings the chassis back inside (typically after a pivot: the trail is
    then ahead of the robot), the robot first moves **straight ahead**, blades stopped, provided this only moves its
    chassis away from the border (1.1.5).
@@ -406,12 +410,13 @@ heads back and recharges up to the high threshold as before. Log: `route_finish_
 
 ## Threshold shown next to the battery
 
-The map status pill and the home screen show, next to the battery level, the threshold that applies:
+The map status pill and the vitals card of the Robot tab show, next to the battery level, the threshold that applies
+(on the Robot tab, also as a marker on the battery bar):
 
-- robot **not charging**: low threshold, the return-to-base level ("↓ 20 %" on the map, "45 % · return at 20 %" on
-  the home screen); the battery turns red at this threshold;
-- robot **charging**: high threshold, the mowing resume level ("↑ 90 %"; "resume at 90 %" and a marker on the bar
-  of the charging card on the home screen).
+- robot **not charging**: low threshold, the return-to-base level ("↓ 20 %" on the map, "Return at 20 %" on the
+  Robot tab); the battery turns red at this threshold;
+- robot **charging**: high threshold, the mowing resume level ("↑ 90 %" on the map, "Resume at 90 %" on the Robot
+  tab).
 
 During mowing, these are its thresholds; otherwise those of the next task (Task settings). Mowing finished below the
 low threshold: the 10 % floor; shortened recharge: the departure level.

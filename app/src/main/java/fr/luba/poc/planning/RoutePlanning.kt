@@ -135,7 +135,9 @@ object RoutePlanning {
      * the docking corridor, then refused as a route; a zone is used as the reference instead.
      */
     fun station(routes: TrajectoryPlanner, map: RobotMap, base: MapBase, robot: Point, config: SimConfig): MowingSimulation {
-        val axis=Math.toRadians(requireNotNull(base.entryHeadingDegrees) { tr("Unknown base axis: observe the robot while charging", "Axe de base inconnu : observer le robot en charge") })
+        val axis = Math.toRadians(requireNotNull(base.entryHeadingDegrees) {
+            tr("Unknown base axis: observe the robot while charging", "Axe de base inconnu : observer le robot en charge")
+        })
         val approach=Point(base.point.x-cos(axis)*base.approachDistanceM,base.point.y-sin(axis)*base.approachDistanceM)
         val factory=org.locationtech.jts.geom.GeometryFactory()
         val candidates=listOf(robot)+map.shapes.filter { it.kind==ShapeKind.ZONE && it.points.size>=3 }.map { zone ->

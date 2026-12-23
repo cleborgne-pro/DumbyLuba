@@ -17,9 +17,13 @@ object Format {
     /** Duration hh:mm:ss. */
     fun duration(ms: Long): String = "%02d:%02d:%02d".format(ms / 3600000, ms / 60000 % 60, ms / 1000 % 60)
 
-    /** Short timestamp hh:mm:ss.SSS. */
+    /** Short timestamp hh:mm:ss.SSS, for diagnostics (telemetry, error codes). */
     fun time(epochMs: Long): String =
         DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMs))
+
+    /** Time of day as people read it: 14:32:05, or 14:32 without [seconds]. */
+    fun clock(epochMs: Long, seconds: Boolean = true): String =
+        DateTimeFormatter.ofPattern(if (seconds) "HH:mm:ss" else "HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMs))
 
     /** Short date and time: 16/10/2026 14:32. */
     fun dateTime(epochMs: Long): String =

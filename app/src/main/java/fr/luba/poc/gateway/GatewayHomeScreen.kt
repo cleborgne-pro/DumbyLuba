@@ -37,8 +37,16 @@ object GatewayPhoneChecks {
             else tr("off: the gateway cannot reach the robot", "désactivé : la passerelle ne peut pas joindre le robot"), PhoneFix.BLUETOOTH.takeUnless { bluetoothOn }))
         add(PhoneCheck("Wi-Fi", wifiConnected, if (wifiConnected) tr("connected", "connecté")
             else tr("not connected: the pilot cannot reach this phone", "non connecté : le pilote ne peut pas joindre ce téléphone"), PhoneFix.WIFI.takeUnless { wifiConnected }))
-        add(PhoneCheck(tr("Battery exemption", "Exemption batterie"), batteryExempt, if (batteryExempt) tr("active", "active")
-            else tr("missing: the gateway may be suspended with the screen off", "absente : la passerelle peut être suspendue écran éteint"), PhoneFix.BATTERY.takeUnless { batteryExempt }))
+        add(PhoneCheck(
+            tr("Battery exemption", "Exemption batterie"),
+            batteryExempt,
+            if (batteryExempt) {
+                tr("active", "active")
+            } else {
+                tr("missing: the gateway may be suspended with the screen off", "absente : la passerelle peut être suspendue écran éteint")
+            },
+            PhoneFix.BATTERY.takeUnless { batteryExempt },
+        ))
         if (silence) add(PhoneCheck(tr("\"Do not disturb\"", "« Ne pas déranger »"), dndGranted, if (dndGranted) tr("allowed", "autorisé")
             else tr("not allowed: only the volumes are lowered", "non autorisé : seuls les volumes sont baissés"), PhoneFix.DO_NOT_DISTURB.takeUnless { dndGranted }))
     }
@@ -79,7 +87,10 @@ fun GatewayHomeScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier)
         verticalArrangement = Arrangement.spacedBy(Dimens.Lg)) {
         ScreenTitle(tr("Gateway on the robot", "Passerelle sur le robot"), subtitle = status.message)
         if (!status.running) {
-            StatusNote(tr("Gateway stopped: the pilot phone cannot reach the robot.", "Passerelle arrêtée : le téléphone de pilotage ne peut pas joindre le robot."), tone = NoteTone.WARNING)
+            StatusNote(
+                tr("Gateway stopped: the pilot phone cannot reach the robot.", "Passerelle arrêtée : le téléphone de pilotage ne peut pas joindre le robot."),
+                tone = NoteTone.WARNING,
+            )
             PrimaryPillButton(tr("Start the gateway", "Démarrer la passerelle"), { GatewayService.start(context) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow)
         }
         SettingsGroup(title = tr("Pair the pilot phone", "Appairer le téléphone de pilotage")) {
@@ -110,8 +121,15 @@ fun GatewayHomeScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier)
             if (checks.all { it.ok }) StatusNote(tr("This phone is ready to stay on the robot.", "Ce téléphone est prêt à rester sur le robot."), tone = NoteTone.SUCCESS)
         }
         GatewayHealthDetails(rememberLocalGatewayHealth(), tr("Health of this phone (reported to the pilot)", "Santé de ce téléphone (remontée au pilote)"))
-        InfoNote(tr("Lay this phone flat on top of the robot, screen up, firmly held and plugged into its charger if possible: its Bluetooth signal to the robot is also used to detect a fall.",
-            "Posez ce téléphone à plat sur le robot, écran vers le haut, bien maintenu et si possible branché sur son chargeur : son signal Bluetooth vers le robot sert aussi à détecter une chute."))
+        InfoNote(
+            tr(
+                "Lay this phone flat on top of the robot, screen up, firmly held and plugged into its charger if possible: ",
+                "Posez ce téléphone à plat sur le robot, écran vers le haut, bien maintenu et si possible branché sur son chargeur : ",
+            ) + tr(
+                "its Bluetooth signal to the robot is also used to detect a fall.",
+                "son signal Bluetooth vers le robot sert aussi à détecter une chute.",
+            ),
+        )
         SecondaryPillButton(tr("Gateway settings", "Réglages de la passerelle"), onOpenSettings, Modifier.fillMaxWidth(), icon = Icons.Rounded.Settings)
     }
 }

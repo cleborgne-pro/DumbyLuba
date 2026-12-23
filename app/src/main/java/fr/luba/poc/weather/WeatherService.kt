@@ -11,6 +11,7 @@ import fr.luba.poc.BuildConfig
 import fr.luba.poc.Clock
 import fr.luba.poc.i18n.tr
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.util.Locale
 import kotlin.math.floor
@@ -67,6 +68,9 @@ object WeatherService {
     const val VIEW_PX = 320
     private const val RADAR_ZOOM = 7
     private const val RADAR_TILE = 512
+    private const val RADAR_DOMAIN = "rainviewer.com"
+    /** RainViewer frame path ("/v2/radar/1712345678"): plain segments, no "..", query or host. */
+    private val RADAR_PATH = Regex("(/[A-Za-z0-9_-]+)+")
     private const val REFRESH_MS = 5 * 60_000L
     private const val FORECAST_REFRESH_MS = 15 * 60_000L
     /** Forecast horizon: covers a long mowing without relying on the hourly forecast. */
@@ -161,12 +165,22 @@ object WeatherService {
             var forecast = state.value.forecast
             if (force || now - forecastAtMs >= FORECAST_REFRESH_MS) {
                 runCatching { forecast(location) }.onSuccess { forecast = it; forecastAtMs = now }
-                    .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Forecast", it); errors += tr("Forecast: ${it.message ?: it.javaClass.simpleName}", "Prévision : ${it.message ?: it.javaClass.simpleName}") }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        Log.w(TAG, "Forecast", it)
+                        val msg = it.message ?: it.javaClass.simpleName
+                        errors += tr("Forecast: $msg", "Prévision : $msg")
+                    }
             }
             var wetness = state.value.wetness
             if (force || now - hourlyAtMs >= HOURLY_REFRESH_MS) {
                 runCatching { GrassWetness.of(hourly(location), now / 1000) }.onSuccess { wetness = it; hourlyAtMs = now }
-                    .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Hourly weather", it); errors += tr("Hourly weather: ${it.message ?: it.javaClass.simpleName}", "Météo horaire : ${it.message ?: it.javaClass.simpleName}") }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        Log.w(TAG, "Hourly weather", it)
+                        val msg = it.message ?: it.javaClass.simpleName
+                        errors += tr("Hourly weather: $msg", "Météo horaire : $msg")
+                    }
             }
             // Position changed during the read: result of the old garden discarded (forced refresh queued).
             if (state.value.location != location) { forecastAtMs = 0; hourlyAtMs = 0; return@withLock }
@@ -190,7 +204,7 @@ object WeatherService {
 
     private fun radarFrames(l: GardenLocation): List<RadarFrame> {
         val json = JSONObject(http("https://api.rainviewer.com/public/weather-maps.json").decodeToString())
-        val host = json.getString("host")
+        val host = radarHost(json.getString("host"))
         val past = json.getJSONObject("radar").getJSONArray("past")
         val ox = originX(l); val oy = originY(l)
         val gx = WebMercator.worldX(l.lon, VIEW_ZOOM) - ox; val gy = WebMercator.worldY(l.lat, VIEW_ZOOM) - oy
@@ -198,7 +212,7 @@ object WeatherService {
         val wanted = (0 until past.length()).map { past.getJSONObject(it) }
         val n = 1 shl RADAR_ZOOM
         val result = wanted.map { f ->
-            val path = f.getString("path"); val time = f.getLong("time")
+            val path = radarPath(f.getString("path")); val time = f.getLong("time")
             synchronized(frameCache) { frameCache[cacheKey(l, path)] }?.let { return@map it }
             val dbz = ByteArray(VIEW_PX * VIEW_PX) { RadarGrid.NO_ECHO }
             var complete = true
@@ -223,6 +237,22 @@ object WeatherService {
         return result.sortedBy { it.timeSec }
     }
 
+    /**
+     * The tile host and paths come from the RainViewer index: only an HTTPS RainViewer host and plain path segments are
+     * requested, so that a tampered index cannot send the garden position's tiles requests elsewhere (audit of
+     * 2026-11-05, item 10). Anything else makes the radar unavailable, which never reads as dry.
+     */
+    private fun radarHost(raw: String): String {
+        val uri = runCatching { URI(raw) }.getOrNull()
+        val host = uri?.host?.lowercase(Locale.ROOT)
+        val trusted = uri != null && uri.scheme == "https" && uri.rawUserInfo == null && uri.port == -1 && uri.rawPath.isNullOrEmpty() &&
+            uri.rawQuery == null && uri.rawFragment == null && host != null && (host == RADAR_DOMAIN || host.endsWith(".$RADAR_DOMAIN"))
+        check(trusted) { tr("unexpected tile host", "hôte de tuiles inattendu") }
+        return "https://$host"
+    }
+
+    private fun radarPath(raw: String): String = raw.also { check(RADAR_PATH.matches(it)) { tr("unexpected tile path", "chemin de tuile inattendu") } }
+
     /** A frame read for an old garden (position changed during the read) is never used for the new one. */
     private fun cacheKey(l: GardenLocation, path: String) = "${l.label}|$path"
 
@@ -233,7 +263,8 @@ object WeatherService {
     // ---- Open-Meteo forecast ----
 
     private fun forecast(l: GardenLocation): PrecipForecast {
-        val url = "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&minutely_15=precipitation&past_minutely_15=8&forecast_minutely_15=%d&timeformat=unixtime&timezone=GMT"
+        val url = ("https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&minutely_15=precipitation&" +
+            "past_minutely_15=8&forecast_minutely_15=%d&timeformat=unixtime&timezone=GMT")
             .format(Locale.US, l.lat, l.lon, FORECAST_STEPS)
         return PrecipForecast.parse(http(url).decodeToString(), Clock.now())
     }

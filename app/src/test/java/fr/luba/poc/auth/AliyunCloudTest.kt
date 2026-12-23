@@ -8,6 +8,7 @@ import fr.luba.poc.protocol.Commands
 import java.net.URLDecoder
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -15,7 +16,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,11 +35,12 @@ class AliyunCloudTest {
     private val steps = CopyOnWriteArrayList<AliyunCloud.Step>()
 
     private val pauses = CopyOnWriteArrayList<Long>()
+    private var sendLimit = AliyunRateLimit.SEND_LIMIT
 
     private fun aliyun(savedCode: String? = "AUTH-SAVED"): AliyunCloud {
         store.save(AliyunFakeCloud.session(savedCode).toString())
-        // Short spacing and pauses: the rules are those of AliyunRateLimitTest, here only their use.
-        val rateLimit = AliyunRateLimit(spacingMs = 1, firstBackoffMs = 20, maxBackoffMs = 40)
+        // Short spacing: the rules are those of AliyunRateLimitTest, here only their use.
+        val rateLimit = AliyunRateLimit(spacingMs = 1, sendLimit = sendLimit)
         return AliyunCloud(MammotionCloud(store, server.open), { "seed-DEMO" }, server.open, rateLimit)
             .also { it.onStep = { s -> steps += s }; it.onRateLimited = { ms -> pauses += ms } }
     }
@@ -129,24 +130,29 @@ class AliyunCloudTest {
         assertTrue(Base64.getDecoder().decode(params.getJSONObject("args").getString("content")).contentEquals(sync))
     }
 
-    @Test fun `a 429 of the gateway pauses the command, then sends it again`() {
+    @Test fun `a 429 of the gateway bans the commands at once, nothing sent again`() {
         val cloud = aliyun()
         server.on("/thing/service/invoke", { _ -> FakeMammotionServer.Reply(429, ByteArray(0)) },
             { _ -> FakeMammotionServer.Reply(200, """{"code":200,"data":{}}""".toByteArray()) })
-        runBlocking { cloud.invoke(Commands().sync(syncType = 3), "iot-DEMO-1") }
-        assertEquals(2, invokes())
-        assertEquals(listOf(20L), pauses)
-        assertEquals(listOf(429, 200), steps.filter { it.endpoint == "/thing/service/invoke" }.map { it.httpCode })
+        val sync = Commands().sync(syncType = 3)
+        try { runBlocking { cloud.invoke(sync, "iot-DEMO-1") }; fail("command sent despite the 429") }
+        catch (e: AliyunRateLimitedException) { assertTrue(e.byCloud); assertTrue(e.message, e.message.orEmpty().startsWith("Cloud Aliyun : trop de requêtes")) }
+        assertEquals(listOf(AliyunRateLimit.BAN_MS), pauses)
+        try { runBlocking { cloud.invoke(sync, "iot-DEMO-1") }; fail("command sent during the ban") }
+        catch (e: AliyunRateLimitedException) { assertTrue(e.byCloud) }
+        try { cloud.requireCommandsAllowed(); fail("reading allowed during the ban") } catch (_: AliyunRateLimitedException) {}
+        assertEquals("a single request reached the gateway", 1, invokes())
+        assertTrue(cloud.blockedMs() > AliyunRateLimit.BAN_MS - 60_000)
     }
 
-    @Test fun `a gateway that keeps answering 429 gives up after two retries`() {
+    @Test fun `the budget of the account refuses the command before the gateway, token renewal counted`() {
+        sendLimit = 2
         val cloud = aliyun()
-        server.status("/thing/service/invoke", 429)
-        try { runBlocking { cloud.invoke(Commands().sync(syncType = 3), "iot-DEMO-1") }; fail("command sent despite the 429") }
-        catch (e: AliyunRateLimitedException) { assertTrue(e.message, e.message.orEmpty().startsWith("Cloud Aliyun : trop de requêtes")) }
-        assertEquals(1 + AliyunCloud.RATE_LIMIT_RETRIES, invokes())
-        assertEquals(listOf(20L, 40L), pauses)
-        assertTrue("pause armed after the last 429", cloud.pauseMs() > 0)
+        server.json("/thing/service/invoke", """{"code":460,"message":"iotToken expired"}""", """{"code":200,"data":{}}""")
+        runBlocking { cloud.invoke(Commands().sync(syncType = 3), "iot-DEMO-1") }
+        try { runBlocking { cloud.invoke(Commands().sync(syncType = 3), "iot-DEMO-1") }; fail("budget exceeded") }
+        catch (e: AliyunRateLimitedException) { assertFalse(e.byCloud); assertTrue(e.message, e.message.orEmpty().startsWith("Cloud Aliyun : budget de commandes épuisé")) }
+        assertEquals(2, invokes())
     }
 
     @Test fun `an IoT token close to expiry is refreshed without a new sign-in`() {

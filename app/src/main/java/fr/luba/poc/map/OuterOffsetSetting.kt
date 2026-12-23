@@ -23,10 +23,10 @@ open class OffsetSetting(val defaultM: Double, private val key: String, private 
     val flow: StateFlow<Double> get() = state
 
     fun init(context: Context) {
-        if (prefs != null) return
-        prefs = context.applicationContext.getSharedPreferences("planner", Context.MODE_PRIVATE).also {
-            state.value = sanitize(it.getFloat(key, defaultM.toFloat()).toDouble())
-        }
+        val next = context.applicationContext.getSharedPreferences("planner", Context.MODE_PRIVATE)
+        if (prefs === next) return
+        prefs = next
+        state.value = sanitize(next.getFloat(key, defaultM.toFloat()).toDouble())
     }
     val meters: Double get() = state.value
     fun set(value: Double) {

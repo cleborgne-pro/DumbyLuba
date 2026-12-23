@@ -59,6 +59,20 @@ class LogSanitizerTest {
         assertEquals("failed to connect to /‹ip-1› (port 8765) from /‹ip-2› after 3000ms; gateway ‹ip-1›:8765", error)
     }
 
+    @Test fun everyMammotionPrefixAndLearnedNamesArePseudonymized() {
+        val sanitizer = LogSanitizer()
+        val early = line("status", "Connexion à Ma Tondeuse")
+        sanitizer.learn(line("model_trial_ended", "fin", mapOf("robotName" to "Ma Tondeuse")))
+        assertEquals("Connexion à ‹robot-1›", JSONObject(sanitizer.line(early)).getString("detail"))
+        val text = sanitizer.text("Maston-AB12345 RBS-CD98765 LubaMini-EF55555")
+        listOf("AB12345", "CD98765", "EF55555").forEach { assertFalse(text, text.contains(it)) }
+        assertTrue(text, text.startsWith("Maston-AB‹"))
+        // A robot event naming it keeps the robot pseudonym rather than "other device".
+        sanitizer.learn(line("scan_result", "robot", mapOf("name" to "Gazon Nord")))
+        val scan = JSONObject(sanitizer.line(line("scan_result", "robot", mapOf("name" to "Gazon Nord")))).getJSONObject("fields").getString("name")
+        assertTrue(scan, scan.startsWith("‹robot-"))
+    }
+
     @Test fun firmwareVersionsAndModelNamesAreKept() {
         val sanitizer = LogSanitizer()
         assertEquals("firmware 1.12.5.38, model Luba-VS", sanitizer.text("firmware 1.12.5.38, model Luba-VS"))

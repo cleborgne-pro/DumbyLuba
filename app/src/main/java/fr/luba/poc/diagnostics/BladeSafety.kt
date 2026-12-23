@@ -22,14 +22,33 @@ object BladeSafety {
                heights: CutHeightRange = CutHeightRange.forRobot(name),
                /** Model check: validated model, or a model trial for the blade test ([fr.luba.poc.protocol.ModelTrial]). */
                modelAllowed: Boolean = ModelSupport.motionValidated(name)): List<BladeCheck> = listOf(
-        BladeCheck("Robot LUBA 2", modelAllowed, tr("Test reserved for a LUBA 2 identified as Luba-VS or Luba-VP (or a model trial armed)", "Test réservé au LUBA 2 identifié Luba-VS ou Luba-VP (ou à un essai du modèle armé)")),
+        BladeCheck(
+            "Robot LUBA 2",
+            modelAllowed,
+            tr(
+                "Test reserved for a LUBA 2 identified as Luba-VS or Luba-VP (or a model trial armed)",
+                "Test réservé au LUBA 2 identifié Luba-VS ou Luba-VP (ou à un essai du modèle armé)",
+            ),
+        ),
         BladeCheck(tr("BLE diagnostics stopped", "Diagnostic BLE arrêté"), !campaignRunning, tr("Stop the BLE campaign before this test", "Arrêter la campagne BLE avant ce test")),
         BladeCheck(tr("Height ${heights.label}", "Hauteur ${heights.label}"), heightMm in heights, heights.refusal(heightMm) ?: ""),
-        BladeCheck(tr("Fresh robot state (≤ 2 s)", "État robot frais (≤ 2 s)"), stateAgeMs != null && stateAgeMs in 0..2000, tr("Robot state missing or older than 2 s", "État robot absent ou âgé de plus de 2 s")),
+        BladeCheck(
+            tr("Fresh robot state (≤ 2 s)", "État robot frais (≤ 2 s)"),
+            stateAgeMs != null && stateAgeMs in 0..2000,
+            tr("Robot state missing or older than 2 s", "État robot absent ou âgé de plus de 2 s"),
+        ),
         BladeCheck(tr("Battery > 30 %", "Batterie > 30 %"), battery != null && battery > 30, tr("Battery unknown or ≤30 %", "Batterie inconnue ou ≤30 %")),
-        BladeCheck(tr("Robot ready (state 11)", "Robot prêt (état 11)"), robotState == 11, tr("Robot not ready (MODE_READY=11 expected)", "Robot non prêt (MODE_READY=11 attendu)")),
+        BladeCheck(
+            tr("Robot ready (state 11)", "Robot prêt (état 11)"),
+            robotState == 11,
+            tr("Robot not ready (MODE_READY=11 expected)", "Robot non prêt (MODE_READY=11 attendu)"),
+        ),
         BladeCheck(tr("No protection active", "Aucune protection active"), SelfCheck.nominal(selfCheck), SelfCheck.refusal(selfCheck)),
-        BladeCheck(tr("Bumper free, blades OFF", "Bumper libre, lames OFF"), sensors != null && sensors and 7 == 0 && (sensors shr 9) and 7 == 0, tr("Bumper not free or blades not confirmed OFF", "Bumper non libre ou lames non confirmées OFF")),
+        BladeCheck(
+            tr("Bumper free, blades OFF", "Bumper libre, lames OFF"),
+            sensors != null && sensors and 7 == 0 && (sensors shr 9) and 7 == 0,
+            tr("Bumper not free or blades not confirmed OFF", "Bumper non libre ou lames non confirmées OFF"),
+        ),
     )
 
     fun requireReady(name: String?, stateAgeMs: Long?, battery: Int?, robotState: Int?,

@@ -6,6 +6,7 @@ import fr.luba.poc.protocol.Blufi
 import fr.luba.poc.protocol.Commands
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -20,8 +21,14 @@ class GatewayTest {
     private class FakeLink(val listener: RobotLink.Listener, val ack: Boolean = true) : RobotLink {
         val writes = CopyOnWriteArrayList<ByteArray>()
         @Volatile var closed = false
+        /** Next writes refused by the Bluetooth stack (false), then thrown at (frame not sent either way). */
+        @Volatile var refuse = 0
+        @Volatile var throwing = 0
+        @Volatile var notSent = 0
         override val description = "fake"
         override fun write(frame: ByteArray): Boolean {
+            if (refuse > 0) { refuse--; notSent++; return false }
+            if (throwing > 0) { throwing--; notSent++; throw IllegalStateException("GATT busy") }
             writes += frame.copyOf()
             if (ack) Thread { Thread.sleep(5); listener.onWritten(this, 0) }.start()
             return true
@@ -86,16 +93,20 @@ class GatewayTest {
         assertTrue(reports.any { it.contains("Bluetooth désactivé") })
     }
 
+    /** [peers]: address given to each accepted connection in turn (all of them come from 127.0.0.1), then 127.0.0.1. */
     private fun serve(silenceMs: Long = 600, shared: GatewayRobot = robot(), admissionWaitMs: Long = GatewayAdmission.WAIT_MS,
-                      scanner: GatewayScanner = GatewayScanner { _, onResult -> onResult("Luba-VS123", "AA:BB:CC:DD:EE:FF", -58) }) {
+                      scanner: GatewayScanner = GatewayScanner { _, onResult -> onResult("Luba-VS123", "AA:BB:CC:DD:EE:FF", -58) },
+                      peers: List<String> = emptyList()) {
         val limiter = AttemptLimiter()
         val admission = GatewayAdmission({ reports += it }, admissionWaitMs)
         Thread {
+            var accepted = 0
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
                 val session = GatewaySession(socket, code, limiter, shared,
                     scanner, { reports += it },
-                    scanMs = 50, silenceMs = silenceMs, health = { testHealth }, healthMs = 100)
+                    scanMs = 50, silenceMs = silenceMs, health = { testHealth }, healthMs = 100, admission = admission,
+                    peer = peers.getOrElse(accepted++) { "127.0.0.1" })
                 sessions.offer(session)
                 Thread { if (admission.admit(session, socket)) try { session.run() } finally { admission.release(session) } }.start()
             }
@@ -139,9 +150,11 @@ class GatewayTest {
 
     @Test fun limiterBlocksAfterFiveFailuresForOneMinute() {
         val limiter = AttemptLimiter()
-        repeat(5) { assertFalse(limiter.blocked(1000L + it)); limiter.failed(1000L + it) }
-        assertTrue(limiter.blocked(2000))
-        assertFalse(limiter.blocked(61_005))
+        repeat(5) { assertFalse(limiter.blocked(1000L + it, "192.168.1.66")); limiter.failed(1000L + it, "192.168.1.66") }
+        assertTrue(limiter.blocked(2000, "192.168.1.66"))
+        // Counted per address: another host's wrong codes no longer keep the pilot out.
+        assertFalse(limiter.blocked(2000, "192.168.1.20"))
+        assertFalse(limiter.blocked(61_005, "192.168.1.66"))
     }
 
     @Test fun scanResultRoundTrip() {
@@ -290,6 +303,24 @@ class GatewayTest {
         assertNull(shared.release())
         assertTrue(fake.closed)
         assertNull(shared.state.address)
+    }
+
+    /**
+     * A frame the Bluetooth stack refuses (or throws at) never leaves: its BluFi sequence number goes to the next frame.
+     * The gateway kept it consumed, and the robot drops every frame after a gap, the safety STOP included (audit of
+     * 2026-11-05, item 3; the pilot's own link was fixed the same way).
+     */
+    @Test fun refusedWriteGivesItsSequenceNumberToTheNextFrame() {
+        val shared = robot(keepaliveMs = 100)
+        shared.connect("AA:BB:CC:DD:EE:FF", "Luba-VS123")
+        val fake = requireNotNull(links.poll(10, TimeUnit.SECONDS))
+        assertTrue(waitFor { fake.writes.size >= 1 })
+        fake.refuse = 1; fake.throwing = 1
+        assertTrue(waitFor { fake.notSent == 2 && fake.writes.size >= 4 })
+        val sequence = fake.writes.map { it[2].toInt() and 255 }
+        assertEquals(sequence.indices.toList(), sequence)
+        assertTrue(shared.state.ready)
+        assertNull(shared.release())
     }
 
     @Test fun successivePilotsShareLinkSequenceAndStartAtMessageBoundary() {
@@ -486,6 +517,32 @@ class GatewayTest {
         // The current session is not touched.
         assertNull(first.lost.poll(300, TimeUnit.MILLISECONDS))
         link1.close()
+    }
+
+    /**
+     * Audit of 2026-11-05, item 2: the pilot place was reserved at the connection, before the code, so a host of the
+     * network that connected without the code (and connected again every 2 s) kept the pilot and its STOP out.
+     */
+    @Test fun hostWithoutTheCodeDoesNotKeepThePilotOut() {
+        serve(silenceMs = 5000, peers = listOf("192.168.1.66"))
+        Socket("127.0.0.1", server.localPort).use { squatter ->
+            val input = java.io.DataInputStream(squatter.getInputStream())
+            assertEquals(GatewayProtocol.CHALLENGE, GatewayProtocol.read(input).type)
+            // Challenge received, never answered: the pilot still gets in.
+            val pilot = GatewayChannel.open("127.0.0.1", server.localPort, code)
+            pilot.send(GatewayProtocol.CLOSE); pilot.close()
+        }
+    }
+
+    /** Wrong codes of another host no longer lock the pilot out for a minute: attempts are counted per address. */
+    @Test fun wrongCodesOfAnotherHostDoNotLockThePilotOut() {
+        serve(peers = List(5) { "192.168.1.66" })
+        repeat(5) {
+            val refused = runCatching { GatewayChannel.open("127.0.0.1", server.localPort, "999999") }.exceptionOrNull()
+            assertTrue(refused.toString(), refused is GatewayDenied && refused.wire == "Code de passerelle incorrect")
+        }
+        val pilot = GatewayChannel.open("127.0.0.1", server.localPort, code)
+        pilot.send(GatewayProtocol.CLOSE); pilot.close()
     }
 
     @Test fun robotRequestedByPilotIsRemembered() {

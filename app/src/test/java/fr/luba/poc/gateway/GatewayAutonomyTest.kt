@@ -43,12 +43,13 @@ class GatewayAutonomyTest {
     private var robot: GatewayRobot? = null
     private val pilots = mutableListOf<Pilot>()
 
-    private fun robot(hostCheck: () -> String? = { null }, orphanLimitMs: Long = 20 * 60_000L) = GatewayRobot({ _, listener ->
+    private fun robot(hostCheck: () -> String? = { null }, orphanLimitMs: Long = 20 * 60_000L, clock: () -> Long = System::currentTimeMillis) =
+        GatewayRobot({ _, listener ->
         FakeRobotLink(listener, 0.0, 0.0, 0.0).also { link ->
             links.offer(link); link.start()
             Thread { Thread.sleep(20); listener.onDiscovering(link); listener.onReady(link, 247) }.start()
         }
-    }, { reports += it }, keepaliveMs = 60_000, hostCheck = hostCheck, orphanLimitMs = orphanLimitMs).also { robot = it }
+    }, { reports += it }, keepaliveMs = 60_000, clock = clock, hostCheck = hostCheck, orphanLimitMs = orphanLimitMs).also { robot = it }
 
     private fun serve(shared: GatewayRobot = robot(), silenceMs: Long = 1500) {
         val limiter = AttemptLimiter()
@@ -57,7 +58,7 @@ class GatewayAutonomyTest {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
                 val session = GatewaySession(socket, code, limiter, shared, { _, onResult -> onResult("Luba-VS123", address, -58) }, { reports += it },
-                    scanMs = 50, silenceMs = silenceMs)
+                    scanMs = 50, silenceMs = silenceMs, admission = admission)
                 sessions.offer(session)
                 Thread { if (admission.admit(session, socket)) try { session.run() } finally { admission.release(session) } }.start()
             }
@@ -263,6 +264,20 @@ class GatewayAutonomyTest {
         first.connect()
         val result = withTimeout(20_000) { leg.result.await() }
         assertEquals(result.text, LegOutcome.DONE, result.outcome)
+    }
+
+    /** The phone's clock set back an hour (network time) no longer stretches the limit without a pilot (audit of 2026-11-05). */
+    @Test(timeout = 120_000) fun pilotAbsenceLimitIgnoresAWallClockSetBack() = runBlocking {
+        var offset = 0L
+        serve(robot(orphanLimitMs = 1_500, clock = { System.currentTimeMillis() + offset })); val first = Pilot(); val link = links.take()
+        val route = first.client.ensureRoute(path(30.0)); val guard = first.client.ensureGuard(wideSurface())
+        first.client.start(spec(first, route, guard), Recorder())
+        assertTrue("the robot is moving", waitFor { link.trace.contains("move") })
+        first.drop()
+        assertTrue("session ended on the gateway side", waitFor { reports.any { it.contains("Pilote perdu pendant un suivi autonome") } })
+        offset = -3_600_000L
+        assertTrue("stopped after 1.5 s without a pilot\n${reports.joinToString("\n")}", waitFor(15_000) { !robot!!.autonomy.running })
+        assertTrue("robot far from the end of its 30 m route: ${link.x}", link.x < 25.0)
     }
 
     @Test(timeout = 120_000) fun contactBumperStopsAndReportsContactWithTrail() = runBlocking {

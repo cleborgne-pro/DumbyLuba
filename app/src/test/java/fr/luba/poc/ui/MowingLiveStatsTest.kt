@@ -18,7 +18,7 @@ class MowingLiveStatsTest {
         assertEquals(true, stats.bladesOn)
         assertEquals("Hauteur 40 mm", stats.height)
         assertEquals("Batterie 87 %", stats.battery)
-        assertEquals("25 min / ≈ 22 min", stats.duration)
+        assertEquals("25\u00A0min / ≈ 22\u00A0min", stats.duration)
     }
 
     @Test fun bladesStoppedAndHeightBeingAdjusted() {

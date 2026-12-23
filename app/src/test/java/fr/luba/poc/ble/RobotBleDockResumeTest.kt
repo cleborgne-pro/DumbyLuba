@@ -4,6 +4,7 @@ import fr.luba.poc.map.Point
 import fr.luba.poc.simulation.RoutePhase
 import fr.luba.poc.simulation.SimConfig
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +50,34 @@ class RobotBleDockResumeTest {
         bench.until(40 * 60_000, "end of mowing") { !bench.state.robotRoute.running }
         assertTrue(bench.dump(), bench.state.robotRoute.phase == RoutePhase.COMPLETE)
         bench.assertNativeDockOnlyAtApproach(engine)
+    }
+
+    /** The user's global STOP cancels a resume still waiting, even if the robot is reconnected afterwards. */
+    @Test fun `STOP while the automatic resume waits cancels it, even after a reconnection`() {
+        bench.sim.placeDocked(RobotBench.BASE, RobotBench.DOCKED_HEADING)
+        bench.sim.battery = 45.0
+        bench.installMap()
+        bench.connect()
+        bench.ble.routes.dockResumeAnyLink = true
+        val base = bench.base
+        val engine = bench.mowingEngine(config = SimConfig(instantCharging = true, autonomyMinutes = 3.0, returnPercent = 20.0, resumePercent = 60.0,
+            baseEntryHeadingDegrees = base.entryHeadingDegrees, baseApproachMeters = base.approachDistanceM))
+        bench.sim.drainPerMeter = 0.6
+        bench.sim.chargePerSecond = 2.0
+        assertTrue(bench.dump(), bench.ble.startRobotRoute(engine, cutting = true, heightMm = 60))
+        bench.until(30 * 60_000, "docking to recharge") { bench.state.robotRoute.phase == RoutePhase.DOCKING }
+        bench.until(10_000, "official return in progress") { bench.sim.nativeReturnRequests.isNotEmpty() && bench.sim.robotState == 14 }
+        bench.link.drop(-2)
+        bench.until(5000, "mowing interrupted") { !bench.state.robotRoute.running }
+        assertTrue(bench.dump(), bench.state.autoResumeStatus.isNotBlank())
+        bench.ble.stop()
+        bench.until(10_000, "automatic resume cancelled") { bench.state.autoResumeStatus.isBlank() && bench.state.connection == ConnectionState.Disconnected }
+        assertTrue(bench.dump(), bench.state.events.any { it.contains("Reprise annulée : STOP ou déconnexion demandés") })
+        // The user reconnects to watch the robot charging: it must not leave the base by itself.
+        bench.connect()
+        bench.advance(3 * 60_000)
+        assertFalse(bench.dump(), bench.state.robotRoute.running)
+        assertNotNull(bench.state.missionCheckpoint)
     }
 
     @Test fun `link lost mid-mowing, no automatic resume`() {

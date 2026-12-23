@@ -1,6 +1,7 @@
 package fr.luba.poc.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import fr.luba.poc.Clock
 import fr.luba.poc.auth.CloudUi
 import fr.luba.poc.ble.ConnectionState
 import fr.luba.poc.ble.RobotUi
@@ -89,6 +91,16 @@ class UiShotsAccueilTest {
         reliefMap to sim.signalSamples
     }
 
+    // Startup intro: hand-over from the system splash, mowing pass, final pose.
+    @Test fun introFrames() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { LubaTheme(false) { fr.luba.poc.ui.brand.DumbyIntro(onFinished = {}) } }
+        listOf("intro-start" to 16L, "intro-mowing" to 600L, "intro-end" to 400L).forEach { (name, step) ->
+            compose.mainClock.advanceTimeBy(step)
+            compose.onRoot().captureRoboImage("$out/$name.png")
+        }
+    }
+
     // Home
     @Test fun home() = shot("home") { HomeScreen(state(true), CloudUi(), map) }
     @Test fun homeDark() = shot("home-dark", dark = true) { HomeScreen(state(true), CloudUi(), map) }
@@ -104,6 +116,19 @@ class UiShotsAccueilTest {
     @Test fun homeChargingDark() = shot("home-charging-dark", dark = true) {
         HomeScreen(state(true).let { it.copy(ageMs = 0, telemetry = it.telemetry.copy(battery = 18, chargeState = 1, lastDeviceAt = System.currentTimeMillis())) }, CloudUi(), map)
     }
+
+    // Fold: cover screen while charging and unfolded, in the page left by the status, STOP and tab bars (outer box:
+    // the surface imposes its full height as a minimum).
+    @Config(sdk = [35], qualifiers = "w475dp-h751dp-xxhdpi")
+    @Test fun homeFoldCoverCharging() = shot("home-fold-cover-charging") {
+        Box { Box(Modifier.fillMaxWidth().height(560.dp)) {
+            HomeScreen(state(true).let { it.copy(ageMs = 0, telemetry = it.telemetry.copy(battery = 64, chargeState = 1, lastDeviceAt = Clock.now())) }, CloudUi(), map)
+        } }
+    }
+    @Config(sdk = [35], qualifiers = "w932dp-h704dp-xxhdpi")
+    @Test fun homeFoldUnfolded() = shot("home-fold-unfolded") { Box { Box(Modifier.fillMaxWidth().height(570.dp)) { HomeScreen(state(true), CloudUi(), map) } } }
+    @Config(sdk = [35], qualifiers = "w704dp-h932dp-xxhdpi")
+    @Test fun homeFoldUnfoldedPortrait() = shot("home-fold-unfolded-portrait") { Box { Box(Modifier.fillMaxWidth().height(798.dp)) { HomeScreen(state(true), CloudUi(), map) } } }
 
     // Me
     @Test fun me() = shot("me") { MeScreen(CloudUi(), ThemeMode.SYSTEM, {}, {}, {}, {}, {}, tr("Local alerts enabled", "Alertes locales activées")) }

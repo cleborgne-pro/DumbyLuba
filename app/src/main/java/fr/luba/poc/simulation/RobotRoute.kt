@@ -3,6 +3,7 @@ package fr.luba.poc.simulation
 import fr.luba.poc.diagnostics.MapNavFollower
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
+import java.util.UUID
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -195,7 +196,7 @@ object RobotRoute {
 class RouteBladeGate(val label: String, private val enabled: Boolean) {
     companion object {
         /** Transits/resumes reuse indices; the label identifies a single write. */
-        fun unique(prefix: String, enabled: Boolean) = RouteBladeGate("${prefix}_${java.util.UUID.randomUUID()}",enabled)
+        fun unique(prefix: String, enabled: Boolean) = RouteBladeGate("${prefix}_${UUID.randomUUID()}",enabled)
     }
     private var writtenAt: Long? = null
     fun written(completedLabel: String, at: Long) {

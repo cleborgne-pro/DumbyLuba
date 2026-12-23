@@ -5,7 +5,6 @@ import fr.luba.poc.map.Point
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
@@ -178,9 +177,6 @@ internal fun alongAxis(v: Point, headingDegrees: Double): Double {
     val r = Math.toRadians(headingDegrees)
     return v.x * cos(r) + v.y * sin(r)
 }
-
-/** Significant non-zero speed (at least 2 mm/s). */
-internal fun Point.significant() = abs(x) + abs(y) >= 0.002
 
 /** Slide map in `filesDir/slide-field.json` (atomic write). */
 class SlideFieldStore(private val filesDir: File) {

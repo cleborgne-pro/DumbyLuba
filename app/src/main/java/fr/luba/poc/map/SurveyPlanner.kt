@@ -27,7 +27,9 @@ object SurveyPlanner {
         val union = UnaryUnionOp.union(polygons)
         val components = (0 until union.numGeometries).map { union.getGeometryN(it) as Polygon }
         fun points(line: LineString) = line.coordinates.dropLast(1).map { Point(it.x,it.y) }
-        val mergedZones = components.mapIndexed { index, polygon -> MapShape(index.toLong(),0,points(polygon.exteriorRing),tr("Merged boundary ${index+1}", "Contour fusionné ${index+1}")) }
+        val mergedZones = components.mapIndexed { index, polygon ->
+            MapShape(index.toLong(), 0, points(polygon.exteriorRing), tr("Merged boundary ${index + 1}", "Contour fusionné ${index + 1}"))
+        }
         // Gaps between surrounding zones stay excluded from the grid.
         val exclusions = holes + components.flatMap { polygon -> (0 until polygon.numInteriorRing).map { points(polygon.getInteriorRingN(it)) } }
         val results = mutableListOf<Preview>()

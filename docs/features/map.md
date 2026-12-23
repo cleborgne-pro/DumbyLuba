@@ -99,7 +99,13 @@ receiver only, at most 40 per reading), and the counts per kind in `map_hash_lis
   - **Move to a point** ([station and moves](station-and-moves.md#move-to-a-point)), inside the zones or beyond them;
     enabled with a connected, idle robot and a complete map;
   - **Show the signal layers** / **Hide the layers**: shows or collapses the layer bar and the heatmap (green when a
-    heatmap is shown).
+    heatmap is shown);
+  - **Turn the headlamp on** / **Turn the headlamp off**: switches the robot's headlamp over the robot link (Bluetooth
+    or gateway, local mode included), turns green once the robot reports it on, and reads the state when the map opens.
+    Always enabled on models with a headlamp (Yuka family, or any robot that has already answered a headlamp read; taps
+    without a robot link report "Headlamp: robot not connected"), enabled once the link is ready on other models, off
+    on the demo map. Only the manual on/off switch is allowed by the read-only policy; headlamp writes share the
+    gateway keep-alive timeout and never stop a mission.
   - always visible: the bottom panels (protection alert, layer bar, mowing resume, zone selection, action bar…)
     keep the full width below the bar; a panel that rises up to it is narrowed to its left, never covering its
     buttons or the camera button. With an incident panel (robot stuck, task interrupted), the layer bar and the
@@ -119,12 +125,12 @@ receiver only, at most 40 per reading), and the counts per kind in `map_hash_lis
   edited, or deletes it), **Difficulties** (heatmap of blockages, wheel slips, lifts…) and **Real coverage** (area
   actually mowed, [below](#real-coverage-layer)), kept between launches
   ([encountered obstacles and difficulties](obstacles.md#encountered-obstacles-and-difficulties)).
-- **Bottom bar** (compact): **Mow** (or **Follow** during a Mammotion task), **Manual** (Bluetooth only), **History**
+- **Bottom bar** (compact): **Mow**, **Manual** (Bluetooth only), **History**
   (latest completed tasks; a tap opens the details and the replay of the actual route, see
   [task history](mowing-history.md#replay-of-the-actual-route)), **Map** (**Map** sheet: background, displayed items,
   heatmap, local corrections, source and legend). **Mow** reopens the already computed preview if there is one,
-  otherwise the zone selection. The link status is in the top pill; only a Mammotion task in progress or the demo
-  are shown above the bar. When idle, the [global STOP bar](interface.md#global-stop-bar) is hidden on the map. The
+  otherwise the zone selection. The link status is in the top pill; only the demo map is shown
+  above the bar. When idle, the [global STOP bar](interface.md#global-stop-bar) is hidden on the map. The
   bottom bar is replaced by the mowing bar during a route and by the simulation bar during a simulation.
 - **Gestures**: zoom, rotate and pan with two fingers (one finger pans); a tap selects a zone during the zone choice,
   otherwise opens an obstacle or contact card.
@@ -132,11 +138,15 @@ receiver only, at most 40 per reading), and the counts per kind in `map_hash_lis
 ### Real coverage layer
 
 The **Real coverage** layer (on by default; layer bar, Map sheet → *On the map*, or Service → Garden and history → Obstacles → *Map layers*)
-draws over the planned stripes the area actually mowed by the current mowing: the cutting width swept around the
-positions received with the blades running, refreshed every 2 s, darker green where the robot mowed twice. Once the
-mowing ends it stays shown, with the **gaps** left in orange (unmowed portions of 0.25 m² or more, wider than about
-30 cm); at launch, the last mowing with a recorded track is shown again until a new mowing starts. It is shown only on
-the map holding the zones of that mowing, never in the demo. Shares per zone and gaps:
+draws over the planned stripes the area actually mowed: the cutting width swept around the positions received with the
+blades running, refreshed every 2 s during a mowing, darker green where the robot mowed twice. It **adds up the
+mowings** of each zone: a mowing interrupted then started again, the zone mowed the next day, a finishing pass or a
+painted zone all add to what is already shown, and each zone keeps what its own mowings left (zone A mowed on Monday,
+zone B on Wednesday: both shown). A zone starts afresh when a new mowing targets it after a mowing that went to the end
+of its route there. Zones not mowed yet are left out. Outside a mowing the **gaps** left are shown in orange (unmowed
+portions of 0.25 m² or more, wider than about 30 cm); at launch the layer is rebuilt from the recorded tracks (the 40
+latest tasks). Changing the outline of a zone or a no-go zone starts the layer afresh. It is shown only on the map
+holding these zones, never in the demo. Shares per zone and gaps of a single mowing:
 [task detail](mowing-history.md#real-coverage).
 
 ### Following the robot
@@ -169,7 +179,7 @@ the displayed source and the map contents ("7 zones · 26 no-go zones").
 | *Map background* | three illustrated tiles: **Grid** (default, "Metric grid tied to the map: one line per meter, stronger every 5 m"), **Dots** ("Discreet pattern, fixed on screen"), **Plain** ("Neutral background, no grid") |
 | *On the map* | switches **Zone names** (on by default), **Scale** (on), **Planned route animation** (comet running along the route in mowing order, on), **Patterns** (Mammotion drawings, on, [above](#loading-a-map)), **Encountered obstacles**, **Difficulties**, **Real coverage** (same toggles as the layer bar) |
 | *Signal heatmap* | **Show the heatmap** (**Show the simulated heatmap** during a simulated survey) and chips for the measured layers (Wi-Fi, RTK, BLE…), or "No signal survey on this map: open the history to show one."; **Layer bar** (shown or collapsed, like the **Layers** button), **Heatmap history**, **Flat-ground reference** (tilt and orientation of the gateway phone, for the terrain) |
-| *Local corrections* | **Correct the map**: number of active corrections ("2 active"); opens the editor ([below](#correcting-the-map-local-corrections)). **Record by driving**: opens the dedicated page (map following the robot, camera, joysticks) to record a DumbyLuba zone, passage or no-go zone ([below](#mammotion-zones-and-dumbyluba-zones)). **Border types**: number of typed portions ("3 portions"); opens the border types editor ([below](#border-types)) |
+| *Local corrections* | **Correct the map**: number of active corrections ("2 active"); opens the editor ([below](#correcting-the-map-local-corrections)). **Record by driving**: opens the dedicated page (map following the robot, camera, joysticks) to record a DumbyLuba zone, passage or no-go zone ([below](#mammotion-zones-and-dumbyluba-zones)). **Border types**: number of typed portions ("3 portions"); opens the border types editor ([below](#border-types)). Greyed on the demo or account map, without a complete robot map, during a mowing or a simulation, with a note saying so |
 | *Map source* | **Read the robot map**, **Mammotion account map**, **Try the demo** ([above](#loading-a-map)) |
 | *Legend* | symbols drawn as on the map, by family: *Garden*, *Routes*, *Obstacles*, *Robot* |
 

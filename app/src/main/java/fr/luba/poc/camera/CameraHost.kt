@@ -103,7 +103,9 @@ fun BoxScope.CameraHost(robot: RobotBle, state: RobotUi, cloud: CloudViewModel, 
             Column(Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp)).background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(10.dp))) {
                 CameraPlayerView(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                Text(if (request != null) tr("Obstacle photo…", "Photo de l'obstacle…") else tr("Robot camera", "Caméra robot"), Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                Text(
+                    if (request != null) tr("Obstacle photo…", "Photo de l'obstacle…") else tr("Robot camera", "Caméra robot"),
+                    Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
         }
@@ -134,18 +136,35 @@ private fun StreamStartEffects(robot: RobotBle, state: RobotUi, cloud: CloudView
         if (loaded == null || controller.sdkLoaded != true) {
             stopCamera(robot, cloud, latestCloud)
             controller.reload()
-            cloud.cameraStatus(tr("Video stream failed: Agora player not loaded within ${CameraWatch.PLAYER_MS / 1000} s (phone Internet?) · retry", "Échec du flux vidéo : lecteur Agora non chargé en ${CameraWatch.PLAYER_MS / 1000} s (Internet du téléphone ?) · relancer"))
+            val playerSec = CameraWatch.PLAYER_MS / 1000
+            cloud.cameraStatus(
+                tr(
+                    "Video stream failed: Agora player not loaded within $playerSec s (phone Internet?) · retry",
+                    "Échec du flux vidéo : lecteur Agora non chargé en $playerSec s (Internet du téléphone ?) · relancer",
+                ),
+            )
             robot.cameraEvent(tr("Camera: Agora SDK not loaded", "Caméra : SDK Agora non chargé"), mapOf("ready" to controller.ready, "sdk" to controller.sdkLoaded))
             return@LaunchedEffect
         }
-        cloud.cameraStatus(tr("Token received · joining the video channel and waiting for the robot image…", "Jeton reçu · connexion au canal vidéo et attente de l'image du robot…"))
+        cloud.cameraStatus(
+            tr(
+                "Token received · joining the video channel and waiting for the robot image…",
+                "Jeton reçu · connexion au canal vidéo et attente de l'image du robot…",
+            ),
+        )
         if (withTimeoutOrNull(CameraWatch.FIRST_FRAME_MS) { snapshotFlow { controller.firstFrameAt }.first { it != null } } != null) {
             if (!stale()) cloud.cameraStatus(tr("Camera live", "Caméra en direct")); return@LaunchedEffect
         }
         if (stale()) return@LaunchedEffect
         // No image: publishing requested again from the robot in every case (fpv_flag may stay at 0 on recent firmware).
         cameraCommand(robot, cloud, CameraCommand.VIDEO_ON)
-        cloud.cameraStatus(tr("No image within ${CameraWatch.FIRST_FRAME_MS / 1000} s · publishing requested again (vi_switch=1) · ${controller.status}", "Aucune image en ${CameraWatch.FIRST_FRAME_MS / 1000} s · publication redemandée (vi_switch=1) · ${controller.status}"))
+        val firstFrameSec = CameraWatch.FIRST_FRAME_MS / 1000
+        cloud.cameraStatus(
+            tr(
+                "No image within $firstFrameSec s · publishing requested again (vi_switch=1) · ${controller.status}",
+                "Aucune image en $firstFrameSec s · publication redemandée (vi_switch=1) · ${controller.status}",
+            ),
+        )
         robot.cameraEvent(tr("Camera: no image", "Caméra : aucune image"), mapOf("player" to controller.status, "users" to controller.users.joinToString(),
             "fpv" to latestState.camera.fpvLabel, "net" to latestState.camera.netLabel))
         if (withTimeoutOrNull(CameraWatch.RETRY_FRAME_MS) { snapshotFlow { controller.firstFrameAt }.first { it != null } } != null) {
@@ -178,7 +197,12 @@ private fun StreamStartEffects(robot: RobotBle, state: RobotUi, cloud: CloudView
         while (playing && state.camera.mobileStream) { cameraCommand(robot, cloud, CameraCommand.REFRESH); delay(3000) }
     }
     LaunchedEffect(controller.peerLeft) {
-        if (controller.peerLeft > 0) { cloud.cameraStatus(tr("The robot left the video channel: restart the stream", "Le robot a quitté le canal vidéo : relancer le flux")); robot.cameraEvent(tr("Camera: publishing stopped by the robot", "Caméra : publication arrêtée par le robot")) }
+        if (controller.peerLeft > 0) {
+            cloud.cameraStatus(
+                tr("The robot left the video channel: restart the stream", "Le robot a quitté le canal vidéo : relancer le flux"),
+            )
+            robot.cameraEvent(tr("Camera: publishing stopped by the robot", "Caméra : publication arrêtée par le robot"))
+        }
     }
 }
 
@@ -209,7 +233,9 @@ private fun ObstaclePhotoEffects(robot: RobotBle, state: RobotUi, cloud: CloudVi
         }
         // No back-off after the contact (route stopped): request abandoned, the stream will stop on its own.
         delay(60_000)
-        latestState.obstaclePhoto.request?.takeIf { it.id == r.id && it.readyAt == null }?.let { robot.obstaclePhotoFailed(r.id, tr("no back-off after the contact", "aucun recul après le contact")) }
+        latestState.obstaclePhoto.request?.takeIf { it.id == r.id && it.readyAt == null }?.let {
+            robot.obstaclePhotoFailed(r.id, tr("no back-off after the contact", "aucun recul après le contact"))
+        }
     }
     // Step 2 (after the back-off): photo as soon as the robot is still and a recent frame is decoded.
     LaunchedEffect(request?.id, request?.readyAt) {
@@ -240,8 +266,16 @@ private fun ObstaclePhotoEffects(robot: RobotBle, state: RobotUi, cloud: CloudVi
             }
             delay(300)
         }
-        robot.obstaclePhotoFailed(r.id, if (controller.firstFrameAt == null) tr("no image from the robot within ${ObstaclePhotoUi.HOLD_MS / 1000} s (screen off, robot offline?)", "aucune image du robot en ${ObstaclePhotoUi.HOLD_MS / 1000} s (écran éteint, robot hors ligne ?)")
-            else tr("${ObstaclePhotoUi.cameraLabel(r.camera)} image not captured", "image de la ${ObstaclePhotoUi.cameraLabel(r.camera)} non capturée"))
+        val holdSec = ObstaclePhotoUi.HOLD_MS / 1000
+        val reason = if (controller.firstFrameAt == null) {
+            tr(
+                "no image from the robot within $holdSec s (screen off, robot offline?)",
+                "aucune image du robot en $holdSec s (écran éteint, robot hors ligne ?)",
+            )
+        } else {
+            tr("${ObstaclePhotoUi.cameraLabel(r.camera)} image not captured", "image de la ${ObstaclePhotoUi.cameraLabel(r.camera)} non capturée")
+        }
+        robot.obstaclePhotoFailed(r.id, reason)
     }
     // Stream started for a photo: stopped once no longer needed (60 s during a route, for the next contact; 10 s otherwise).
     val missionActive = state.robotRoute.running || state.navTest.running
@@ -269,7 +303,7 @@ private fun LiveCameraEffects(robot: RobotBle, state: RobotUi, cloud: CloudViewM
     // demand (camera button, robot stopped), camera saved in the settings; stopped shortly after the end of the
     // movement or as soon as the view is hidden.
     LaunchedEffect(Unit) { LiveCamera.load(context) }
-    val moving = state.robotRoute.running || state.navTest.running || state.manualActive || state.mowing.running || state.teach.running
+    val moving = state.robotRoute.running || state.navTest.running || state.manualActive || state.teach.running
     val eligible = cloudState.connected && !state.camera.mobileStream
     SideEffect {
         LiveCamera.relevant = eligible && (moving || LiveCamera.manualPage)
@@ -388,8 +422,16 @@ private fun FrozenFrameWatchdog(robot: RobotBle, state: RobotUi, cloud: CloudVie
                 }
                 LiveCamera.Watch.GIVE_UP -> {
                     stopCamera(robot, cloud, cloud.state.value)
-                    cloud.cameraStatus(tr("Video stream failed: frozen frame after ${LiveCamera.MAX_RECONNECTS} restarts", "Échec du flux vidéo : image figée après ${LiveCamera.MAX_RECONNECTS} relances"))
-                    robot.cameraEvent(tr("Camera: frozen frame, restarts abandoned", "Caméra : image figée, relances abandonnées"), mapOf("agora" to health.connection, "users" to health.users))
+                    cloud.cameraStatus(
+                        tr(
+                            "Video stream failed: frozen frame after ${LiveCamera.MAX_RECONNECTS} restarts",
+                            "Échec du flux vidéo : image figée après ${LiveCamera.MAX_RECONNECTS} relances",
+                        ),
+                    )
+                    robot.cameraEvent(
+                        tr("Camera: frozen frame, restarts abandoned", "Caméra : image figée, relances abandonnées"),
+                        mapOf("agora" to health.connection, "users" to health.users),
+                    )
                     return@LaunchedEffect
                 }
             }

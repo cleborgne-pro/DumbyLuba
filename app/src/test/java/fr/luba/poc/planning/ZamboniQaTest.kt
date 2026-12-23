@@ -18,8 +18,8 @@ import org.locationtech.jts.geom.GeometryFactory
 /**
  * QA of the Zamboni mode (step 2) on the reference map and on synthetic zones, through the production entry points:
  * validity, coverage against Zigzag, an independent chassis-envelope check of every driven path, front width, entry and
- * end of the mission, edge cases (holes, obstacles, small cells, fine spacing, manual angle, change every session, height
- * passes, cancellation) and persistence (checkpoint store, resume in the middle of an arc).
+ * end of the mission, edge cases (holes, obstacles, small cells, fine spacing, height passes, cancellation) and persistence
+ * (checkpoint store, resume in the middle of an arc). Manual angle and "Change every session": OrientationReferenceTest.
  */
 abstract class ZamboniQaFixture {
     @get:Rule val folder = TemporaryFolder()
@@ -46,14 +46,6 @@ abstract class ZamboniQaFixture {
             obstacles = obstacles, navigation = PlanningNavigation(emptyList(), base), end = if (start == base.point) null else base.point)
 
     protected fun <T> timed(block: () -> T): Pair<T, Double> { val s = System.nanoTime(); val r = block(); return r to (System.nanoTime() - s) / 1e9 }
-
-    /** Driven paths that the planner's own chassis envelope refuses, checked one by one on a fresh terrain. */
-    protected fun envelopeFailures(req: PlanningRequest, p: Preview): List<String> {
-        val terrain = PlanningTerrain(req)
-        return p.cuttingPaths.withIndex().filter { it.value.size >= 2 }.mapNotNull { (i, path) ->
-            terrain.envelope.pathCollision(path)?.let { "path $i (${path.size} points): $it" }
-        }
-    }
 
     /** Failures of one Zamboni plan against the zigzag of the same request; empty when every check holds. */
     protected fun check(label: String, req: PlanningRequest, zigzag: CandidateResult, a: CandidateResult, b: CandidateResult,
@@ -260,43 +252,6 @@ class ZamboniQaTest : ZamboniQaFixture() {
         println("QA2 ZAMBONI holes+obstacle: runs ${zigzag.runs.size} → ${zamboni.runs.size}, ${order.regularCells} regular cells, ${order.rolling} of ${order.turns} rolling, front ${order.frontWidth}, obstacle %.2f m (zigzag %.2f m)".format(minDist, zigDist))
     }
 
-    @Test(timeout = 900_000) fun manualAngleAndChangeEverySessionOnEveryZone() {
-        val failures = mutableListOf<String>()
-        for (zone in zones) {
-            val name = zone.name.trim()
-            // An axis-aligned and an oblique angle: ZamboniManualAngleReproTest covers every angle in 15° steps.
-            for (angle in listOf(0, 151)) {
-                val req = request(listOf(zone.id)).let { it.copy(config = it.config.copy(orientation = OrientationMode.MANUAL, manualAngleDeg = angle)) }
-                val z = runCatching { RoutePlanning.calculate(req, CoverageMode.LINES).selected }.getOrNull()
-                val r = try { RoutePlanning.calculate(req, CoverageMode.ZAMBONI).selected } catch (e: IllegalArgumentException) {
-                    println("QA2 ZAMBONI $name manual $angle°: refused ${e.message} (zigzag ${z?.status})")
-                    if (z?.valid == true) failures += "$name manual $angle°: Zamboni refused (${e.message}), zigzag valid"; continue }
-                println("QA2 ZAMBONI $name manual $angle°: Zamboni ${r.status} ${r.diagnostics}, zigzag ${z?.status} ${z?.diagnostics}")
-                if (r.preview != null && r.preview?.zoneAngles != listOf(angle)) failures += "$name manual $angle°: ${r.preview?.zoneAngles}"
-                if (!r.valid || r.metrics?.geometricViolations != 0) { if (z?.valid == true) failures += "$name manual $angle°: Zamboni ${r.status} ${r.diagnostics}, zigzag valid" }
-                else failures += envelopeFailures(req, r.preview!!).map { "$name manual $angle°: $it" }
-            }
-            val first = RoutePlanning.calculate(request(listOf(zone.id)), CoverageMode.ZAMBONI).selected
-            var memory = ZoneProgress.update(emptyMap(), first.preview!!, map, Double.MAX_VALUE, 0L)
-            var previous = first.preview!!
-            for (session in 1..3) {
-                val req = request(listOf(zone.id)).let { it.copy(config = it.config.copy(orientation = OrientationMode.EACH_SESSION), orientationMemory = memory) }
-                val next = RoutePlanning.calculate(req, CoverageMode.ZAMBONI).selected
-                val again = if (session == 1) RoutePlanning.calculate(req, CoverageMode.ZAMBONI).selected else next
-                val p = next.preview!!
-                if (!next.valid || next.metrics?.geometricViolations != 0) failures += "$name session $session: ${next.status}"
-                if (next.planHash != again.planHash) failures += "$name session $session: not deterministic"
-                if (p.zoneModes != listOf(CoverageMode.ZAMBONI)) failures += "$name session $session: ${p.zoneModes}"
-                failures += envelopeFailures(req, p).map { "$name session $session: $it" }
-                val sep = OrientationRule(memory.getValue(zone.id).directions, 0.5).separation(p.zoneAngles.single(), 180)
-                if (sep < 45 && p.zonePhases.single() == previous.zonePhases.singleOrNull()) failures += "$name session $session: ${previous.zoneAngles} → ${p.zoneAngles}, same phase"
-                println("QA2 ZAMBONI $name session $session: ${previous.zoneAngles}/${previous.zonePhases} → ${p.zoneAngles}/${p.zonePhases}")
-                memory = ZoneProgress.update(memory, p, map, Double.MAX_VALUE, session * 1000L); previous = p
-            }
-        }
-        assertTrue(failures.joinToString("\n"), failures.isEmpty())
-    }
-
     private fun zamboniPlan(name: String): Pair<MapShape, CoveragePlan> {
         val zone = zones.single { it.name.trim() == name }
         return zone to RoutePlanning.coverage(request(listOf(zone.id), style = TurnStyle.LAWN), CoverageMode.ZAMBONI)
@@ -389,4 +344,12 @@ class ZamboniQaTest : ZamboniQaFixture() {
     }
 
     /** The seven zones in one task at 35 cm, and at 25 cm with the robot inside Piscine: start nearest, end at the base. */
+}
+
+/** Driven paths that the planner's own chassis envelope refuses, checked one by one on a fresh terrain. */
+internal fun envelopeFailures(req: PlanningRequest, p: Preview): List<String> {
+    val terrain = PlanningTerrain(req)
+    return p.cuttingPaths.withIndex().filter { it.value.size >= 2 }.mapNotNull { (i, path) ->
+        terrain.envelope.pathCollision(path)?.let { "path $i (${path.size} points): $it" }
+    }
 }

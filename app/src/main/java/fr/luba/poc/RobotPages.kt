@@ -4,10 +4,17 @@ import android.app.Activity
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -50,6 +57,8 @@ import fr.luba.poc.ui.MeScreen
 import fr.luba.poc.ui.RobotPanel
 import fr.luba.poc.ui.ServicePage
 import fr.luba.poc.ui.components.CLOUD_CHARGE_MAX_AGE_MS
+import fr.luba.poc.ui.components.EmergencyButton
+import fr.luba.poc.ui.components.LocalRobotStop
 import fr.luba.poc.ui.components.PushedPage
 import fr.luba.poc.ui.theme.ThemeMode
 import fr.luba.poc.update.UpdateCheck
@@ -89,8 +98,19 @@ internal fun BoxScope.RobotPages(
     val cloudCorrected = remember(displayCloud, cloudMap, state.mapCorrections) {
         if (displayCloud) MapCorrections.apply(cloudMap, state.mapCorrections) else null
     }
-    val shown = if (cloudCorrected != null) state.withCorrectedMap(cloudMap, cloudCorrected).copy(telemetry = Telemetry(), lastKnown = cloudState.lastKnown, positionSaveError = cloudState.positionSaveError, connection = ConnectionState.Disconnected) else state
-    val matchingCloudRobot = displayCloud || (state.selected?.name ?: state.lastKnown?.robotName)?.equals(cloudState.selected?.name ?: cloudState.lastKnown?.robotName,ignoreCase=true) == true
+    val shown = if (cloudCorrected != null) {
+        state.withCorrectedMap(cloudMap, cloudCorrected).copy(
+            telemetry = Telemetry(),
+            lastKnown = cloudState.lastKnown,
+            positionSaveError = cloudState.positionSaveError,
+            connection = ConnectionState.Disconnected,
+        )
+    } else {
+        state
+    }
+    val selectedName = state.selected?.name ?: state.lastKnown?.robotName
+    val cloudName = cloudState.selected?.name ?: cloudState.lastKnown?.robotName
+    val matchingCloudRobot = displayCloud || selectedName?.equals(cloudName, ignoreCase = true) == true
     val panels = state.copy(robotMap = shown.robotMap, mammotionMap = shown.mammotionMap, correctedMap = shown.correctedMap, lastKnown = shown.lastKnown)
     // Finishing of a mowing's gaps: only for the connected robot of that mowing with its complete map; opens the
     // trial mowing page targeting the gaps after closing the report ([close]).
@@ -102,7 +122,7 @@ internal fun BoxScope.RobotPages(
         } else null
     }
     when (nav.tab) {
-        Tab.Appareil -> DevicePages(robot, nav, simulation, cloud, cloudState, state, panels, DeviceAccountView(displayCloud, matchingCloudRobot),
+        Tab.Robot -> DevicePages(robot, nav, simulation, cloud, cloudState, state, panels, DeviceAccountView(displayCloud, matchingCloudRobot),
             isGateway, alertsBadge = !alerts.enabled || alerts.unseen > 0, onShowAlerts)
         Tab.Service -> RobotPanel(
             robot = robot,
@@ -127,7 +147,7 @@ private class DeviceAccountView(
     val matchingCloudRobot: Boolean,
 )
 
-/** Device tab: home screen, map, manual control and record by driving. */
+/** Robot tab: home screen, map, manual control and record by driving. */
 @Composable
 private fun DevicePages(
     robot: RobotBle,
@@ -155,7 +175,7 @@ private fun DevicePages(
             cloudState = cloudState,
             map = map,
             onOpenMap = { nav.openDevice(DevicePage.MAP) },
-            onStartMowing = { nav.openMowing = !(state.mowing.active || state.robotRoute.running); nav.openDevice(DevicePage.MAP) },
+            onStartMowing = { nav.openMowing = !state.robotRoute.running; nav.openDevice(DevicePage.MAP) },
             onFetch = { nav.useCloudMap = false; robot.fetchMap() },
             onAccount = { nav.openAccount() },
             onOpenRobot = { nav.openService(if (state.ready) "" else "Robot") },
@@ -226,7 +246,14 @@ private fun DevicePages(
             },
             onStop = robot::stop,
             startDemo = nav.demoMap,
+            onHeadlamp = robot::headlamp,
+            onPause = robot::pause,
         )
+            // Headlamp state read when the map opens or the link comes up, for the side bar button.
+            LaunchedEffect(state.ready) { if (state.ready) robot.headlampRead() }
+            // "Explore without a robot" shows the demo garden on this opening only: kept, it replaced the robot's map at
+            // every later opening, a connected robot included.
+            if (nav.demoMap) LaunchedEffect(Unit) { nav.demoMap = false }
             // Border types editor, opened from the Map sheet (kept outside MapScreen, at its register limit).
             BorderTypeEditorHost(panels.robotMap)
             // Sync with the Mammotion app, opened from the Map sheet (same reason).
@@ -268,7 +295,11 @@ private fun MeTab(
             else if (cloud.enterLocalMode()) { AccountMode.setLocalOnly(true); nav.accountPage = false; nav.useCloudMap = false }
         },
         onOpenMap = { nav.useCloudMap = true; nav.openDevice(DevicePage.MAP) },
-        alertsSummary = if (!alerts.enabled) tr("Notifications blocked · allow", "Notifications bloquées · autoriser") else alerts.entries.firstOrNull()?.headline ?: tr("Local alerts enabled", "Alertes locales activées"),
+        alertsSummary = if (!alerts.enabled) {
+            tr("Notifications blocked · allow", "Notifications bloquées · autoriser")
+        } else {
+            alerts.entries.firstOrNull()?.headline ?: tr("Local alerts enabled", "Alertes locales activées")
+        },
         update = update,
         onCheckUpdate = UpdateCheck::checkNow,
         onOpenRelease = { release ->
@@ -295,11 +326,16 @@ private fun BoxScope.RobotOverlays(
     state.taskDetail?.let { id -> state.mowingHistory.firstOrNull { it.id == id } }?.let { record ->
         Dialog(onDismissRequest = { robot.showTaskDetail(null) },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            TaskDetailPage(record, state.mowingHistory,
-                fallbackMap = state.robotMap.takeIf { it.complete && state.selected?.address == record.robotId },
-                loadTrack = robot::loadTaskTrack, onExcluded = { robot.setMowingExcluded(record.id, it) },
-                onBack = { robot.showTaskDetail(null) },
-                onFinishing = finishingFor(record.robotId) { robot.showTaskDetail(null) })
+            // Full screen over the global STOP bar (the task in progress is listed too): its own STOP while the robot may move.
+            val stop = LocalRobotStop.current
+            Column(Modifier.fillMaxSize()) {
+                TaskDetailPage(record, state.mowingHistory,
+                    fallbackMap = state.robotMap.takeIf { it.complete && state.selected?.address == record.robotId },
+                    loadTrack = robot::loadTaskTrack, onExcluded = { robot.setMowingExcluded(record.id, it) },
+                    onBack = { robot.showTaskDetail(null) }, modifier = Modifier.weight(1f),
+                    onFinishing = finishingFor(record.robotId) { robot.showTaskDetail(null) })
+                if (stop != null) EmergencyButton(stop, Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp), label = "STOP")
+            }
         }
     }
     state.mowingReport?.let { report ->

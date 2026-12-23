@@ -120,7 +120,7 @@ gateway's version ([new versions](interface.md#new-versions)), a second note ask
 
 ### Gateway phone home screen
 
-In the **Gateway on the robot** role, the Device tab no longer shows the map and mowing screens (they belong to the
+In the **Gateway on the robot** role, the Robot tab no longer shows the map and mowing screens (they belong to the
 pilot phone) but **Gateway on the robot**, with the service state below the title:
 
 - **Pair the pilot phone**: the pairing QR code (once the service runs and the Wi-Fi address is known; "Waiting for
@@ -162,10 +162,13 @@ mowing**, see [ESP32 gateway](#esp32-gateway)).
 ## Security
 
 - **Authentication**: random challenge, HMAC-SHA256 response from the code (never sent in clear), at most 5 wrong
-  attempts per minute. Only one pilot session at a time: another phone gets "Gateway busy with another pilot"; the
-  same phone coming back while its old session ends is made to wait (8 s at most) instead of being refused.
+  attempts per minute and per address. Only one pilot session at a time, given once the code is proved (Redmi and
+  ESP32 gateways): another phone gets "Gateway busy with another pilot"; the same phone coming back while its old
+  session ends is made to wait (8 s at most) instead of being refused.
 - **Safety stop**: the pilot sends a PING every 250 ms. If it is silent for more than **2 s**, or the Wi-Fi drops
-  without a deliberate close, the gateway itself writes blades stopped then zero speed, each frame confirmed. If a
+  without a deliberate close, the gateway itself writes blades stopped then zero speed, each frame confirmed. After a
+  robot notification it failed to read, the gateway treats the blades as possibly turning until the robot link is
+  opened again (blades OFF in the stop). If a
   fragmented message is in progress (map read), the connection is closed and the stop is reported as "not
   guaranteed".
 - **Report**: a pilot that comes back (within 30 min) receives the result of the stop written in its absence.
@@ -201,7 +204,9 @@ firmware 0.3.0, without the overheating stop (no temperature on the board, see [
   official Mammotion return (0.62.0; on Oct 16, 2 s of Wi-Fi silence at −73 dBm in front of the base closed the
   connection and abandoned the mowing); a Wi-Fi outage is recovered, with no maintenance write during the outage, and
   recharging tolerates 2 min of incident. A maintenance write (synchronization, reports, RSSI) has 5 s to be confirmed
-  by the gateway: slow Wi-Fi no longer stops the mission (0.60.1); setpoints, STOP and blades keep 1.5 s. If the
+  by the gateway: slow Wi-Fi no longer stops the mission (0.60.1); setpoints, STOP and blades keep 1.5 s. A maintenance
+  write still unconfirmed 3 s after the Wi-Fi comes back is dropped: if it is still queued it is not sent, and its late
+  answer is ignored ("Late WRITTEN answer of a dropped keep-alive: ignored"), so it can never confirm the next write. If the
   connection drops anyway during this cycle, mowing resumes on its own once the robot is charging and the gateway is
   back ([resume](mowing-resume.md#automatic-resume-after-losing-the-gateway-during-recharging)).
 - **Failing Bluetooth link** during tracking: the gateway stops the robot and names the cause, "BLE interrupted:"
@@ -237,7 +242,8 @@ saver, battery exemption and screen. The pilot shows:
 
 Wi-Fi quality: excellent from −55 dBm, good from −63 dBm, fair above −70 dBm, weak from −70 dBm (the limit of the
 warning). Warnings: battery below 25 % while not charging ("very low" below 15 %), overheating
-(thermal level ≥ moderate, otherwise battery ≥ 45 °C), Wi-Fi ≤ −70 dBm, battery saver on, no battery exemption. An
+(thermal level ≥ moderate, otherwise battery ≥ 45 °C), Wi-Fi ≤ −70 dBm, battery saver on, no battery exemption, robot telemetry the gateway failed to read ("gateway failed to read the
+robot telemetry N time(s): blades treated as turning"). An
 unknown Wi-Fi signal or battery level is shown as "unknown" (0.65.1). The gateway phone's tilt is sent
 every 500 ms for the [terrain](signal-surveys-and-terrain.md#terrain).
 
@@ -279,7 +285,8 @@ connection (ESP32 gateway only); with the robot stopped, an update is always acc
 - off: an update is refused while the pilot holds the robot;
 - on: the gateway announces its restart, stops the robot (blades then speed), updates itself and reconnects to the
   robot. The pilot does not raise a failure alert and **resumes the mowing by itself** from its saved progress, within
-  6 min (3 attempts; otherwise the "Automatic resume failed" alert and a Resume button).
+  6 min (3 attempts; otherwise the "Automatic resume failed" alert and a Resume button). The global STOP pressed in the
+  meantime cancels this resume.
 
 A version that does not boot, or stays without Wi-Fi, is discarded: the board rolls back to the previous one on its
 own. Installation: see the [firmware README](../../firmware/esp32-gateway/README.md) and the

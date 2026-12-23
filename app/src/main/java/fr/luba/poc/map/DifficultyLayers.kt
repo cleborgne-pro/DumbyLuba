@@ -249,14 +249,22 @@ private fun EncounterDialog(event: DifficultyEvent, ui: DifficultyUi, photos: Li
     val date = SimpleDateFormat(tr("yyyy-MM-dd HH:mm", "dd/MM/yyyy HH:mm"), I18n.locale).format(Date(event.atMs))
     LubaDialog(onDismissRequest = onClose, title = title, content = {
         if (photo != null) PhotoImage(photo, Modifier.fillMaxWidth().aspectRatio(4f / 3f), 1280)
-        else if (event.source != "pilotage") Text(tr("No photo for this contact (option off, account not signed in or stream unavailable).", "Pas de photo pour ce contact (option désactivée, compte non connecté ou flux indisponible)."),
-            style = MaterialTheme.typography.bodyMedium, color = MammotionColors.TextSecondary)
+        else if (event.source != "pilotage") Text(
+            tr(
+                "No photo for this contact (option off, account not signed in or stream unavailable).",
+                "Pas de photo pour ce contact (option désactivée, compte non connecté ou flux indisponible).",
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MammotionColors.TextSecondary,
+        )
         KeyValueRow("Contact", date)
         KeyValueRow(tr("Origin", "Origine"), difficultySourceLabel(event.source))
         event.code?.let { KeyValueRow("Code", "$it") }
         KeyValueRow(tr("Estimated obstacle", "Obstacle estimé"), "${Format.num(event.point.x, 2)} / ${Format.num(event.point.y, 2)} m")
         event.side?.takeIf { it != 0 }?.let { side ->
-            KeyValueRow(tr("Bypassed", "Contourné"), (if (side > 0) tr("on the left", "par la gauche") else tr("on the right", "par la droite")) + if (event.inner == true) tr(", inner side", ", côté intérieur") else "")
+            val direction = if (side > 0) tr("on the left", "par la gauche") else tr("on the right", "par la droite")
+            val inner = if (event.inner == true) tr(", inner side", ", côté intérieur") else ""
+            KeyValueRow(tr("Bypassed", "Contourné"), direction + inner)
         }
         val around = ui.encounters.count { it.point.distance(event.point) <= PresumedObstacles.CLUSTER_M }
         if (around > 1) KeyValueRow(tr("Contacts at this place", "Contacts à cet endroit"), "$around")
@@ -275,8 +283,14 @@ private fun EncounterDialog(event: DifficultyEvent, ui: DifficultyUi, photos: Li
                 actions(DifficultyAction.DismissPresumed(presumed.id)); onClose()
             }, Modifier.fillMaxWidth())
         }
-        Text(tr("Save the obstacle: size of the zone that routes will avoid around it (pole hit: choose Pole and a wider margin).", "Enregistrer l'obstacle : taille de la zone que les trajets éviteront autour de lui (poteau touché : choisir Poteau et une marge plus large)."),
-            style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
+        Text(
+            tr(
+                "Save the obstacle: size of the zone that routes will avoid around it (pole hit: choose Pole and a wider margin).",
+                "Enregistrer l'obstacle : taille de la zone que les trajets éviteront autour de lui (poteau touché : choisir Poteau et une marge plus large).",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MammotionColors.TextSecondary,
+        )
         ObstacleSizeEditor(kind, { kind = it }, radius, { radius = it }, margin, { margin = it })
     }, footer = {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

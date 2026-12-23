@@ -117,7 +117,10 @@ fun GatewayPanel(linkIdle: Boolean, disconnect: () -> Unit = {}) {
     if (config.role != GatewayRole.GATEWAY) SettingsGroup(title = tr("Gateway on the robot", "Passerelle sur le robot")) {
         if (config.paired) {
             val through = config.role == GatewayRole.CLIENT
-            ToggleRow(tr("Go through the gateway", "Passer par la passerelle"), through, { on -> message = ""; save(config.copy(role = if (on) GatewayRole.CLIENT else GatewayRole.OFF)) },
+            ToggleRow(
+                tr("Go through the gateway", "Passer par la passerelle"),
+                through,
+                { on -> message = ""; save(config.copy(role = if (on) GatewayRole.CLIENT else GatewayRole.OFF)) },
                 subtitle = if (through) tr("Gateway ${config.host.ifBlank { "found on the Wi-Fi" }}; direct Bluetooth while it does not answer",
                     "Passerelle ${config.host.ifBlank { "trouvée sur le Wi-Fi" }} ; Bluetooth direct tant qu'elle ne répond pas")
                     else tr("Off: direct Bluetooth only, a few meters from the robot", "Désactivé : Bluetooth direct seulement, à quelques mètres du robot"),
@@ -161,7 +164,11 @@ private fun GatewaySideGroups(config: GatewayConfig, status: GatewayStatus, beco
         var qr by remember { mutableStateOf(false) }
         GatewayPairing.ofThisGateway(context, status.address.takeIf { status.running })?.let { pairing ->
             if (qr) QrImage(pairing.uri(), tr("Pairing QR code", "QR code d'appairage"), Modifier.fillMaxWidth(0.7f))
-            TextAction(if (qr) tr("Hide the QR code", "Masquer le QR code") else tr("Show the pairing QR code", "Afficher le QR code d'appairage"), { qr = !qr }, Modifier.fillMaxWidth())
+            TextAction(
+                if (qr) tr("Hide the QR code", "Masquer le QR code") else tr("Show the pairing QR code", "Afficher le QR code d'appairage"),
+                { qr = !qr },
+                Modifier.fillMaxWidth(),
+            )
         }
         KeyValueRow(tr("Battery exemption", "Exemption batterie"), if (exempt) tr("active", "active") else tr("missing", "absente"))
         if (!exempt) StatusNote(tr("Without a battery exemption, the gateway may be suspended when the screen is off.",
@@ -176,8 +183,14 @@ private fun GatewaySideGroups(config: GatewayConfig, status: GatewayStatus, beco
     SettingsGroup(title = tr("Gateway settings", "Réglages de la passerelle")) {
         var keepScreen by remember { mutableStateOf(GatewayConfig.keepScreen(context)) }
         ToggleRow(tr("Keep the screen on while piloting", "Garder l'écran allumé pendant le pilotage"), keepScreen, { keepScreen = it; GatewayConfig.setKeepScreen(context, it) },
-            subtitle = tr("Off: saves the battery (~8 %/h with the screen on). Screen off, the Wi-Fi may lag by a few hundred ms; no effect on autonomous tracking, only noticeable for the sequences still driven from the pilot phone (bypass, docking).",
-                "Désactivé : économise la batterie (~8 %/h écran allumé). Écran éteint, le Wi-Fi peut prendre quelques centaines de ms de retard ; sans effet sur le suivi autonome, sensible seulement pour les séquences encore pilotées depuis le téléphone de pilotage (contournement, accostage)."))
+            subtitle = tr(
+                "Off: saves the battery (~8 %/h with the screen on). Screen off, the Wi-Fi may lag by a few hundred ms; ",
+                "Désactivé : économise la batterie (~8 %/h écran allumé). Écran éteint, le Wi-Fi peut prendre quelques centaines de ms de retard ; ",
+            ) + tr(
+                "no effect on autonomous tracking, only noticeable for the sequences still driven from the pilot phone (bypass, docking).",
+                "sans effet sur le suivi autonome, sensible seulement pour les séquences encore pilotées depuis le téléphone de pilotage (contournement, accostage).",
+            ),
+        )
         SilenceRow()
     }
     val events = status.lastEvents.takeLast(12).asReversed()
@@ -234,8 +247,12 @@ private fun PilotSideGroups(linkIdle: Boolean, panel: GatewayPanelState) {
                 config = GatewayConfig.read(context); host = config.host; code = config.pilotCode; busy = false
             }
         }, Modifier.fillMaxWidth(), enabled = linkIdle && !busy, icon = Icons.Rounded.Router)
-        InfoNote(tr("ESP32 gateway: briefly press its PWR button; once the LED double-flashes (about 20 s), tap this button within 3 minutes. No code to type.",
-            "Passerelle ESP32 : appuyez brièvement sur son bouton PWR ; dès que la LED clignote par deux (une vingtaine de secondes), touchez ce bouton dans les 3 minutes. Aucun code à saisir."))
+        InfoNote(
+            tr(
+                "ESP32 gateway: briefly press its PWR button; once the LED double-flashes (about 20 s), ",
+                "Passerelle ESP32 : appuyez brièvement sur son bouton PWR ; dès que la LED clignote par deux (une vingtaine de secondes), ",
+            ) + tr("tap this button within 3 minutes. No code to type.", "touchez ce bouton dans les 3 minutes. Aucun code à saisir."),
+        )
     }
     SettingsGroup(title = tr("Gateways on this Wi-Fi", "Passerelles sur ce Wi-Fi")) {
         val found = announced
@@ -277,12 +294,27 @@ private fun PilotSideGroups(linkIdle: Boolean, panel: GatewayPanelState) {
         var legs by remember { mutableStateOf(AutonomySettings.enabled(context)) }
         ToggleRow(tr("Hand routes over to the gateway", "Confier les trajets à la passerelle"), legs, { legs = it; AutonomySettings.set(context, it) },
             subtitle = tr("Autonomous tracking by the phone lying on the robot", "Suivi autonome par le téléphone posé sur le robot"), enabled = linkIdle)
-        InfoNote(if (legs) tr("Mowing, signal surveys, transits and returns: the gateway follows the route prepared here; a Wi-Fi outage does not stop the robot " +
-            "(automatic stop after ${GatewayAutonomy.ORPHAN_LIMIT_MS / 60_000} min without a pilot). Bypass and recharge are still driven from here; docking is left to the Mammotion return.",
-            "Tonte, relevé de signaux, transits et retours : la passerelle suit le trajet préparé ici ; une coupure Wi-Fi n'arrête pas le robot " +
-            "(arrêt automatique après ${GatewayAutonomy.ORPHAN_LIMIT_MS / 60_000} min sans pilote). Contournement et recharge restent pilotés d'ici ; l'accostage est confié au retour Mammotion.")
-            else tr("Routes driven frame by frame from here: a Wi-Fi outage of more than ${GatewayProtocol.SILENCE_MS / 1000} s stops the robot.",
-                "Trajets pilotés trame à trame d'ici : une coupure Wi-Fi de plus de ${GatewayProtocol.SILENCE_MS / 1000} s arrête le robot."))
+        val orphanMin = GatewayAutonomy.ORPHAN_LIMIT_MS / 60_000
+        val silenceSec = GatewayProtocol.SILENCE_MS / 1000
+        InfoNote(
+            if (legs) {
+                tr(
+                    "Mowing, signal surveys, transits and returns: the gateway follows the route prepared here; ",
+                    "Tonte, relevé de signaux, transits et retours : la passerelle suit le trajet préparé ici ; ",
+                ) + tr(
+                    "a Wi-Fi outage does not stop the robot (automatic stop after $orphanMin min without a pilot). ",
+                    "une coupure Wi-Fi n'arrête pas le robot (arrêt automatique après $orphanMin min sans pilote). ",
+                ) + tr(
+                    "Bypass and recharge are still driven from here; docking is left to the Mammotion return.",
+                    "Contournement et recharge restent pilotés d'ici ; l'accostage est confié au retour Mammotion.",
+                )
+            } else {
+                tr(
+                    "Routes driven frame by frame from here: a Wi-Fi outage of more than $silenceSec s stops the robot.",
+                    "Trajets pilotés trame à trame d'ici : une coupure Wi-Fi de plus de $silenceSec s arrête le robot.",
+                )
+            },
+        )
     }
     if (config.role == GatewayRole.CLIENT) SettingsGroup(title = tr("ESP32 gateway updates", "Mises à jour de la passerelle ESP32")) {
         var otaMowing by remember { mutableStateOf(GatewayOta.load(context)) }
@@ -352,7 +384,10 @@ fun WirelessDebugGroup() {
                 keep -> tr("Off: turned back on as soon as the Wi-Fi is connected", "Coupé : rallumé dès que le Wi-Fi est connecté")
                 else -> tr("Off", "Coupé")
             })
-        if (!canWrite) LogLines(listOf("adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"), title = tr("Allow from the computer", "Autoriser depuis l'ordinateur"))
+        if (!canWrite) LogLines(
+            listOf("adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"),
+            title = tr("Allow from the computer", "Autoriser depuis l'ordinateur"),
+        )
         val events by WirelessDebugKeeper.lastEvents.collectAsStateWithLifecycle()
         LogLines(events.asReversed())
     }
@@ -370,8 +405,14 @@ fun PairingConfirmDialog(pairing: GatewayPairing, linkIdle: Boolean, isGateway: 
             style = MaterialTheme.typography.bodyLarge)
         InfoNote(tr("This phone becomes the pilot: the robot search, the connection and the missions go through the gateway mounted on the robot.",
             "Ce téléphone devient le pilote : la recherche du robot, la connexion et les missions passent par la passerelle posée sur le robot."))
-        if (isGateway) StatusNote(tr("This phone is the gateway right now: it stops being one.", "Ce téléphone est actuellement la passerelle : il cesse de l'être."), tone = NoteTone.WARNING)
-        if (!linkIdle) StatusNote(tr("Disconnect the robot first (Service → Bluetooth connection).", "Déconnectez d'abord le robot (Service → Connexion Bluetooth)."), tone = NoteTone.WARNING)
+        if (isGateway) StatusNote(
+            tr("This phone is the gateway right now: it stops being one.", "Ce téléphone est actuellement la passerelle : il cesse de l'être."),
+            tone = NoteTone.WARNING,
+        )
+        if (!linkIdle) StatusNote(
+            tr("Disconnect the robot first (Service → Bluetooth connection).", "Déconnectez d'abord le robot (Service → Connexion Bluetooth)."),
+            tone = NoteTone.WARNING,
+        )
     }, footer = {
         PrimaryPillButton(tr("Use this gateway", "Utiliser cette passerelle"), {
             if (isGateway) GatewayService.stop(context)

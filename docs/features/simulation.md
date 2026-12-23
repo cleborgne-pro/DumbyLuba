@@ -7,7 +7,7 @@ simulation sends **no commands** to the robot; it is used to check a plan before
 |---|---|
 | **Access** | Map → **Mow** → zones → **Task settings** → **Route preview** → **Simulate** |
 | **Status** | Implemented and covered by JVM tests (full cycles, recharges, separate zones, outdoor base) |
-| **Code** | `simulation/Simulation.kt`, `SimulationSession.kt`, `SimulationDialog.kt`, `ShortestRoutes.kt`, `FinishPolicy.kt`, `map/MapScreen.kt` (simulation bar) |
+| **Code** | `simulation/Simulation.kt`, `LinkShaping.kt` (direct join and aligned arrival of links), `SimulationSession.kt`, `SimulationDialog.kt`, `ShortestRoutes.kt`, `FinishPolicy.kt`, `map/MapScreen.kt` (simulation bar) |
 | **Reference** | [Simulation guide and model limitations](../MOWING_SIMULATION.md) |
 
 <p align="center">

@@ -6,11 +6,13 @@ Gradle project name and Android display name: **DumbyLuba**. The Android applica
 
 A smiling robot with a tuft of grass, built from native vectors. Forest background `#10291F`, mint shell `#A7F3B9`, green sprout `#68D991` and cream details. No external bitmap and no extra dependency.
 
-- `app/src/main/res/drawable/dumby_mark.xml`: symbol shared by the icon and the home screen.
+- `app/src/main/res/drawable/dumby_mark.xml`: symbol shared by the launcher icon, the launch background before Android 12 and the intro.
 - `mipmap-anydpi/ic_launcher.xml`: adaptive icon, with the monochrome mask of the Android 13 themed icons (ignored before).
 - `drawable/dumby_splash_animated.xml`: animated grass and blinking eyes on the Android 12+ system splash screen.
-- `ui/brand/DumbyBrand.kt`: Compose intro on the forest background, progressive drawing of a mowing route, slight robot movement, the name "DumbyLuba", the tagline "Your garden, simply." and "Tap to continue" at the bottom. About 1.4 s (1,050 ms drawing, 150 ms pause, 180 ms fade-out), then a 220 ms crossfade to the home screen; a tap skips it. When animations are disabled in Android (animator duration scale 0), the app goes straight to the home screen. A recreation with saved state does not replay the intro. The tagline and the hint follow the [interface language](features/interface.md#language).
-- Brand colors in code: `DumbyBrand.Forest` `#10291F`, `DumbyBrand.Mint` `#A7F3B9`, `DumbyBrand.Cream` `#F0FFF3`.
+- `ui/brand/DumbyBrand.kt`: Compose intro on the forest background (redrawn on 2026-11-04). Its first frame is the system splash: the mascot at the same place and size (288 dp box on Android 12+, the 200 dp of the launch background before), so the hand-over does not jump. The mascot then rises and shrinks to 224 dp (480 ms), the name "DumbyLuba" (34 sp semi-bold) and the tagline "Your garden, simply." fade in 8 dp under it, and a mower route crosses the lower third of the screen in five back-and-forth passes, each leaving its lawn stripe tone behind a mint dot, the robot (820 ms). About 1.3 s in all (980 ms of animation, 120 ms pause, 200 ms fade-out), then a 220 ms crossfade to the home screen. A tap anywhere skips it; no "Tap to continue" prompt, since the intro never waits. When animations are disabled in Android (animator duration scale 0), the app goes straight to the home screen. A recreation with saved state does not replay the intro. The tagline and the skip action label follow the [interface language](features/interface.md#language).
+- Brand colors in code: `DumbyBrand.Forest` `#10291F`, `DumbyBrand.Mint` `#A7F3B9`, `DumbyBrand.Cream` `#F0FFF3`; lawn stripes of the intro `#1B3F2E` and `#153426`, just above the forest green.
+
+<img src="images/startup-intro.png" alt="Startup intro: the DumbyLuba mascot above its name, a mower pass striping the lawn at the bottom" width="280">
 
 The intro does not command the robot and waits for no network call.
 

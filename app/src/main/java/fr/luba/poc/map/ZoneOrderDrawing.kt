@@ -1,5 +1,6 @@
 package fr.luba.poc.map
 
+import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.ui.geometry.Offset
@@ -22,7 +23,7 @@ fun DrawScope.drawZoneOrder(map: RobotMap, order: List<Long>, screen: (Point) ->
         drawCircle(Color.White,19f*unit,at)
         drawCircle(Color(0xFF212226),16.5f*unit,at)
         val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color=android.graphics.Color.WHITE
+            color = AndroidColor.WHITE
             textSize=17f*unit
             typeface=Typeface.DEFAULT_BOLD
             textAlign=Paint.Align.CENTER

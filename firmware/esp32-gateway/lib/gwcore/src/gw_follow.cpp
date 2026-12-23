@@ -431,6 +431,7 @@ RouteBladeGate RouteBladeGate::unique(const std::string &prefix, bool enabled) {
       std::random_device device;
       seed ^= ((uint64_t)device() << 32) ^ (uint64_t)device();
     } catch (...) {
+      // No entropy source on this target: the clock seed alone, the counter keeps the labels distinct.
     }
     return seed;
   }());

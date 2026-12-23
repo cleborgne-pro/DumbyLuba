@@ -128,14 +128,15 @@ launches). The notice at the top of the page says which mode is on.
   2 automatic resumes per mowing: a third rain, 6 h on the base, 3 refused resumes or a mowing abandoned leave the mowing
   to be resumed by hand.
 - Log: `rain_return`, `work_window_docked` (with the rain reason), `rain_resumed`, `rain_resume_given_up`.
-- The robot's protections, STOP and the link checks keep priority. Not tried on the robot; the radar thresholds are not
+- The robot's protections, STOP and the link checks keep priority: the global STOP pressed while the robot waits on
+  the base cancels the automatic resume ("Rain return: automatic resume canceled by STOP"). Not tried on the robot; the radar thresholds are not
   calibrated on real showers yet, which is why the switch is off by default.
 
 ## Data and network
 
 | Service | Sent | Frequency |
 |---|---|---|
-| `api.rainviewer.com` (RainViewer credit displayed) | numbers of the radar tiles around the garden (zoom 7) | every 5 min |
+| `api.rainviewer.com` (RainViewer credit displayed) | numbers of the radar tiles around the garden (zoom 7), requested only from an HTTPS `rainviewer.com` tile host named by the index (otherwise radar unavailable) | every 5 min |
 | `api.open-meteo.com` (CC BY 4.0), 15-minute forecast over 8 h | coordinates rounded to 4 decimal places (about ten meters) | every 15 min |
 | `api.open-meteo.com`, hourly weather of the last 3 days (wet grass) | same coordinates | every hour |
 

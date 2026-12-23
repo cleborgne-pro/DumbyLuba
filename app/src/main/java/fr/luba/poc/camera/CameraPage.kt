@@ -34,8 +34,18 @@ fun ObstaclePhotoCameraChoice(robot: RobotBle, state: RobotUi) {
         ChoiceTile(Icons.Rounded.Videocam, tr("Right", "Droite"), camera == ObstaclePhotoUi.CAMERA_RIGHT,
             { robot.setObstaclePhotoCamera(ObstaclePhotoUi.CAMERA_RIGHT) }, Modifier.weight(1f), enabled = enabled)
     }
-    Text(if (camera == ObstaclePhotoUi.CAMERA_RIGHT) tr("The right camera is requested together with the front camera; without an image from it, the front camera is the fallback at the end of the wait.", "La caméra droite est demandée avec la caméra avant ; sans image d'elle, la caméra avant sert de secours en fin d'attente.")
-        else tr("Front camera, like the Mammotion app.", "Caméra avant, comme l'app Mammotion."), style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
+    Text(
+        if (camera == ObstaclePhotoUi.CAMERA_RIGHT) {
+            tr(
+                "The right camera is requested together with the front camera; without an image from it, the front camera is the fallback at the end of the wait.",
+                "La caméra droite est demandée avec la caméra avant ; sans image d'elle, la caméra avant sert de secours en fin d'attente.",
+            )
+        } else {
+            tr("Front camera, like the Mammotion app.", "Caméra avant, comme l'app Mammotion.")
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MammotionColors.TextSecondary,
+    )
 }
 
 /** Choice of the displayed camera. */
@@ -89,7 +99,12 @@ fun CameraPage(robot: RobotBle, state: RobotUi, cloud: CloudViewModel, cloudStat
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
                 SecondaryPillButton(tr("Restart (new token)", "Relancer (nouveau jeton)"), { controller.stop(); cloud.requestCamera(bothFront) },
                     Modifier.weight(1f), enabled = !camera.busy && cloudState.connected)
-                SecondaryPillButton(tr("Force vi_switch=1", "Forcer vi_switch=1"), { cameraCommand(robot, cloud, CameraCommand.VIDEO_ON) }, Modifier.weight(1f), enabled = viaRobot || cloudState.connected)
+                SecondaryPillButton(
+                    tr("Force vi_switch=1", "Forcer vi_switch=1"),
+                    { cameraCommand(robot, cloud, CameraCommand.VIDEO_ON) },
+                    Modifier.weight(1f),
+                    enabled = viaRobot || cloudState.connected,
+                )
             }
         }
     }) {
@@ -97,7 +112,14 @@ fun CameraPage(robot: RobotBle, state: RobotUi, cloud: CloudViewModel, cloudStat
             "the robot must be online (Wi-Fi or 4G) and the Mammotion account connected (Me tab). Over 4G, video time counts against the Mammotion quota.",
             "Lecture vidéo seule : aucune commande de mouvement ni de lame. Le flux passe par le cloud Mammotion et Agora : " +
             "le robot doit être en ligne (Wi-Fi ou 4G) et le compte Mammotion connecté (onglet Moi). En 4G, le temps de vidéo est décompté du quota Mammotion."))
-        if (!cloudState.connected) SafetyNotice(tr("Mammotion account not connected: connect it in Me → Mammotion account to get the video token.", "Compte Mammotion non connecté : connectez-le dans Moi → Compte Mammotion pour obtenir le jeton vidéo."))
+        if (!cloudState.connected) {
+            SafetyNotice(
+                tr(
+                    "Mammotion account not connected: connect it in Me → Mammotion account to get the video token.",
+                    "Compte Mammotion non connecté : connectez-le dans Moi → Compte Mammotion pour obtenir le jeton vidéo.",
+                ),
+            )
+        }
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black, MaterialTheme.shapes.medium)) {
             CameraPlayerView(Modifier.fillMaxSize())
         }
@@ -125,26 +147,52 @@ fun CameraPage(robot: RobotBle, state: RobotUi, cloud: CloudViewModel, cloudStat
                 Text(tr("Also request the right camera", "Demander aussi la caméra droite"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 LubaSwitch(bothFront, { bothFront = it }, enabled = !playing)
             }
-            Text(tr("The Mammotion app only requests the front camera. Choosing \"Right\" requests both cameras (stream restarted if needed).", "L'app Mammotion ne demande que la caméra avant. Choisir « Droite » demande les deux caméras (flux relancé si besoin)."),
+            Text(
+                tr(
+                    "The Mammotion app only requests the front camera. Choosing \"Right\" requests both cameras (stream restarted if needed).",
+                    "L'app Mammotion ne demande que la caméra avant. Choisir « Droite » demande les deux caméras (flux relancé si besoin).",
+                ),
                 style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
         }
         SettingsGroup(title = tr("Obstacle photo after a contact", "Photo de l'obstacle après un contact")) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(tr("Photograph the obstacle after the back-off", "Photographier l'obstacle après le recul"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(
+                    tr("Photograph the obstacle after the back-off", "Photographier l'obstacle après le recul"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
                 LubaSwitch(state.obstaclePhoto.enabled, robot::setObstaclePhotoEnabled)
             }
             ObstaclePhotoCameraChoice(robot, state)
             if (state.obstaclePhoto.status.isNotBlank()) KeyValueRow(tr("Last photo", "Dernière photo"), state.obstaclePhoto.status)
-            Text(tr("Photos taken: Service → Obstacles.", "Photos prises : Service → Obstacles."), style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
+            Text(
+                tr("Photos taken: Service → Obstacles.", "Photos prises : Service → Obstacles."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MammotionColors.TextSecondary,
+            )
         }
         SettingsGroup(title = tr("Robot (telemetry)", "Robot (télémétrie)")) {
-            KeyValueRow(tr("Video command link", "Liaison des commandes vidéo"), if (viaRobot) tr("robot (Bluetooth / gateway)", "robot (Bluetooth / passerelle)") else tr("Mammotion cloud", "cloud Mammotion"))
+            KeyValueRow(
+                tr("Video command link", "Liaison des commandes vidéo"),
+                if (viaRobot) tr("robot (Bluetooth / gateway)", "robot (Bluetooth / passerelle)") else tr("Mammotion cloud", "cloud Mammotion"),
+            )
             KeyValueRow("FPV (fpv_info)", robotCamera.fpvLabel)
-            KeyValueRow(tr("Robot network", "Réseau du robot"), robotCamera.netLabel + if (robotCamera.mobileStream) tr(" · refresh_fpv every 3 s", " · refresh_fpv toutes les 3 s") else "")
-            if (robotCamera.usedNet == 0) Text(tr("Robot without Wi-Fi or 4G: the cloud will not be able to request the video from it.", "Robot sans Wi-Fi ni 4G : le cloud ne pourra pas lui demander la vidéo."),
+            KeyValueRow(
+                tr("Robot network", "Réseau du robot"),
+                robotCamera.netLabel + if (robotCamera.mobileStream) tr(" · refresh_fpv every 3 s", " · refresh_fpv toutes les 3 s") else "",
+            )
+            if (robotCamera.usedNet == 0) Text(
+                tr(
+                    "Robot without Wi-Fi or 4G: the cloud will not be able to request the video from it.",
+                    "Robot sans Wi-Fi ni 4G : le cloud ne pourra pas lui demander la vidéo.",
+                ),
                 style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
             KeyValueRow(tr("Last vi_switch ack", "Dernier accusé vi_switch"), CameraRobotState.ackLabel(robotCamera.lastAck))
-            if (!viaRobot) Text(tr("Robot not connected to the app: FPV and network unknown, video commands go through the cloud.", "Robot non connecté à l'application : FPV et réseau inconnus, les commandes vidéo passent par le cloud."),
+            if (!viaRobot) Text(
+                tr(
+                    "Robot not connected to the app: FPV and network unknown, video commands go through the cloud.",
+                    "Robot non connecté à l'application : FPV et réseau inconnus, les commandes vidéo passent par le cloud.",
+                ),
                 style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
         }
     }

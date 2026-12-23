@@ -28,7 +28,6 @@ import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.history.TaskHistorySheet
 import fr.luba.poc.i18n.I18n
 import fr.luba.poc.i18n.tr
-import fr.luba.poc.planning.*
 import fr.luba.poc.protocol.Telemetry
 import fr.luba.poc.simulation.*
 import fr.luba.poc.ui.Format
@@ -59,36 +58,69 @@ internal fun MapSignalsSheet(
         val heat = surveyMatches && samples.isNotEmpty()
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Dimens.Lg).padding(bottom = Dimens.Lg),
             verticalArrangement = Arrangement.spacedBy(Dimens.Md)) {
-            Text(if (heat) tr("Signals and terrain", "Signaux et relief") else if (state.robotRoute.started) tr("Local mowing", "Tonte locale") else tr("Simulated route", "Trajet simulé"), style = MaterialTheme.typography.headlineSmall)
-            if (heat) SettingsGroup(title = "${if (simulatedSurvey) tr("Simulated heatmap", "Heatmap simulée") else tr("Measured heatmap", "Heatmap mesurée")} · ${tr("${samples.size} readings", "${samples.size} relevés")}") {
+            val title = when {
+                heat -> tr("Signals and terrain", "Signaux et relief")
+                state.robotRoute.started -> tr("Local mowing", "Tonte locale")
+                else -> tr("Simulated route", "Trajet simulé")
+            }
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            if (heat) SettingsGroup(
+                title = "${if (simulatedSurvey) tr("Simulated heatmap", "Heatmap simulée") else tr("Measured heatmap", "Heatmap mesurée")} · " +
+                    tr("${samples.size} readings", "${samples.size} relevés"),
+            ) {
                 SignalReliefControls(signalView, samples, onSignal = { layers.surveySignal = it; layers.showSignalHeat = true },
                     onShading = { layers.reliefShading = it }, mount = if (simulatedSurvey) null else layers.reliefMount,
                     onMount = { layers.reliefMount = it; ReliefSettings.saveMount(context,it) }, on3d = { sheets.relief3dOpen = true },
                     hidden = !layers.showSignalHeat, onHide = { layers.showSignalHeat = false },
                     calibration = layers.tiltCalibration, onCalibrate = if (simulatedSurvey) null else ({ sheets.signalPanel = false; sheets.calibrationOpen = true }))
-                InfoNote(if (simulatedSurvey) tr("Fictional signals and terrain generated during the simulation.", "Signaux et terrain fictifs générés pendant la simulation.")
-                    else tr("Robot readings on the driven cells. Relative terrain (no absolute altitude), deduced from the slopes of the phone mounted on the robot; positions less accurate without Fix.", "Mesures du robot sur les cellules parcourues. Relief relatif (sans altitude absolue), déduit des pentes du téléphone posé sur le robot ; positions moins précises sans Fix."))
+                InfoNote(
+                    if (simulatedSurvey) tr("Fictional signals and terrain generated during the simulation.", "Signaux et terrain fictifs générés pendant la simulation.")
+                    else tr(
+                        "Robot readings on the driven cells. Relative terrain (no absolute altitude), deduced from the slopes of the phone mounted on the robot; " +
+                            "positions less accurate without Fix.",
+                        "Mesures du robot sur les cellules parcourues. Relief relatif (sans altitude absolue), déduit des pentes du téléphone posé sur le robot ; " +
+                            "positions moins précises sans Fix.",
+                    ),
+                )
                 if (simulatedSurvey && sim.error.startsWith(tr("Heatmap save", "Sauvegarde heatmap"))) StatusNote(sim.error, tone = NoteTone.DANGER)
                 if (!simulatedSurvey && state.surveySaveError) StatusNote(tr("Could not save the survey", "Sauvegarde du relevé impossible"), tone = NoteTone.DANGER)
-                NavRow(tr("Saved heatmaps", "Heatmaps enregistrées"), icon = Icons.Rounded.WifiTethering, onClick = { simulation.pause(); sheets.signalPanel = false; sheets.signalHistoryOpen = true })
+                NavRow(
+                    tr("Saved heatmaps", "Heatmaps enregistrées"), icon = Icons.Rounded.WifiTethering,
+                    onClick = { simulation.pause(); sheets.signalPanel = false; sheets.signalHistoryOpen = true },
+                )
             }
             if (state.robotRoute.started) SettingsGroup(title = tr("Local mowing", "Tonte locale")) {
                 KeyValueRow(tr("State", "État"), state.robotRoute.status)
                 KeyValueRow(tr("Height", "Hauteur"), "${state.robotRoute.heightMm} mm")
-                KeyValueRow(tr("Recharge", "Recharge"), tr("return ${state.robotRoute.returnPercent} % · resume ${state.robotRoute.resumePercent} %", "retour ${state.robotRoute.returnPercent} % · reprise ${state.robotRoute.resumePercent} %"))
+                KeyValueRow(
+                    tr("Recharge", "Recharge"),
+                    tr(
+                        "return ${state.robotRoute.returnPercent} % · resume ${state.robotRoute.resumePercent} %",
+                        "retour ${state.robotRoute.returnPercent} % · reprise ${state.robotRoute.resumePercent} %",
+                    ),
+                )
                 KeyValueRow(tr("Recharges", "Recharges"), rechargeLine(state))
                 if (state.robotRoute.running) SliderRow(tr("Travel speed", "Vitesse de déplacement"), state.trajectorySpeedPercent.toFloat(), { onTrajectorySpeed(it.toInt()) },
                     valueRange = 10f..100f, valueLabel = "${state.trajectorySpeedPercent} %")
                 if (state.robotRoute.running) DangerPillButton(tr("Stop", "Arrêter"), onStop, Modifier.fillMaxWidth())
             }
             // The simulated route can be handed to the real robot (same route, same checks).
-            if (sim.engine != null && sim.engine?.preview?.localOnly != true && !demo && !cloud && !state.robotRoute.running) SettingsGroup(title = tr("Run this route", "Exécuter ce trajet")) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-                    SecondaryPillButton(tr("Follow, blades stopped", "Suivre, lames arrêtées"), { sim.engine?.let { engine -> simulation.pause(); onStartRobotRoute(engine, false, engine.preview.cutHeights.firstOrNull() ?: cuttingHeight) } }, Modifier.weight(1f), enabled = state.ready)
-                    if (sim.engine?.preview?.mode?.isSurvey != true)
-                        PrimaryPillButton(tr("Mow", "Tondre"), { sim.engine?.let { engine -> simulation.pause(); onStartRobotRoute(engine, true, engine.preview.cutHeights.firstOrNull() ?: cuttingHeight) } }, Modifier.weight(1f), enabled = state.ready, icon = Icons.Rounded.PlayArrow)
+            if (sim.engine != null && sim.engine?.preview?.localOnly != true && !demo && !cloud && !state.robotRoute.running) {
+                SettingsGroup(title = tr("Run this route", "Exécuter ce trajet")) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
+                        SecondaryPillButton(
+                            tr("Follow, blades stopped", "Suivre, lames arrêtées"),
+                            { sim.engine?.let { engine -> simulation.pause(); onStartRobotRoute(engine, false, engine.preview.cutHeights.firstOrNull() ?: cuttingHeight) } },
+                            Modifier.weight(1f), enabled = state.ready,
+                        )
+                        if (sim.engine?.preview?.mode?.isSurvey != true) PrimaryPillButton(
+                            tr("Mow", "Tondre"),
+                            { sim.engine?.let { engine -> simulation.pause(); onStartRobotRoute(engine, true, engine.preview.cutHeights.firstOrNull() ?: cuttingHeight) } },
+                            Modifier.weight(1f), enabled = state.ready, icon = Icons.Rounded.PlayArrow,
+                        )
+                    }
+                    if (!state.ready) InfoNote(tr("Connect the robot to run this route.", "Connectez le robot pour exécuter ce trajet."))
                 }
-                if (!state.ready) InfoNote(tr("Connect the robot to run this route.", "Connectez le robot pour exécuter ce trajet."))
             }
         }
     }
@@ -105,8 +137,9 @@ internal fun MapInfoSheets(
     if (sheets.taskHistory) TaskHistorySheet(state.mowingHistory, state.mowingRecord,
         onOpen = { sheets.taskHistory = false; onOpenTask(it) }, onOpenAll = { sheets.taskHistory = false; onOpenAllTasks() }, onDismiss = { sheets.taskHistory = false })
     if (sheets.statusPanel) DeviceStatusSheet(state, telemetry,
-        context = if (showingRobotRoute) tr("Local mowing · ${state.robotRoute.index}/${state.robotRoute.count}", "Tonte locale · ${state.robotRoute.index}/${state.robotRoute.count}")
-            else source.label,
+        context = if (showingRobotRoute) {
+            tr("Local mowing · ${state.robotRoute.index}/${state.robotRoute.count}", "Tonte locale · ${state.robotRoute.index}/${state.robotRoute.count}")
+        } else source.label,
         marker = marker, known = known,
         onOpenRobot = { sheets.statusPanel = false; onOpenRobot() }, onDismiss = { sheets.statusPanel = false })
 }
@@ -130,7 +163,10 @@ internal fun MapTerrainDialogs(
         onCleared = { ReliefSettings.clearCalibration(context); layers.tiltCalibration = null
             if (layers.reliefMount == PhoneMount.CALIBRATED) { layers.reliefMount = PhoneMount.AUTO; ReliefSettings.saveMount(context,PhoneMount.AUTO) } },
         onDismiss = { sheets.calibrationOpen = false })
-    if (sheets.signalHistoryOpen) SignalHistoryDialog(store,map,layers.reliefMount,layers.tiltCalibration,onMount={ layers.reliefMount=it; ReliefSettings.saveMount(context,it) },onDismiss={ sheets.signalHistoryOpen=false },
+    if (sheets.signalHistoryOpen) SignalHistoryDialog(
+        store, map, layers.reliefMount, layers.tiltCalibration,
+        onMount = { layers.reliefMount = it; ReliefSettings.saveMount(context, it) },
+        onDismiss = { sheets.signalHistoryOpen = false },
         onShowOnMap={ survey -> SignalOverlay.show(survey.takeIf { it.sessionId!=currentSurveySession }); sheets.signalHistoryOpen=false })
     if (sheets.relief3dOpen) Relief3DDialog(signalView,reliefMap,
         signalReliefLegend(signalView,samples),onDismiss={ sheets.relief3dOpen=false })
@@ -140,7 +176,8 @@ internal fun MapTerrainDialogs(
 @Composable
 internal fun MapSettingsDialogs(
     sheets: MapSheets, layers: MapLayersState, state: RobotUi, map: RobotMap, source: MapSource,
-    signalView: SignalReliefView, samples: List<SignalSample>, surveyMatches: Boolean, simulatedSurvey: Boolean, simulating: Boolean, demo: Boolean, cloud: Boolean, prep: RoutePreparationState,
+    signalView: SignalReliefView, samples: List<SignalSample>, surveyMatches: Boolean, simulatedSurvey: Boolean,
+    simulating: Boolean, demo: Boolean, cloud: Boolean, prep: RoutePreparationState,
     onToggleDemo: () -> Unit, onFetchMap: () -> Unit, onOpenAccount: () -> Unit, onOpenDrivenRecord: () -> Unit,
     onSaveCorrections: (List<MapCorrection>) -> Boolean,
 ) {
@@ -154,7 +191,7 @@ internal fun MapSettingsDialogs(
         mapReadFailure = mapReadFailureShown(state),
         fetchEnabled = mapFetchAllowed(state, simulating),
         accountEnabled = !simulating,
-        demoEnabled = !prep.computing && !state.robotRoute.running && !state.mowing.active && !simulating,
+        demoEnabled = !prep.computing && !state.robotRoute.running && !simulating,
         onSignal = { layers.surveySignal = it; layers.showSignalHeat = true },
         onHeatVisible = { layers.showSignalHeat = it },
         onLayerBar = { layers.layersOpen = it },
@@ -165,9 +202,9 @@ internal fun MapSettingsDialogs(
         onCalibration = { sheets.mapActions = false; sheets.calibrationOpen = true },
         onDismiss = { sheets.mapActions = false },
         corrections = state.mapCorrections.count { it.enabled },
-        correctionsEnabled = !demo && !simulating && !state.robotRoute.running && !state.mowing.active && state.mammotionMap.complete,
+        correctionsEnabled = !demo && !simulating && !state.robotRoute.running && state.mammotionMap.complete,
         onCorrections = { sheets.mapActions = false; sheets.correcting = true },
-        recordEnabled = state.ready && !demo && !cloud && !simulating && !state.robotRoute.running && !state.mowing.active && state.mammotionMap.complete,
+        recordEnabled = state.ready && !demo && !cloud && !simulating && !state.robotRoute.running && state.mammotionMap.complete,
         onRecord = { sheets.mapActions = false; onOpenDrivenRecord() })
     if (sheets.correcting) Dialog(onDismissRequest = { sheets.correcting = false },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
@@ -203,13 +240,23 @@ internal fun MapStationDialogs(
     cloudReturn: CloudReturnUi?, cloudRobotName: String?, onCloudReturn: () -> Unit, onCancelCloudReturn: () -> Unit,
     stationEnabled: Boolean, onBaseAction: (Boolean) -> Unit, onStopMammotionTask: () -> Unit, onDiscardMissionCheckpoint: () -> Unit,
 ) {
-    if (sheets.discardConfirm) LubaDialog(onDismissRequest = { sheets.discardConfirm = false }, title = tr("Discard the interrupted task?", "Abandonner la tâche interrompue ?"), content = {
-        Text(tr("The progress is cleared: the next task will start from the beginning.", "L'avancement est effacé : la prochaine tâche repartira du début."), style = MaterialTheme.typography.bodyMedium)
-    }, footer = {
-        DangerPillButton(tr("Discard", "Abandonner"), { sheets.discardConfirm = false; actions.resumeError = ""; onDiscardMissionCheckpoint() }, Modifier.fillMaxWidth())
-    })
+    if (sheets.discardConfirm) LubaDialog(
+        onDismissRequest = { sheets.discardConfirm = false },
+        title = tr("Discard the interrupted task?", "Abandonner la tâche interrompue ?"),
+        content = {
+            Text(
+                tr("The progress is cleared: the next task will start from the beginning.", "L'avancement est effacé : la prochaine tâche repartira du début."),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        footer = {
+            DangerPillButton(tr("Discard", "Abandonner"), { sheets.discardConfirm = false; actions.resumeError = ""; onDiscardMissionCheckpoint() }, Modifier.fillMaxWidth())
+        },
+    )
 
-    if (sheets.baseDialog && cloudStation) cloudReturn?.let { cloudReturnState -> CloudStationDialog(cloudReturnState, cloudRobotName, onCloudReturn, onCancelCloudReturn) { sheets.baseDialog = false } }
+    if (sheets.baseDialog && cloudStation) cloudReturn?.let { cloudReturnState ->
+        CloudStationDialog(cloudReturnState, cloudRobotName, onCloudReturn, onCancelCloudReturn) { sheets.baseDialog = false }
+    }
     if (sheets.baseDialog && !cloudStation) StationDialog(state, actions.baseBusy, actions.baseSupervised, { actions.baseSupervised = it },
         error = prep.error.takeIf { it.startsWith("Base") },
         leaveEnabled = actions.baseSupervised && stationEnabled && !actions.baseBusy,
@@ -236,7 +283,7 @@ private fun DeviceStatusSheet(
             SettingsGroup(title = tr("Connection", "Connexion")) {
                 KeyValueRow("Bluetooth", state.connection.label)
                 KeyValueRow(tr("Bluetooth signal", "Signal Bluetooth"), state.rssi?.let { "$it dBm" } ?: "—")
-                KeyValueRow(tr("Last telemetry", "Dernière télémétrie"), state.telemetry.lastReportAt?.let(Format::time) ?: tr("never received", "jamais reçue"))
+                KeyValueRow(tr("Last telemetry", "Dernière télémétrie"), state.telemetry.lastReportAt?.let { Format.clock(it) } ?: tr("never received", "jamais reçue"))
                 NavRow(tr("Manage the connection", "Gérer la connexion"), icon = Icons.Rounded.Bluetooth, onClick = onOpenRobot)
             }
             SettingsGroup(title = tr("Positioning and battery", "Positionnement et batterie")) {
@@ -244,7 +291,12 @@ private fun DeviceStatusSheet(
                 KeyValueRow(tr("Positioning", "Positionnement"), quality.label, valueColor = if (quality == PositionQuality.FIX) colors.GreenDeep else colors.Warning)
                 KeyValueRow(tr("Last RTK state", "Dernier état RTK"), t.lastRtkAt?.let(Format::time) ?: "—")
                 KeyValueRow(tr("Battery", "Batterie"), t.battery?.let { "$it %" } ?: "—")
-                marker?.let { robot -> KeyValueRow(tr("Displayed position", "Position affichée"), "${robot.source} · ${if (robot.fresh) tr("recent", "récente") else tr("last known", "dernière connue")}") }
+                marker?.let { robot ->
+                    KeyValueRow(
+                        tr("Displayed position", "Position affichée"),
+                        "${robot.source} · ${if (robot.fresh) tr("recent", "récente") else tr("last known", "dernière connue")}",
+                    )
+                }
                 InfoNote(if (quality == PositionQuality.FIX) tr("Accurate RTK position: automatic mowing is possible.", "Position RTK précise : la tonte automatique est possible.")
                     else tr("Only a Fix positioning allows accurate automatic mowing.", "Seul un positionnement Fix permet une tonte automatique précise."))
             }
@@ -254,7 +306,10 @@ private fun DeviceStatusSheet(
                     KeyValueRow("Robot", k.robotName)
                     KeyValueRow("Communication", time(k.communicationAt))
                     KeyValueRow(tr("Fix position", "Position Fix"), k.last?.let { p -> time(p.at) } ?: tr("none saved", "aucune enregistrée"))
-                    if (state.positionSaveError) StatusNote(tr("Local save failed: position kept in memory", "Échec de sauvegarde locale : position conservée en mémoire"), tone = NoteTone.DANGER)
+                    if (state.positionSaveError) StatusNote(
+                        tr("Local save failed: position kept in memory", "Échec de sauvegarde locale : position conservée en mémoire"),
+                        tone = NoteTone.DANGER,
+                    )
                 }
             }
             SettingsGroup(title = tr("Technical details", "Détails techniques")) {

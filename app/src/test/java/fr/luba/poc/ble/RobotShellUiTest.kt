@@ -26,4 +26,18 @@ class RobotShellUiTest {
         assertTrue(RobotShellUi.from(idle.copy(robotRoute = idle.robotRoute.copy(running = true))).routeRunning)
         assertEquals("contact-1", RobotShellUi.from(idle.copy(manualContactId = "contact-1")).manualContactId)
     }
+
+    /** The map hides the global STOP while nothing moves: every activity that moves the robot or its deck counts. */
+    @Test fun `every activity that moves the robot keeps the global STOP`() {
+        val moving = listOf(
+            idle.copy(borderFrontal = idle.borderFrontal.copy(running = true)),
+            idle.copy(silenceTest = idle.silenceTest.copy(running = true)),
+            idle.copy(unlockPending = true),
+            idle.copy(backOffPending = true),
+            idle.copy(nativeReturnActive = true),
+            idle.copy(heightSequence = idle.heightSequence.copy(running = true)),
+            idle.copy(mapSyncRunning = true),
+        )
+        moving.forEach { ui -> assertTrue(RobotShellUi.from(ui).toString(), RobotShellUi.from(ui).robotActive) }
+    }
 }

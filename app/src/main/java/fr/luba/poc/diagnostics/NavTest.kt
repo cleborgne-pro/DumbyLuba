@@ -34,13 +34,19 @@ data class NavConfig(
     val tracing: Boolean get() = drawState != null
     init {
         require(segments in 3..20) { tr("Number of segments outside the 3–20 range", "Nombre de segments hors plage 3–20") }
-        require(linearSpeed in 1..Commands.MAX_LINEAR_SPEED) { tr("Linear speed outside 1–${Commands.MAX_LINEAR_SPEED}", "Vitesse linéaire hors bornes 1–${Commands.MAX_LINEAR_SPEED}") }
-        require(angularSpeed in 1..Commands.MAX_ANGULAR_SPEED) { tr("Angular speed outside 1–${Commands.MAX_ANGULAR_SPEED}", "Vitesse angulaire hors bornes 1–${Commands.MAX_ANGULAR_SPEED}") }
+        require(linearSpeed in 1..Commands.MAX_LINEAR_SPEED) {
+            tr("Linear speed outside 1–${Commands.MAX_LINEAR_SPEED}", "Vitesse linéaire hors bornes 1–${Commands.MAX_LINEAR_SPEED}")
+        }
+        require(angularSpeed in 1..Commands.MAX_ANGULAR_SPEED) {
+            tr("Angular speed outside 1–${Commands.MAX_ANGULAR_SPEED}", "Vitesse angulaire hors bornes 1–${Commands.MAX_ANGULAR_SPEED}")
+        }
         CutHeightRange.ANY.requireHeight(heightMm)
         require(maxDurationMs in 10_000..MAX_DURATION_MS) { tr("Duration outside the 10–600 s range", "Durée hors plage 10–600 s") }
         require(maxRadiusM in 1.0..(if (pointDestination) 200.0 else 20.0)) { tr("Radius outside the 1–20 m range", "Rayon hors plage 1–20 m") }
         require(batteryFloor in 10..80) { tr("Battery floor outside the 10–80 % range", "Plancher batterie hors plage 10–80 %") }
-        require(drawState == null || (drawState in DRAW_STATES && !tonte)) { tr("Recording drive: blades stopped, state 31, 32 or 34", "Tracé enregistré : lames arrêtées, état 31, 32 ou 34") }
+        require(drawState == null || (drawState in DRAW_STATES && !tonte)) {
+            tr("Recording drive: blades stopped, state 31, 32 or 34", "Tracé enregistré : lames arrêtées, état 31, 32 ou 34")
+        }
     }
     companion object {
         /** The map course (≈ 20–30 m, pivots included) often exceeds 2 min at reduced speed. */
@@ -149,7 +155,11 @@ object NavSafety {
     }
 
     fun automaticPositionFailure(ageMs: Long?, x: Double?, y: Double?): String? =
-        if (ageMs == null || ageMs !in 0..2000 || x == null || y == null || !x.isFinite() || !y.isFinite()) tr("Position missing or stale in automatic mode", "Position absente ou périmée en mode automatique") else null
+        if (ageMs == null || ageMs !in 0..2000 || x == null || y == null || !x.isFinite() || !y.isFinite()) {
+            tr("Position missing or stale in automatic mode", "Position absente ou périmée en mode automatique")
+        } else {
+            null
+        }
 
     /** Point inside the zone, at least `margin` from every edge. */
     fun insideMargin(x: Double, y: Double, zone: List<Point>, margin: Double): Boolean {

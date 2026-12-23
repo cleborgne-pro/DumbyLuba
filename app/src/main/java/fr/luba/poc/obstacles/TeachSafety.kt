@@ -50,18 +50,38 @@ object TeachSafety {
         /** Model check: validated model, or a model trial for the command cutoff test ([fr.luba.poc.protocol.ModelTrial]). */
         modelAllowed: Boolean = ModelSupport.motionValidated(name),
     ): List<Triple<String, Boolean, String>> = listOf(
-        Triple("Robot LUBA 2", modelAllowed, tr("Reserved for a LUBA 2 identified as Luba-VS or Luba-VP (or a model trial armed)", "Réservé au LUBA 2 identifié Luba-VS ou Luba-VP (ou à un essai du modèle armé)")),
-        Triple(tr("BLE diagnostics stopped", "Diagnostic BLE arrêté"), !campaignRunning, tr("Stop the BLE campaign before teaching", "Arrêter la campagne BLE avant l'apprentissage")),
+        Triple(
+            "Robot LUBA 2",
+            modelAllowed,
+            tr("Reserved for a LUBA 2 identified as Luba-VS or Luba-VP (or a model trial armed)", "Réservé au LUBA 2 identifié Luba-VS ou Luba-VP (ou à un essai du modèle armé)"),
+        ),
+        Triple(
+            tr("BLE diagnostics stopped", "Diagnostic BLE arrêté"),
+            !campaignRunning,
+            tr("Stop the BLE campaign before teaching", "Arrêter la campagne BLE avant l'apprentissage"),
+        ),
         Triple(tr("No blade test", "Aucun essai de coupe"), !bladeTestRunning, tr("Finish the blade test before teaching", "Terminer l'essai de coupe avant l'apprentissage")),
         Triple(tr("No course running", "Aucun parcours en cours"), !navRunning, tr("Finish the random walk before teaching", "Terminer la marche aléatoire avant l'apprentissage")),
         Triple(tr("Map read", "Carte lue"), !mapLoading, tr("Wait for the map to be read", "Attendre la lecture de carte")),
-        Triple(tr("Fresh robot state (≤ 2 s)", "État robot frais (≤ 2 s)"), stateAgeMs != null && stateAgeMs in 0..2000, tr("Robot state missing or older than 2 s", "État robot absent ou âgé de plus de 2 s")),
-        Triple(tr("Battery > $batteryFloor %", "Batterie > $batteryFloor %"), battery != null && battery > batteryFloor, tr("Battery unknown or ≤$batteryFloor %", "Batterie inconnue ou ≤$batteryFloor %")),
+        Triple(
+            tr("Fresh robot state (≤ 2 s)", "État robot frais (≤ 2 s)"),
+            stateAgeMs != null && stateAgeMs in 0..2000,
+            tr("Robot state missing or older than 2 s", "État robot absent ou âgé de plus de 2 s"),
+        ),
+        Triple(
+            tr("Battery > $batteryFloor %", "Batterie > $batteryFloor %"),
+            battery != null && battery > batteryFloor,
+            tr("Battery unknown or ≤$batteryFloor %", "Batterie inconnue ou ≤$batteryFloor %"),
+        ),
         Triple(tr("Robot ready (state 11)", "Robot prêt (état 11)"), robotState == 11, tr("Robot not ready (MODE_READY=11 expected)", "Robot non prêt (MODE_READY=11 attendu)")),
         Triple(tr("No active protection", "Aucune protection active"), SelfCheck.nominal(selfCheck), SelfCheck.refusal(selfCheck)),
         Triple(tr("Bumper without alert", "Pare-chocs sans alerte"), sensors != null && sensors and 7 == 0,
             BumperRest.refusal(sensors, ModelSupport.motionValidated(name))),
-        Triple(tr("Blades stopped", "Lames arrêtées"), sensors != null && sensors and (7 shl 9) == 0, tr("Blades not confirmed OFF by telemetry", "Lames non confirmées OFF par la télémétrie")),
+        Triple(
+            tr("Blades stopped", "Lames arrêtées"),
+            sensors != null && sensors and (7 shl 9) == 0,
+            tr("Blades not confirmed OFF by telemetry", "Lames non confirmées OFF par la télémétrie"),
+        ),
     )
 
     /** Start preconditions: LUBA 2 identified, ready, bumper clear, blades OFF, no other test. */

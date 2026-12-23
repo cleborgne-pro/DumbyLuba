@@ -28,7 +28,6 @@ import fr.luba.poc.simulation.BaseStore
 import fr.luba.poc.simulation.MissionAvoidance
 import fr.luba.poc.simulation.MowingSimulation
 import fr.luba.poc.ui.components.*
-import fr.luba.poc.ui.theme.Dimens
 import fr.luba.poc.ui.theme.MammotionColors
 
 /**
@@ -66,7 +65,7 @@ internal fun MowDebugPage(robot: RobotBle, state: RobotUi, back: () -> Unit, hea
     // between the two prepares again: the robot moving does not.
     val fromBase = t.x == null || t.y == null || t.chargeState in setOf(1, 2)
     val preparing: Preparing<FinishingPlan>? = if (base == null || finishing == null) null else { checkpoint, progress ->
-        val start = if (!fromBase && t.x != null && t.y != null) Point(t.x, t.y) else base.point
+        val start = if (!fromBase) Point(t.x, t.y) else base.point
         FinishingPass.prepare(map, finishing, start, base, accesses, state.obstacles, spacing.toDouble(), 0.3, checkpoint, progress)
     }
     // Prepared on arrival and again on every change of the gaps, the map, the settings, the obstacles or the start.
@@ -75,7 +74,7 @@ internal fun MowDebugPage(robot: RobotBle, state: RobotUi, back: () -> Unit, hea
     }
     val mission = preparation.result?.mission
 
-    val idle = state.ready && !state.robotRoute.running && !state.manualActive && !state.mowing.active && !state.navTest.running &&
+    val idle = state.ready && !state.robotRoute.running && !state.manualActive && !state.navTest.running &&
         !state.teach.running && !state.campaign.running && !state.bladeTestActive && !state.mapLoading && !state.bladeHeightPending &&
         !state.heightSequence.running
 
@@ -83,10 +82,26 @@ internal fun MowDebugPage(robot: RobotBle, state: RobotUi, back: () -> Unit, hea
         MowDebugActions(robot, state, mission?.engine, height, supervised, idle, preparation, onStart = ::forgetBorderFollow)
     }) {
         header()
-        SafetyNotice(tr("Real mowing, blades running, limited to the gaps of the last mowing and their edges. Area cleared (toys, cables, stones), no people or animals, physical stop within reach.",
-            "Vraie tonte, lames en marche, limitée aux manques de la dernière tonte et à leurs bords. Zone dégagée (jouets, câbles, cailloux), personne ni animal, arrêt physique accessible."))
-        if (finishing == null) InfoNote(tr("No gaps to finish: open the report of a mowing in History and choose “Prepare the finishing”. To mow part of a zone, paint it from Mow.",
-            "Aucun manque à finir : ouvrez le compte rendu d'une tonte dans l'Historique et choisissez « Préparer la finition ». Pour tondre une partie de zone, peignez-la depuis Tondre."))
+        SafetyNotice(
+            tr(
+                "Real mowing, blades running, limited to the gaps of the last mowing and their edges. ",
+                "Vraie tonte, lames en marche, limitée aux manques de la dernière tonte et à leurs bords. ",
+            ) + tr(
+                "Area cleared (toys, cables, stones), no people or animals, physical stop within reach.",
+                "Zone dégagée (jouets, câbles, cailloux), personne ni animal, arrêt physique accessible.",
+            ),
+        )
+        if (finishing == null) {
+            InfoNote(
+                tr(
+                    "No gaps to finish: open the report of a mowing in History and choose “Prepare the finishing”. ",
+                    "Aucun manque à finir : ouvrez le compte rendu d'une tonte dans l'Historique et choisissez « Préparer la finition ». ",
+                ) + tr(
+                    "To mow part of a zone, paint it from Mow.",
+                    "Pour tondre une partie de zone, peignez-la depuis Tondre.",
+                ),
+            )
+        }
         else {
             MowDebugMap(state, finishing.gaps.flatMap { it.outlines }, mission)
             FinishingTarget(finishing, preparation.result?.check)
@@ -124,14 +139,31 @@ private fun MowDebugMap(state: RobotUi, pieces: List<List<Point>>, mission: Pain
         Box(Modifier.fillMaxWidth().height(420.dp).clip(MaterialTheme.shapes.medium).background(MammotionColors.MapBackground)) {
             MapLive(map = state.robotMap, x = t.x, y = t.y, heading = t.heading,
                 trail = if (route.started) route.trail else emptyList(),
-                planned = if (route.started) route.planned else mission?.engine?.edges?.filterNot { it.cutting }?.let { e -> e.map { it.a } + listOfNotNull(e.lastOrNull()?.b) }.orEmpty(),
+                planned = if (route.started) {
+                    route.planned
+                } else {
+                    mission?.engine?.edges?.filterNot { it.cutting }?.let { e -> e.map { it.a } + listOfNotNull(e.lastOrNull()?.b) }.orEmpty()
+                },
                 cuttingPasses = mission?.preview?.cuttingPaths.orEmpty(),
                 obstacles = state.obstacles, interactive = true, cameraReset = cameraReset,
                 paintPieces = pieces, modifier = Modifier.fillMaxSize())
             MapSideButton(Icons.Rounded.CenterFocusStrong, tr("Recenter", "Recentrer"), { cameraReset++ }, Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
-        if (t.x == null || t.y == null) InfoNote(tr("Robot position unavailable: the route will start from the base.", "Position du robot indisponible : le trajet partira de la base."))
-        else if (t.chargeState in setOf(1, 2)) InfoNote(tr("Robot charging: straight exit from the base, then a link; recharges first if the battery is too low.", "Robot en charge : sortie de base en ligne droite, puis raccord ; recharge d'abord si la batterie est trop basse."))
+        if (t.x == null || t.y == null) {
+            InfoNote(
+                tr(
+                    "Robot position unavailable: the route will start from the base.",
+                    "Position du robot indisponible : le trajet partira de la base.",
+                ),
+            )
+        } else if (t.chargeState in setOf(1, 2)) {
+            InfoNote(
+                tr(
+                    "Robot charging: straight exit from the base, then a link; recharges first if the battery is too low.",
+                    "Robot en charge : sortie de base en ligne droite, puis raccord ; recharge d'abord si la batterie est trop basse.",
+                ),
+            )
+        }
     }
 }
 
@@ -160,15 +192,37 @@ private fun MowDebugStatus(state: RobotUi, mission: PaintedMission?, baseKnown: 
     // Nothing to track: no empty card.
     if (baseKnown && mission == null && !state.robotRoute.started) return
     SettingsGroup(title = tr("Tracking", "Suivi")) {
-        if (!baseKnown) StatusNote(tr("Base unknown or without a docking axis: leave the robot charging so it can be observed, or read the map again.", "Base inconnue ou sans axe d'accostage : laissez le robot en charge pour l'observer, ou relisez la carte."), tone = NoteTone.WARNING)
+        if (!baseKnown) {
+            StatusNote(
+                tr(
+                    "Base unknown or without a docking axis: leave the robot charging so it can be observed, or read the map again.",
+                    "Base inconnue ou sans axe d'accostage : laissez le robot en charge pour l'observer, ou relisez la carte.",
+                ),
+                tone = NoteTone.WARNING,
+            )
+        }
         mission?.let { m ->
             val metrics = m.report?.selected?.metrics
-            KeyValueRow(tr("Target area", "Surface ciblée"), tr("${Format.num(m.areaM2, 1)} m² outside no-go zones", "${Format.num(m.areaM2, 1)} m² hors no-go"))
-            if (m.preview.skippedBorderLoops > 0) StatusNote(tr("${m.preview.skippedBorderLoops} border lap(s) impassable for the chassis " +
-                "(no-go zone or obstacle too close): not driven, zigzags with a reserve around them.", "${m.preview.skippedBorderLoops} tour(s) de bordure impraticable(s) pour le châssis " +
-                "(no-go ou obstacle trop près) : non parcouru(s), zigzags avec réserve autour."), tone = NoteTone.WARNING)
+            KeyValueRow(
+                tr("Target area", "Surface ciblée"),
+                tr("${Format.num(m.areaM2, 1)} m² outside no-go zones", "${Format.num(m.areaM2, 1)} m² hors no-go"),
+            )
+            if (m.preview.skippedBorderLoops > 0) {
+                val skipped = m.preview.skippedBorderLoops
+                StatusNote(
+                    tr(
+                        "$skipped border lap(s) impassable for the chassis ",
+                        "$skipped tour(s) de bordure impraticable(s) pour le châssis ",
+                    ) + tr(
+                        "(no-go zone or obstacle too close): not driven, zigzags with a reserve around them.",
+                        "(no-go ou obstacle trop près) : non parcouru(s), zigzags avec réserve autour.",
+                    ),
+                    tone = NoteTone.WARNING,
+                )
+            }
             KeyValueRow(tr("Planned coverage", "Couverture prévue"), metrics?.let { "${(it.coverage * 100).toInt()} %" } ?: "—")
-            KeyValueRow(tr("Cutting · links", "Coupe · liaisons"), "${Format.num(m.engine.total, 0)} m · ${Format.num(m.engine.edges.filterNot { it.cutting }.sumOf { it.meters }, 0)} m")
+            val linkMeters = Format.num(m.engine.edges.filterNot { it.cutting }.sumOf { it.meters }, 0)
+            KeyValueRow(tr("Cutting · links", "Coupe · liaisons"), "${Format.num(m.engine.total, 0)} m · $linkMeters m")
         }
         MowDebugRouteStatus(state)
     }
@@ -187,14 +241,29 @@ internal fun MowDebugRouteStatus(state: RobotUi) {
     }
     KeyValueRow(tr("Cutting height", "Hauteur de coupe"), "${route.heightMm} mm")
     KeyValueRow(tr("Battery", "Batterie"), state.telemetry.battery?.let { "$it %" } ?: "—")
-    if (route.running) InfoNote(tr("Mowing continues if you leave this page; STOP remains available here and on the map.", "La tonte continue si vous quittez cette page ; STOP reste disponible ici et sur la carte."))
+    if (route.running) {
+        InfoNote(
+            tr(
+                "Mowing continues if you leave this page; STOP remains available here and on the map.",
+                "La tonte continue si vous quittez cette page ; STOP reste disponible ici et sur la carte.",
+            ),
+        )
+    }
 }
 
 @Composable
 internal fun ColumnScope.MowDebugActions(robot: RobotBle, state: RobotUi, engine: MowingSimulation?, height: Int, supervised: Boolean, idle: Boolean,
                                          preparation: AutoPreparation<*>, onStart: () -> Unit = {}, blades: Boolean = true) {
     if (state.robotRoute.running) {
-        DangerPillButton(if (blades) tr("STOP · stop the robot and the blades", "STOP · arrêter le robot et les lames") else tr("STOP · stop the robot", "STOP · arrêter le robot"), { robot.stopBladeTest(tr("STOP debug mowing", "STOP tonte debug")) }, Modifier.fillMaxWidth())
+        DangerPillButton(
+            if (blades) {
+                tr("STOP · stop the robot and the blades", "STOP · arrêter le robot et les lames")
+            } else {
+                tr("STOP · stop the robot", "STOP · arrêter le robot")
+            },
+            { robot.stopBladeTest(tr("STOP debug mowing", "STOP tonte debug")) },
+            Modifier.fillMaxWidth(),
+        )
         return
     }
     // Route prepared by itself (on arrival, after every change): its state stays next to the button it enables.
@@ -206,7 +275,18 @@ internal fun ColumnScope.MowDebugActions(robot: RobotBle, state: RobotUi, engine
         enabled = engine != null && supervised && idle && state.robotMap == engine.map, icon = Icons.Rounded.PlayArrow)
     // A single saved task per robot: the new one replaces the one waiting to be resumed on the map.
     if (engine != null) state.missionCheckpoint?.let {
-        InfoNote(tr("Starting replaces the saved task “${it.task.title}” (${(it.progress * 100).toInt()} % ${it.task.doneLabel}), resumed from the map.", "Démarrer remplace la sauvegarde « ${it.task.title} » (${(it.progress * 100).toInt()} % ${it.task.doneLabel}), reprise depuis la carte."))
+        val pct = (it.progress * 100).toInt()
+        InfoNote(
+            tr(
+                "Starting replaces the saved task “${it.task.title}” ($pct % ${it.task.doneLabel}), resumed from the map.",
+                "Démarrer remplace la sauvegarde « ${it.task.title} » ($pct % ${it.task.doneLabel}), reprise depuis la carte.",
+            ),
+        )
     }
-    InfoNote(tr("Interrupted (STOP, link, app closed): resume from the point reached, from the map.", "Interrompu (STOP, liaison, fermeture de l'application) : reprise au point atteint depuis la carte."))
+    InfoNote(
+        tr(
+            "Interrupted (STOP, link, app closed): resume from the point reached, from the map.",
+            "Interrompu (STOP, liaison, fermeture de l'application) : reprise au point atteint depuis la carte.",
+        ),
+    )
 }

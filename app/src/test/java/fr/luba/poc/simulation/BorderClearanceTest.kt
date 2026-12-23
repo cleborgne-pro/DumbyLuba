@@ -21,7 +21,8 @@ class BorderClearanceTest {
 
     /** Length of a route within [limit] of the drawn outline (zones and exclusions), excluding the
      * first and last metre (exit / arrival imposed by the ends). */
-    private fun nearLength(path: List<Point>, boundary: org.locationtech.jts.geom.Geometry, limit: Double): Double {
+    private fun nearLength(path: List<Point>, boundary: org.locationtech.jts.geom.Geometry, limit: Double,
+        counted: (Point) -> Boolean = { true }): Double {
         var near = 0.0; var travelled = 0.0
         val total = path.zipWithNext().sumOf { (a, b) -> a.distance(b) }
         path.zipWithNext().forEach { (a, b) ->
@@ -30,7 +31,7 @@ class BorderClearanceTest {
                 val t = (i + 0.5) / steps
                 val p = Point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
                 val along = travelled + d * t
-                if (along > 1.0 && along < total - 1.0 &&
+                if (along > 1.0 && along < total - 1.0 && counted(p) &&
                     boundary.distance(factory.createPoint(Coordinate(p.x, p.y))) < limit) near += d / steps
             }
             travelled += d
@@ -70,6 +71,24 @@ class BorderClearanceTest {
         outside.drop(1).dropLast(1).forEach { p ->
             assertTrue("$p too close to the border", boundary.distance(factory.createPoint(Coordinate(p.x, p.y))) >= BORDER - 0.05)
         }
+    }
+
+    @Test fun shortGapKeepsTheComfortOutsideIt() {
+        // Two rooms connected by a 0.8 m wide opening in a 0.3 m wall (audit of 2026-11-05, item 4): the comfort
+        // surface has two components and no point of the opening is far from both, so no crossing surface was built
+        // and the whole transit fell back to the shortest safe path, grazing the exclusion on its way.
+        val rooms = MapShape(1, 0, listOf(Point(0.0, 0.0), Point(5.0, 0.0), Point(5.0, 4.1), Point(5.3, 4.1),
+            Point(5.3, 0.0), Point(10.3, 0.0), Point(10.3, 6.0), Point(5.3, 6.0), Point(5.3, 4.9), Point(5.0, 4.9),
+            Point(5.0, 6.0), Point(0.0, 6.0)), "Porte")
+        val bed = MapShape(2, 1, listOf(Point(2.0, 2.0), Point(3.0, 2.0), Point(3.0, 3.0), Point(2.0, 3.0)), "Massif")
+        val routes = TrajectoryPlanner(RobotMap(listOf(rooms, bed), true), 0.3065, listOf(bed.points), recordedBoundary = true)
+        val path = routes.between(Point(1.0, 1.0), Point(8.3, 1.0))
+        routes.requirePath(path)
+        val boundary = drawn(listOf(rooms, bed)).boundary
+        val opening = polygon(listOf(Point(5.0, 4.1), Point(5.3, 4.1), Point(5.3, 4.9), Point(5.0, 4.9)))
+        // Within 60 cm of the opening, the route has no choice but to come close to its sides.
+        val nearOutside = nearLength(path, boundary, BORDER - 0.05) { opening.distance(factory.createPoint(Coordinate(it.x, it.y))) > 0.6 }
+        assertEquals("transit hugging the borders away from the opening: $path", 0.0, nearOutside, 0.05)
     }
 
     @Test fun referenceMapTransitsStayAwayFromBorders() {

@@ -32,9 +32,6 @@ class GatewayPanelTest {
 
     private val app: Application = ApplicationProvider.getApplicationContext()
 
-    /** Group titles are shown in capitals. */
-    private fun group(title: String) = title.uppercase()
-
     private fun show(config: GatewayConfig) {
         GatewayConfig.save(app, config)
         compose.setContent { LubaTheme(false) { Column(Modifier.verticalScroll(rememberScrollState())) { GatewayPanel(linkIdle = true) } } }
@@ -43,25 +40,25 @@ class GatewayPanelTest {
 
     @Test fun `direct Bluetooth pilot - pairing and connection groups, no gateway routes`() {
         show(GatewayConfig())
-        compose.onNodeWithText(group("Appairage")).assertExists()
-        compose.onNodeWithText(group("Connexion à la passerelle")).assertExists()
+        compose.onNodeWithText("Appairage").assertExists()
+        compose.onNodeWithText("Connexion à la passerelle").assertExists()
         compose.onNodeWithText("Aucune passerelle appairée", substring = true).assertExists()
-        compose.onNodeWithText(group("Trajets")).assertDoesNotExist()
-        compose.onNodeWithText(group("État de la passerelle")).assertDoesNotExist()
+        compose.onNodeWithText("Trajets").assertDoesNotExist()
+        compose.onNodeWithText("État de la passerelle").assertDoesNotExist()
     }
 
     @Test fun `pilot through a paired gateway - routes and updates groups`() {
         show(GatewayConfig(role = GatewayRole.CLIENT, host = "192.0.2.10", pilotCode = "123456"))
         compose.onNodeWithText("Passer par la passerelle").assertExists()
-        compose.onNodeWithText(group("Trajets")).assertExists()
-        compose.onNodeWithText(group("Mises à jour de la passerelle ESP32")).assertExists()
+        compose.onNodeWithText("Trajets").assertExists()
+        compose.onNodeWithText("Mises à jour de la passerelle ESP32").assertExists()
     }
 
     @Test fun `gateway phone - status and settings groups, no pairing`() {
         show(GatewayConfig(role = GatewayRole.GATEWAY, code = "654321"))
-        compose.onNodeWithText(group("État de la passerelle")).assertExists()
-        compose.onNodeWithText(group("Réglages de la passerelle")).assertExists()
-        compose.onNodeWithText(group("Appairage")).assertDoesNotExist()
+        compose.onNodeWithText("État de la passerelle").assertExists()
+        compose.onNodeWithText("Réglages de la passerelle").assertExists()
+        compose.onNodeWithText("Appairage").assertDoesNotExist()
     }
 
     @Test fun `forgetting the gateway in the role group updates the pilot groups`() {
@@ -69,7 +66,7 @@ class GatewayPanelTest {
         compose.onNodeWithText("Oublier cette passerelle").performScrollTo().performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithText(group("Trajets")).assertDoesNotExist()
+        compose.onNodeWithText("Trajets").assertDoesNotExist()
         compose.onNodeWithText("Aucune passerelle appairée", substring = true).assertExists()
         assertEquals(GatewayRole.OFF, GatewayConfig.read(app).role)
     }

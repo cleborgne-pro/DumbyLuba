@@ -586,6 +586,7 @@ void GatewayAutonomy::run(std::shared_ptr<Active> leg, std::shared_ptr<const std
   try {
     report_(summary);
   } catch (...) {
+    // The report is a log line: its failure must not keep the result below from being recorded.
   }
   {
     std::lock_guard<std::recursive_mutex> g(lock_);
@@ -596,6 +597,7 @@ void GatewayAutonomy::run(std::shared_ptr<Active> leg, std::shared_ptr<const std
       try {
         sink_(frames::LEG_RESULT, result.encode());
       } catch (...) {
+        // Pilot link gone: the result stays in finished_, announced by pilotAttached and sent again on request.
       }
     }
   }

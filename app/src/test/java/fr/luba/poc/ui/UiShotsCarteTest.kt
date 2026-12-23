@@ -202,7 +202,7 @@ class UiShotsCarteTest {
     @Test fun mapSettingsDark() = settingsShot("carte-reglages-dark", dark = true)
     private fun settingsShot(name: String, dark: Boolean) = shot(name, dark) {
         androidx.compose.material3.Surface(color = fr.luba.poc.ui.theme.MammotionColors.Background) {
-            MapSettingsContent(MapSource.ROBOT, "7 zones · 26 zones interdites",
+            MapSettingsContent(MapSource.ROBOT, "7 zones · 26 no-go zones",
                 MapHeatChoice(listOf(SurveySignal.WIFI, SurveySignal.RTK, SurveySignal.BLE, SurveySignal.GPS, SurveySignal.RELIEF),
                     SurveySignal.WIFI, visible = true, barOpen = true),
                 mapLoading = false, fetchEnabled = true, accountEnabled = true, demoEnabled = true,

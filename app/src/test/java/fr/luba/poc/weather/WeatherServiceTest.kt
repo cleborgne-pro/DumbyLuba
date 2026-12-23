@@ -132,6 +132,23 @@ class WeatherServiceTest {
         assertFalse(MowingRainCheck.check(state.assessment, state.forecast, System.currentTimeMillis(), 30).warn)
     }
 
+    @Test fun `tiles are only requested from a RainViewer host`() {
+        val hosts = listOf("https://tiles.example.com", "http://tilecache.rainviewer.com", "https://rainviewer.com.example.com",
+            "https://user@tilecache.rainviewer.com", "https://tilecache.rainviewer.com:8443", "https://tilecache.rainviewer.com/x")
+        for (host in hosts) {
+            radarIndex = { JSONObject(index(nowSec - 600)).put("host", host).toString() }
+            calls.clear(); WeatherService.resetForTest(); setUp(); configured()
+            assertTrue(host, tiles().isEmpty())
+            assertEquals(host, RainLevel.WATCH, state.assessment.level)
+        }
+        radarIndex = { JSONObject(index(nowSec - 600)).apply { getJSONObject("radar").getJSONArray("past").getJSONObject(0).put("path", "/../x?y=1") }.toString() }
+        calls.clear(); WeatherService.resetForTest(); setUp(); configured()
+        assertTrue(tiles().isEmpty())
+        radarIndex = { JSONObject(index(nowSec - 600)).put("host", "https://TileCache.RainViewer.com").toString() }
+        calls.clear(); WeatherService.resetForTest(); setUp(); configured()
+        assertTrue(tiles().isNotEmpty()); assertTrue(tiles().all { it.startsWith("https://tilecache.rainviewer.com/v2/radar/") })
+    }
+
     @Test fun `radar unavailable the forecast alone never means dry`() {
         radarIndex = { throw IllegalStateException("HTTP 500") }
         configured()

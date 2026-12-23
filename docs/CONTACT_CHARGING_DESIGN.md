@@ -1,6 +1,9 @@
 # Contact charging of the ESP32 enclosure (blades on plates): design
 
 Status: design, 2026-10-27 (architect). Nothing is built or measured yet.
+**Superseded on 2026-11-18** by the long-range wireless pair and the screwless enclosure of
+[ESP32_ENCLOSURE_REVIEW.md](ESP32_ENCLOSURE_REVIEW.md): kept as the record of the contact option, whose last model is
+`hardware/luba-esp32-dock` at commit `e3732ecb`.
 Decision of the user (2026-10-27), taken as is: the Qi wireless charging of the ESP32 enclosure is dropped. Two
 stainless **plates** sit on the enclosure lid; two flexible **blades** hang from the fixed support under the garage
 roof and touch the plates, bending slightly, when the robot backs into the station.

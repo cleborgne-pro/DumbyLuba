@@ -12,8 +12,15 @@ import kotlin.math.*
  * ([fr.luba.poc.map.CutPasses]); null: height of the task, or that of the previous range. */
 data class SimEdge(val a: Point, val b: Point, val cutting: Boolean, val escape: Boolean = false, val bladesOn: Boolean = cutting,
                    val heightMm: Int? = null) { val meters get()=a.distance(b) }
-data class SimConfig(val initialProgress: Double=0.0, val initialBattery: Double=100.0, val autonomyMinutes: Double=60.0,
-                     val speedMps: Double=0.3, val returnPercent: Double=20.0, val resumePercent: Double=90.0, val chargeMinutes: Double=30.0, val turnDegreesPerSecond: Double=45.0,
+data class SimConfig(
+    val initialProgress: Double = 0.0,
+    val initialBattery: Double = 100.0,
+    val autonomyMinutes: Double = 60.0,
+    val speedMps: Double = 0.3,
+    val returnPercent: Double = 20.0,
+    val resumePercent: Double = 90.0,
+    val chargeMinutes: Double = 30.0,
+    val turnDegreesPerSecond: Double = 45.0,
                      val baseEntryHeadingDegrees: Double?=null, val baseApproachMeters: Double=1.5, val dockingSpeedMps: Double=0.1, val instantCharging: Boolean=false,
                      /** Battery aimed for on arrival by the dynamic return ([ReturnReserve]). */
                      val returnReservePercent: Double=ReturnReserve.DEFAULT_PERCENT.toDouble())
@@ -37,7 +44,16 @@ data class SimState(val position: Point, val battery: Double, val phase: SimPhas
                     val chargeNeed: Double? = null)
 
 /** Deterministic local engine. No link with RobotBle or the commands. */
-class MowingSimulation private constructor(val routes: TrajectoryPlanner, val base: Point, val preview: Preview, val map: RobotMap, val config: SimConfig, prepared: MowingSimulation?, bladeZones: List<List<Point>>?, onPreparationProgress:(String)->Unit = {}) {
+class MowingSimulation private constructor(
+    val routes: TrajectoryPlanner,
+    val base: Point,
+    val preview: Preview,
+    val map: RobotMap,
+    val config: SimConfig,
+    prepared: MowingSimulation?,
+    bladeZones: List<List<Point>>?,
+    onPreparationProgress: (String) -> Unit = {},
+) {
     /** [bladeZones]: zones where the links keep the blades running; by default the zones requested by the preview
      * ([Preview.zoneIds]) in [map]. */
     constructor(routes: TrajectoryPlanner, base: Point, preview: Preview, map: RobotMap, config: SimConfig,
@@ -69,8 +85,10 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
     init {
         require(config.autonomyMinutes>0 && config.speedMps>0 && config.chargeMinutes>0 && config.turnDegreesPerSecond>0)
         if (prepared != null) {
-            require(config.baseEntryHeadingDegrees == prepared.config.baseEntryHeadingDegrees &&
-                config.baseApproachMeters == prepared.config.baseApproachMeters) { tr("Recompute the route after changing the base", "Recalculez le trajet après une modification de la base") }
+            require(
+                config.baseEntryHeadingDegrees == prepared.config.baseEntryHeadingDegrees &&
+                    config.baseApproachMeters == prepared.config.baseApproachMeters,
+            ) { tr("Recompute the route after changing the base", "Recalculez le trajet après une modification de la base") }
             edges=prepared.edges; total=prepared.total
             baseApproach=prepared.baseApproach; dockEntryHeading=prepared.dockEntryHeading
             checkpoints=prepared.checkpoints; nextCheckpoint=prepared.nextCheckpoint
@@ -129,7 +147,9 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
                 "Axe d’entrée de la base hors du passage accessible : tournez la base ou ajustez son accès.") }
             dockEntryHeading=approach.first; baseApproach=approach.second
             require(routes.maneuverSafe(baseApproach,base)) { tr("Reversing outside the safe surface", "Recul hors de la surface sûre") }
-            require(routes.motionCollision(RobotPose(baseApproach,(dockEntryHeading+180)%360),RobotPose(base,(dockEntryHeading+180)%360)) == null) { tr("Chassis collision while reversing towards the base", "Collision du châssis pendant le recul vers la base") }
+            require(
+                routes.motionCollision(RobotPose(baseApproach, (dockEntryHeading + 180) % 360), RobotPose(base, (dockEntryHeading + 180) % 360)) == null,
+            ) { tr("Chassis collision while reversing towards the base", "Collision du châssis pendant le recul vers la base") }
             // Station links are computed and checked with the route, never during its
             // playback. Spacing the points avoids one computation per outline segment.
             val indices=mutableListOf(0)
@@ -160,7 +180,9 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
                 (if(routes.pathSafe(path,heading,(dockEntryHeading+180)%360)) path else null)
             }
             checkpoints=indices.mapNotNull { index ->
-                onPreparationProgress(tr("Preparing the recharges · ${indices.indexOf(index)+1}/${indices.size}", "Préparation des recharges · ${indices.indexOf(index)+1}/${indices.size}"))
+                onPreparationProgress(
+                    tr("Preparing the recharges · ${indices.indexOf(index) + 1}/${indices.size}", "Préparation des recharges · ${indices.indexOf(index) + 1}/${indices.size}"),
+                )
                 val point=if(index==0) edges.first().a else edges[index-1].b
                 if(index!=0 && index!=edges.size && !routes.supportsPivot(point)) return@mapNotNull null
                 val incoming=edges.getOrNull(index-1)?.let(::edgeHeading)
@@ -325,16 +347,6 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
         path.addAll(checkpoint.returning)
         return path.distinctConsecutive()
     }
-    /** Aligned vertices removed (exit along the route axis, intermediate support): no needless stop. */
-    private fun List<Point>.withoutAlignedVertices(): List<Point> = distinctConsecutive().fold(mutableListOf()) { result, p ->
-        if (result.size >= 2) {
-            val a = result[result.size-2]; val b = result.last()
-            val cross = (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)
-            val dot = (b.x-a.x)*(p.x-b.x)+(b.y-a.y)*(p.y-b.y)
-            if (abs(cross) <= 1e-6*a.distance(p) && dot > 0) result.removeAt(result.lastIndex)
-        }
-        result.add(p); result
-    }
     private fun List<Point>.distinctConsecutive(): List<Point> = fold(mutableListOf()) { result, point ->
         if(result.lastOrNull()!=point) result.add(point)
         result
@@ -347,14 +359,18 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
         while(i<edges.size) { val e=edges[i]; if(e.cutting && remaining<e.meters) { offset=remaining; break }; if(e.cutting) remaining-=e.meters; i++ }
         if (config.initialProgress >= 100.0) { i=edges.size; offset=0.0 }
         val trip=if(i==edges.size) listOf(base) else departure(i,offset)
-        val s=SimState(base,config.initialBattery.coerceIn(0.0,100.0),if(i==edges.size) SimPhase.COMPLETE else departurePhase(trip),
-            edge=i,offset=offset,covered=covered,transit=trip,trail=listOf(base),heading=(dockEntryHeading+180.0)%360.0,log=listOf(tr("0 min · Start at ${config.initialProgress.toInt()} % mowed", "0 min · Départ à ${config.initialProgress.toInt()} % de tonte")),
+        val s = SimState(
+            base, config.initialBattery.coerceIn(0.0, 100.0), if (i == edges.size) SimPhase.COMPLETE else departurePhase(trip),
+            edge = i, offset = offset, covered = covered, transit = trip, trail = listOf(base), heading = (dockEntryHeading + 180.0) % 360.0,
+            log = listOf(tr("0 min · Start at ${config.initialProgress.toInt()} % mowed", "0 min · Départ à ${config.initialProgress.toInt()} % de tonte")),
             surveyId=if(preview.mode.isSurvey) UUID.randomUUID().toString() else "",surveyStartedAt=if(preview.mode.isSurvey) Clock.now() else 0)
         // Same rule as the actual pilot (RouteRecharge.departureAllowed): immediate exit above the return threshold +
         // margin, otherwise recharge up to the resume threshold.
         val departureMinimum=min(config.resumePercent,config.returnPercent+RouteRecharge.DEPARTURE_MARGIN_PERCENT)
-        return if(s.phase!=SimPhase.COMPLETE && s.battery<departureMinimum) event(s.copy(phase=SimPhase.CHARGING),tr("Initial recharge", "Recharge initiale"))
-            else if(s.phase==SimPhase.LEAVING_DOCK) event(s,tr("Leaving the base in a straight line, slowly · blades OFF", "Sortie de base en ligne droite, lentement · lames OFF")) else s
+        return if (s.phase != SimPhase.COMPLETE && s.battery < departureMinimum) event(s.copy(phase = SimPhase.CHARGING), tr("Initial recharge", "Recharge initiale"))
+        else if (s.phase == SimPhase.LEAVING_DOCK) {
+            event(s, tr("Leaving the base in a straight line, slowly · blades OFF", "Sortie de base en ligne droite, lentement · lames OFF"))
+        } else s
     }
     /**
      * Every departure from the station starts, as on the robot ([DockExit]), with a slow straight forward motion from
@@ -455,15 +471,20 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
         }
         if(s.phase==SimPhase.ALIGNING) {
             val aligned=alignHeading(s,(dockEntryHeading+180.0)%360.0,dt)
-            s=aligned ?: event(s.copy(phase=SimPhase.DOCKING,transit=listOf(baseApproach,base),
-                transitIndex=0,transitOffset=0.0),tr("Simulated recharge return mode on · sensor-guided reversing", "Mode retour recharge simulé activé · recul guidé par capteurs"))
+            s = aligned ?: event(
+                s.copy(phase = SimPhase.DOCKING, transit = listOf(baseApproach, base), transitIndex = 0, transitOffset = 0.0),
+                tr("Simulated recharge return mode on · sensor-guided reversing", "Mode retour recharge simulé activé · recul guidé par capteurs"),
+            )
         } else if(s.phase==SimPhase.MOWING) {
             if(s.edge>=edges.size) return returning(s,true)
             // Return threshold: finish without recharge if the rest allows it ([FinishPolicy]), emergency return lower down afterwards.
             if(!s.finishing && s.battery<=config.returnPercent) {
                 if(!FinishPolicy.finishWithoutRecharge(s.battery,FinishPolicy.neededPercent(restSeconds(s.edge,s.offset),config.autonomyMinutes)))
                     return returning(s,false)
-                s=event(s.copy(finishing=true),tr("Return threshold: battery enough to finish the mowing then return", "Seuil bas : batterie suffisante pour finir la tonte puis rentrer"))
+                s = event(
+                    s.copy(finishing = true),
+                    tr("Return threshold: battery enough to finish the mowing then return", "Seuil bas : batterie suffisante pour finir la tonte puis rentrer"),
+                )
             }
             if(s.finishing && s.battery<=FinishPolicy.ARRIVAL_FLOOR_PERCENT) return returning(s.copy(finishing=false),false)
             val backSeconds=returnSeconds(s)
@@ -474,13 +495,25 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
                 val watch=ReturnReserve.threshold(low,high,FinishPolicy.neededPercent(backSeconds,config.autonomyMinutes),
                     ReturnReserve.sanitize(config.returnReservePercent.roundToInt(),low))
                 if(watch>low && s.battery<=watch) {
-                    if(!FinishPolicy.finishWithoutRecharge(s.battery,FinishPolicy.neededPercent(restSeconds(s.edge,s.offset),config.autonomyMinutes)))
-                        return event(returning(s,false),tr("Return reserve: battery near the return cost plus the reserve ($watch %)", "Réserve de retour : batterie proche du coût du retour plus la réserve ($watch %)"))
-                    s=event(s.copy(finishing=true),tr("Return reserve: battery enough to finish the mowing then return", "Réserve de retour : batterie suffisante pour finir la tonte puis rentrer"))
+                    if (!FinishPolicy.finishWithoutRecharge(s.battery, FinishPolicy.neededPercent(restSeconds(s.edge, s.offset), config.autonomyMinutes))) {
+                        return event(
+                            returning(s, false),
+                            tr(
+                                "Return reserve: battery near the return cost plus the reserve ($watch %)",
+                                "Réserve de retour : batterie proche du coût du retour plus la réserve ($watch %)",
+                            ),
+                        )
+                    }
+                    s = event(
+                        s.copy(finishing = true),
+                        tr("Return reserve: battery enough to finish the mowing then return", "Réserve de retour : batterie suffisante pour finir la tonte puis rentrer"),
+                    )
                 }
             }
             val back=backSeconds*drain
-            if(s.battery<=back+dt*drain) return event(returning(s,false),tr("Early return: energy needed to reach the base", "Retour anticipé : énergie nécessaire pour atteindre la base"))
+            if (s.battery <= back + dt * drain) {
+                return event(returning(s, false), tr("Early return: energy needed to reach the base", "Retour anticipé : énergie nécessaire pour atteindre la base"))
+            }
             // Time left in this step: the speed changes along the route on the slowed stretches ([AdaptiveSpeed]).
             var time=dt
             while(time>1e-8 && s.edge<edges.size) {
@@ -513,14 +546,26 @@ class MowingSimulation private constructor(val routes: TrajectoryPlanner, val ba
                 s=s.copy(position=if(e.meters<1e-8)e.b else point(e,offset),transitOffset=offset); distance-=step
                 if(offset>=e.meters-1e-8) { s=s.copy(transitIndex=s.transitIndex+1,transitOffset=0.0); if(e.meters>1e-8) break }
             }
-            if(s.phase==SimPhase.LEAVING_DOCK && s.transitIndex>=last)
-                s=if(s.transitIndex>=s.transit.size-1) event(s.copy(phase=SimPhase.MOWING),tr("Link point reached · mowing / route resume", "Point de liaison atteint · tonte / reprise du trajet"))
-                    else event(s.copy(phase=SimPhase.DEPARTING),tr("Link point reached · link towards the mowing", "Point de liaison atteint · raccord vers la tonte"))
-            else if(s.transitIndex>=s.transit.size-1) s=when(s.phase) {
-                SimPhase.DEPARTING -> event(s.copy(phase=SimPhase.MOWING),tr("Mowing / route resume", "Tonte / reprise du trajet"))
-                SimPhase.RETURNING -> event(s.copy(phase=SimPhase.ALIGNING),tr("Approach point reached · rear alignment facing the base", "Point d’approche atteint · alignement arrière face à la base"))
-                else -> if(s.completedReturn) event(s.copy(phase=SimPhase.COMPLETE,position=base),tr("Arrived at the base, mission finished", "Arrivée à la base, mission terminée"))
-                    else event(s.copy(phase=SimPhase.CHARGING,position=base,cycles=s.cycles+1),tr("Arrived at the base, recharge ${s.cycles+1}", "Arrivée à la base, recharge ${s.cycles+1}"))
+            if (s.phase == SimPhase.LEAVING_DOCK && s.transitIndex >= last) {
+                s = if (s.transitIndex >= s.transit.size - 1) {
+                    event(s.copy(phase = SimPhase.MOWING), tr("Link point reached · mowing / route resume", "Point de liaison atteint · tonte / reprise du trajet"))
+                } else event(s.copy(phase = SimPhase.DEPARTING), tr("Link point reached · link towards the mowing", "Point de liaison atteint · raccord vers la tonte"))
+            } else if (s.transitIndex >= s.transit.size - 1) {
+                s = when (s.phase) {
+                    SimPhase.DEPARTING -> event(s.copy(phase = SimPhase.MOWING), tr("Mowing / route resume", "Tonte / reprise du trajet"))
+                    SimPhase.RETURNING -> event(
+                        s.copy(phase = SimPhase.ALIGNING),
+                        tr("Approach point reached · rear alignment facing the base", "Point d’approche atteint · alignement arrière face à la base"),
+                    )
+                    else -> if (s.completedReturn) {
+                        event(s.copy(phase = SimPhase.COMPLETE, position = base), tr("Arrived at the base, mission finished", "Arrivée à la base, mission terminée"))
+                    } else {
+                        event(
+                            s.copy(phase = SimPhase.CHARGING, position = base, cycles = s.cycles + 1),
+                            tr("Arrived at the base, recharge ${s.cycles + 1}", "Arrivée à la base, recharge ${s.cycles + 1}"),
+                        )
+                    }
+                }
             }
         }
         s=s.copy(battery=(s.battery-dt*drain).coerceAtLeast(0.0),trail=(s.trail+ s.position).takeLast(1800))

@@ -150,8 +150,14 @@ fun ObstacleEditSheet(obstacles: List<LocalObstacle>) {
                 "Les $contacts contacts pare-chocs consignés à cet endroit seront écartés aussi, pour qu'il ne revienne pas en obstacle présumé."),
                 style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
         }
-        Text(tr("Size of the zone that routes avoid around this obstacle. Mowing and moves are recomputed.", "Taille de la zone que les trajets évitent autour de cet obstacle. La tonte et les déplacements sont recalculés."),
-            style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
+        Text(
+            tr(
+                "Size of the zone that routes avoid around this obstacle. Mowing and moves are recomputed.",
+                "Taille de la zone que les trajets évitent autour de cet obstacle. La tonte et les déplacements sont recalculés.",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MammotionColors.TextSecondary,
+        )
         ObstacleSizeEditor(kind, { kind = it }, radius, { radius = it }, margin, { margin = it })
     }, footer = {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,9 +194,12 @@ fun PresumedObstacleSheet(ui: DifficultyUi) {
         KeyValueRow("Position", "${Format.num(presumed.x, 2)} / ${Format.num(presumed.y, 2)} m")
         KeyValueRow(tr("Contacts at this place", "Contacts à cet endroit"), "${contacts.size}")
         KeyValueRow(tr("Last contact", "Dernier contact"), lastContact)
-        Text(if (ui.avoidPresumed) tr("Not saved: routes avoid it while its contacts are recent or repeated. Save it to keep it and set its size, or dismiss it if the object is gone.",
-                "Non enregistré : les trajets l'évitent tant que ses contacts sont récents ou répétés. Enregistrez-le pour le garder et régler sa taille, ou écartez-le si l'objet n'est plus là.")
-            else tr("Not saved, and presumed obstacles are not avoided (Service → Obstacles). Save it so that routes avoid it.",
+        Text(
+            if (ui.avoidPresumed) tr(
+                "Not saved: routes avoid it while its contacts are recent or repeated. Save it to keep it and set its size, or dismiss it if the object is gone.",
+                "Non enregistré : les trajets l'évitent tant que ses contacts sont récents ou répétés. Enregistrez-le pour le garder et régler sa taille, " +
+                    "ou écartez-le si l'objet n'est plus là.",
+            ) else tr("Not saved, and presumed obstacles are not avoided (Service → Obstacles). Save it so that routes avoid it.",
                 "Non enregistré, et les obstacles présumés ne sont pas évités (Service → Obstacles). Enregistrez-le pour que les trajets l'évitent."),
             style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
         // The latest contact keeps its photo and details.

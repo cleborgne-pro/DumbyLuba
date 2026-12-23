@@ -1,12 +1,14 @@
 package fr.luba.poc.history
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -79,7 +81,7 @@ class HistoryComposeTest {
     @Test fun `report of an interrupted or running mowing`() {
         val stopped = record("t2", outcome = MowingOutcome.INTERRUPTED, reason = "STOP manuel", excluded = true)
         compose.setContent { LubaTheme(false) { MowingReportDialog(stopped, listOf(stopped), {}, {}) } }
-        compose.onNodeWithText("Tonte interrompue à 40 % : STOP manuel").assertExists()
+        compose.onNodeWithText("Tonte interrompue à 40\u00A0% : STOP manuel").assertExists()
         compose.onNodeWithText("Utiliser pour les estimations").performScrollTo().assertIsOff()
         compose.onNodeWithText("Cette tonte est écartée des estimations.").performScrollTo().assertExists()
     }
@@ -96,8 +98,8 @@ class HistoryComposeTest {
         val history = listOf(record("a", startedAt = 1_760_100_000_000L), record("b", TaskKind.SURVEY, MowingOutcome.INTERRUPTED),
             record("c", outcome = MowingOutcome.RUNNING))
         compose.setContent { LubaTheme(false) { MowingHistoryPage(history, history.last(), "AA", {}, { opened += it }) } }
-        compose.onNodeWithText("TÂCHES · 2").assertExists()
-        compose.onNodeWithText("EN COURS").assertExists()
+        compose.onNodeWithText("Tâches · 2").assertExists()
+        compose.onNodeWithText("En cours").assertExists()
         compose.onNodeWithText("Relevé des signaux · Pelouse").performScrollTo().performClick()
         assertEquals(listOf("b"), opened)
         assertEquals(2, compose.onAllNodes(hasText("Tonte · Pelouse")).fetchSemanticsNodes().size)
@@ -143,7 +145,8 @@ class HistoryComposeTest {
         val track = TaskTrack(TrackMeta(map, zoneIds = listOf(1L, 2L)), samples)
         compose.setContent { LubaTheme(false) { TaskDetailPage(mowing, listOf(mowing), map, { track }, {}, {}) } }
         compose.waitForIdle()
-        compose.onNodeWithText("Couverture réelle", useUnmergedTree = true).assertExists()
+        // Display toggle and section title.
+        compose.onAllNodesWithText("Couverture réelle", useUnmergedTree = true).assertCountEquals(2)
         compose.onNodeWithText("Fond").performScrollTo().assertExists()
         compose.onNodeWithText("0 % · 0 m² sur 16 m²").performScrollTo().assertExists()
         compose.onNodeWithText("Manques de 0,25 m² ou plus").performScrollTo().assertExists()

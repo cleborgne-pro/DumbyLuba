@@ -46,6 +46,26 @@ class DriftRecoveryTest {
         assertEquals("Enveloppe robot hors du couloir sûr", drift.message)
     }
 
+    /**
+     * Audit of 2026-11-05: each back-off point was accepted on its end pose only, and the search went on past a
+     * blocked step, so the robot could reverse straight through a small obstacle to reach the clear pose behind it.
+     */
+    @Test fun backOffNeverDrivesThroughAnObstacleToReachAClearPoseBehindIt() {
+        val heading = 0.0
+        val position = Point(6.0, 5.0)
+        // Small exclusion behind the robot: the chassis covers it from about 0.2 m of back-off, and passes it by 0.9 m.
+        val hole = listOf(Point(5.47, 4.98), Point(5.50, 4.98), Point(5.50, 5.02), Point(5.47, 5.02))
+        val physical = RoutePlanning.navigation(map, robot.halfWidthM + 0.05, listOf(hole), recordedBoundary = true)
+        val behind = Point(position.x - 0.9, position.y)
+        assertTrue("current pose clear", DriftRecovery.bodyInside(physical, position, heading))
+        assertFalse("chassis on the exclusion half-way", DriftRecovery.bodyInside(physical, Point(position.x - 0.5, position.y), heading))
+        assertTrue("clear pose beyond the exclusion", DriftRecovery.bodyInside(physical, behind, heading))
+        val trail = listOf(1.2, 0.8, 0.4, 0.0).map { Point(position.x - it, position.y) }
+        val starts = DriftRecovery.starts(physical, position, heading, trail).filterNotNull()
+        assertTrue("$starts", starts.all { physical.leavesStraight(position, it, heading) })
+        assertTrue("no start beyond the exclusion: $starts", starts.none { it.x < hole.first().x })
+    }
+
     @Test fun bodyOutsideTheZoneBacksOffOnItsTrailThenRejoinsThePass() {
         // Pass y = 1 eastwards; the robot drifted towards the south border in a straight line, until the nose stuck out.
         val heading = 300.0

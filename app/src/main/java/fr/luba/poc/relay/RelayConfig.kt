@@ -13,7 +13,10 @@ import java.util.UUID
     fun validate() {
         val uri = URI(url)
         val host = uri.host.orEmpty()
-        require(uri.scheme in setOf("http", "https") && host.isNotBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null && uri.path in setOf("", "/")) { tr("Expected address: http://server-address:8765", "Adresse attendue : http://adresse-du-serveur:8765") }
+        val validQuery = uri.userInfo == null && uri.query == null && uri.fragment == null && uri.path in setOf("", "/")
+        require(uri.scheme in setOf("http", "https") && host.isNotBlank() && validQuery) {
+            tr("Expected address: http://server-address:8765", "Adresse attendue : http://adresse-du-serveur:8765")
+        }
         // The six-digit code and the robot state cross a plain HTTP link in clear: only the local network, exactly like
         // the gateway protocol (audit of 2026-10-30). HTTPS may leave the LAN: the transport is then encrypted.
         require(uri.scheme != "http" || LocalNetwork.allows(host)) { LocalNetwork.refusal(host) }

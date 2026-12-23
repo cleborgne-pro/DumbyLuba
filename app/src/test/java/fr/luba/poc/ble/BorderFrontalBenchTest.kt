@@ -99,6 +99,26 @@ class BorderFrontalBenchTest {
         assertEquals(0.0, bench.sim.speed, 0.01)
     }
 
+    /**
+     * A stop that keeps the link open (robot error, lift seen from the wheels) ends the test: the advance towards the
+     * edge used to go on writing its setpoints behind the STOP.
+     */
+    @Test fun `a stop keeping the link open ends the advance towards the edge`() {
+        reachPassEnd()
+        bench.ble.continueBorderToEdge()
+        bench.until(60_000, "advance towards the edge") { bench.state.borderFrontal.phase == BorderPhase.EDGE }
+        bench.advance(600)
+        val since = bench.now
+        bench.ble.requestStop(false, "Erreur robot 9999")
+        bench.advance(3000)
+        assertFalse(bench.state.borderFrontal.running)
+        assertEquals("ABORTED", bench.state.borderFrontal.outcome)
+        val labels = bench.labelsSince(since)
+        val stop = labels.indexOf("stop")
+        assertTrue(labels.toString(), stop >= 0 && labels.drop(stop).none { it.startsWith("move") })
+        assertEquals(0.0, bench.sim.speed, 0.01)
+    }
+
     /** DumbyLuba#2: positioning and advance to the edge with blades stopped keep the reported deck height. */
     @Test fun `positioning and advance to the edge keep the reported deck height`() {
         bench.sim.heightMm = 40

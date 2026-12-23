@@ -29,8 +29,12 @@ object CloudRobotFilter {
         val status: String get() = when {
             robots.isNotEmpty() -> tr("${robots.size} LUBA in the account", "${robots.size} LUBA dans le compte")
             total == 0 -> tr("No device in the account", "Aucun appareil dans le compte")
-            else -> tr("$total device${if (total > 1) "s" else ""} in the account, none recognized as a Mammotion mower: export the diagnostics (Service → Logs → Export all) and report the model",
-                "$total appareil${if (total > 1) "s" else ""} dans le compte, aucun reconnu comme tondeuse Mammotion : exportez les diagnostics (Service → Journaux → Tout exporter) et signalez le modèle")
+            else -> tr(
+                "$total device${if (total > 1) "s" else ""} in the account, none recognized as a Mammotion mower: " +
+                    "export the diagnostics (Service → Logs → Export all) and report the model",
+                "$total appareil${if (total > 1) "s" else ""} dans le compte, aucun reconnu comme tondeuse Mammotion : " +
+                    "exportez les diagnostics (Service → Journaux → Tout exporter) et signalez le modèle",
+            )
         }
     }
 

@@ -25,7 +25,8 @@ used as a model.
 
 - Photo of the detected model (`ui/RobotModel.kt`, `drawable-mdpi/robot_photo_*.webp`, since 0.33.0; vector illustration
   `drawable/robot_illustration.xml` if the model is unknown): radial halo, elliptical ground shadow, fade-in. A tap opens the map.
-- The home screen extends under the status bar; content limited to 560 dp wide (Fold unfolded).
+- The home screen extends under the status bar; content limited to 560 dp wide (Fold unfolded; two columns since
+  the [Robot tab](#robot-tab-2026-11-03)).
 - Header: bell, link badge (Bluetooth, account, offline), settings.
 - "MAMMOTION" overline, robot name in large type, colored status badge.
 - Indicators: battery, positioning, area (or share mowed during a local mowing).
@@ -34,6 +35,85 @@ used as a model.
 - Theme: refined neutrals, thin rule (`Hairline`) on the cards, more generous corners, tighter
   titles, letter-spaced capital overlines for the settings groups. Tab titles
   (Service, Me) enlarged with a subtitle; the Service robot card reuses the photo.
+
+## Robot tab (2026-11-03)
+
+The Device tab is renamed **Robot** and its home screen is laid out to fit the screen, after the Fold cover screen
+showed the charging card pushing the map card and its buttons out of view.
+
+- One vitals card replaces the battery line and the charging card: battery (icon, percentage, bar with the threshold
+  marker, "Return at NN %" or "Resume at NN %") and RTK position, same height charging or not.
+- The robot photo takes what the screen leaves once the identity, the vitals and the map card fit
+  (`heroHeight`), between 120 dp and its natural height: unchanged on a tall phone, smaller on the Fold cover screen.
+- From 600 dp wide on a page wider than tall, two columns centred vertically in the page: robot and name on the left,
+  vitals and map on the right (content up to 1040 dp). A page taller than wide (Fold unfolded in portrait) keeps the
+  single column (up to 560 dp), whose photo then has the height to show.
+- The map reading links (Bluetooth, gateway, account) move into the map card, where the missing map is shown.
+
+## Quieter chrome (2026-11-03)
+
+A polish pass so that green, the brand accent, marks what matters and nothing else competes with it. Layout, wording
+and features are unchanged.
+
+- Section titles (settings groups, map sheet, "My map", "Before the first mowing", "Gateway on the robot") and the
+  "Mammotion · <model>" line above the robot name are in sentence case at 13 sp, no letter spacing, instead of spaced
+  capitals (`EyebrowStyle`). STOP and EMERGENCY STOP keep their capitals: they are safety labels.
+- Map action bar: only Mow keeps its green disc; Manual, History and Map have a neutral disc and icon instead of
+  blue, orange and purple ones (`ActionMow`, `ActionManual`, `ActionTasks`, `ActionMap` removed from the palette).
+- Setting values (cutting height, speed, margin, working hours, thresholds, orientation) in primary text with tabular
+  figures instead of blue next to green sliders. Blue (`Value`) stays on the link icons (Bluetooth, gateway, account).
+- A ticked check row keeps its neutral background: the green tick carries the state, so a list of ticked tests no
+  longer turns entirely green.
+- The Optimized route tile shows a branching route icon instead of a sparkle.
+- Large figures (`NumericStyle`) use tabular figures, without negative letter spacing.
+
+## Refinement pass and new intro (2026-11-04)
+
+A second polish pass over every screen, in the same direction as the [quieter chrome](#quieter-chrome-2026-11-03):
+green marks the selection, the actions and the states that matter; figures and setting rows stay neutral.
+
+- Robot tab on a tall phone: the vitals and the map card sit at the bottom of the page, within thumb reach, and the
+  robot with its name is centred in the space above them, instead of an empty band under the map card. Short screens
+  and the two-column layout are unchanged. The map card reads "<area> m²" without "· tap to open": the chevron says it.
+- Route preview: the time, recharges, area and distance tiles are neutral (grey tile, secondary icon, figures in
+  primary text with tabular figures) instead of four pale green tiles.
+- Setup assistant: neutral icon tiles on the four choices, like the setting rows.
+- One icon tile for every setting row (`RowIconTile`: 38 dp, 12 dp corners, neutral background, 20 dp icon), shared by
+  navigable, switch and value rows; the Me tab gives its local mode and automatic check switches an icon, so every row
+  of a card starts on the same column. The unused green `SettingRow` is removed.
+- Settings groups: 8 dp more above a group title than below it, so that each title reads with its own card.
+- Titles of 20 sp and less keep the default letter spacing (no negative tracking on small text); headlines keep theirs.
+- Replay of a mowing in History: the brand slider (thin track, round thumb) instead of the default Material one.
+- Startup intro redrawn, see [identity](BRANDING.md): it starts on the system splash icon, then a mower pass stripes the
+  lawn under the name; no "Tap to continue" prompt.
+
+## UI/UX pass (2026-11-06)
+
+A third pass over every screen, audited on the screenshots of every page in the light and dark themes. The palette,
+the type family, the layouts and the visuals stay; what the audit found is fixed.
+
+- **Text tracking**: body and label text (13 to 15 sp) at 0.1 sp instead of the Material defaults (0.25 to 0.5 sp),
+  which spaced the letters of every subtitle, note and value apart; 11 sp labels at 0.2 sp.
+- **Segmented controls**: the chosen option is a raised light thumb on the grey track (white with a hairline and a
+  light shadow, a lighter grey in the dark theme) instead of an ink pill, which competed with the main action of the
+  page (Next on the zone choice, Route preview, two black pills on Me). Each option is selectable for TalkBack.
+- **Robot tab**: the vitals card puts its two values and its two captions on one line each (top-aligned cells, the
+  height of the battery bar reserved in the RTK cell). Without a map, the main button of the map card leads to one:
+  **Read the robot map** (via the gateway, or **Retry the reading** after a failure) when the robot is linked,
+  **Connect the robot** otherwise; **Start mowing** only shows with a map or a mowing to follow, since it led to a
+  zone choice that could not proceed. The empty thumbnail shows a map outline.
+- **Me**: the account row and the Appearance and Language titles start in the column of the other rows' icons (the
+  52 dp avatar and the bare titles broke it).
+- **Service**: without a link, a note under the robot card says why entries are greyed.
+- **Map**: layer chips (Obstacles, Difficulties, Real coverage) shown by a tint and their colored dot, without a
+  colored outline; the greyed local corrections of the Map sheet say when they are available; the status pill reaches
+  the 48 dp touch target.
+- **Wording and figures**: "Joystick ready" no longer shows under the hint that the joysticks are locked; times shown
+  to people lose their milliseconds (device status, last link loss, last contact) and the command cutoff result gives
+  its date; durations and percentages of the history and the reports, and the zone order, tie the figure to its unit
+  or the number to its zone with a no-break space, so that a wrapped line never starts with a lone "%" or a zone name
+  without its number.
+- **Tab titles** set their colour themselves (Service read black on the dark theme when composed outside a surface).
 
 ## Service (0.22.0)
 
@@ -100,14 +180,14 @@ active BLE link publishes a more recent report, it takes precedence; otherwise t
 measurement older than 3 min (15 s for BLE) no longer shows charging. `chargeState` 1 or 2 =
 charging contact established.
 
-When the robot is charging, the home screen shows:
+When the robot is charging, the Robot tab shows:
 
-- the "Charging" status chip with a pulsing dot;
+- the "Charging" status chip with a pulsing dot ("Charge complete" at 100 %);
 - energy rings spreading on the ground under the robot;
-- a charging card ("BATTERY" overline): battery gauge whose level slides to the received value, a highlight
-  sweeping across the reserve, pulsing lightning bolt, scrolling percentage and animated progress bar with a marker
-  at the resume threshold, then "On the station · resume at NN % · <source>" (source: Mammotion account or
-  Bluetooth). Red below 20 %, orange below 50 %, green above; "Charge complete" and "Battery full" at 100 %.
+- in the vitals card, which keeps its height so that the map card does not move: the charging battery icon, the
+  percentage counting up to the received value, a light wave running along the bar (stopped at 100 %) and
+  "Resume at NN %" with its marker on the bar. Red below 20 %, orange below 50 %, green above. The source (Mammotion
+  account or Bluetooth) is read out by TalkBack with the card.
 
 On the map, the status pill shows the pulsing charging icon and the animated percentage. The
 animations follow the system animation scale. The account stays read-only

@@ -108,7 +108,9 @@ class MowingTaskStore(context: Context) {
             turnStyle = runCatching { TurnStyle.valueOf(prefs.getString("turn_style", d.turnStyle.name) ?: d.turnStyle.name) }.getOrDefault(d.turnStyle),
             orientation = runCatching { OrientationMode.valueOf(prefs.getString("orientation_mode", d.orientation.name) ?: d.orientation.name) }.getOrDefault(d.orientation),
             manualAngleDeg = prefs.getInt("manual_angle_deg", d.manualAngleDeg),
-            spiralDirection = runCatching { SpiralDirection.valueOf(prefs.getString("spiral_direction", d.spiralDirection.name) ?: d.spiralDirection.name) }.getOrDefault(d.spiralDirection),
+            spiralDirection = runCatching {
+                SpiralDirection.valueOf(prefs.getString("spiral_direction", d.spiralDirection.name) ?: d.spiralDirection.name)
+            }.getOrDefault(d.spiralDirection),
             zamboniBlocks = runCatching { ZamboniBlocks.valueOf(prefs.getString("zamboni_blocks", d.zamboniBlocks.name) ?: d.zamboniBlocks.name) }.getOrDefault(d.zamboniBlocks),
         ).sanitized()
     }

@@ -8,9 +8,6 @@ import org.locationtech.jts.geom.Polygon
 /** Interchangeable decomposers; coordinates already rotated into the sweep frame. */
 internal class PlanningBudgetExceeded(message: String) : IllegalArgumentException(message)
 internal fun interface TerrainDecomposer { fun cells(domain: JtsGeometry): List<JtsGeometry> }
-internal object WholeTerrain : TerrainDecomposer {
-    override fun cells(domain: JtsGeometry) = listOf(domain)
-}
 /** Event-based polygonal decomposition: the extrema define exact slabs.
  * One-to-one adjacencies merge; a split/merge opens a new BCD cell.
  * A point contact is never considered a passage. O(v²) cost at worst, bounded.

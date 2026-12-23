@@ -84,7 +84,7 @@ fun rememberManualDrive(robot: RobotBle, state: RobotUi): ManualDrive {
     val context = LocalContext.current
     val prefs = remember(context) { ManualSpeed.preferences(context) }
     val drive = remember(robot) { ManualDrive(robot, ManualSpeed.read(prefs)) }
-    val enabled = drive.confirmed && state.ready && !state.mowing.active && !state.navTest.running &&
+    val enabled = drive.confirmed && state.ready && !state.navTest.running &&
         !state.teach.running && !state.campaign.running && !state.bladeTestActive && !state.mapLoading
     // Published after the composition (no state write while composing); the joysticks recompose with it.
     SideEffect { drive.enabled = enabled }

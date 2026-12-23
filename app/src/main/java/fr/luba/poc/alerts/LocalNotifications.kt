@@ -63,9 +63,23 @@ class LocalNotifications(private val context: Context, scope: CoroutineScope, di
             seenAt = saved.seenAt
             records.putAll(saved.records)
             pending.putAll(saved.pending)
-        }.onFailure { mutable.value = mutable.value.copy(problem = tr("Unreadable alert journal: ${it.javaClass.simpleName}", "Journal d’alertes illisible : ${it.javaClass.simpleName}")) }
+        }.onFailure {
+            mutable.value = mutable.value.copy(
+                problem = tr(
+                    "Unreadable alert journal: ${it.javaClass.simpleName}",
+                    "Journal d’alertes illisible : ${it.javaClass.simpleName}",
+                ),
+            )
+        }
         scope.launch(dispatcher) {
-            for(action in work) runCatching(action).onFailure { mutable.value = mutable.value.copy(problem=tr("Alert journal failure: ${it.javaClass.simpleName}", "Échec du journal d’alertes : ${it.javaClass.simpleName}")) }
+            for (action in work) runCatching(action).onFailure {
+                mutable.value = mutable.value.copy(
+                    problem = tr(
+                        "Alert journal failure: ${it.javaClass.simpleName}",
+                        "Échec du journal d’alertes : ${it.javaClass.simpleName}",
+                    ),
+                )
+            }
         }
         refresh()
     }
@@ -133,7 +147,14 @@ class LocalNotifications(private val context: Context, scope: CoroutineScope, di
                 .setContentText(tr("Robot alerts — open to view the log", "Alertes robot — ouvrir pour consulter le journal"))
                 .setGroup(group).setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
                 .setOnlyAlertOnce(true).setContentIntent(open).setAutoCancel(true).build())
-        }.onFailure { mutable.value = mutable.value.copy(problem = tr("Android display failed: ${it.javaClass.simpleName}", "Affichage Android impossible : ${it.javaClass.simpleName}")) }
+        }.onFailure {
+            mutable.value = mutable.value.copy(
+                problem = tr(
+                    "Android display failed: ${it.javaClass.simpleName}",
+                    "Affichage Android impossible : ${it.javaClass.simpleName}",
+                ),
+            )
+        }
     }
     /** Attached image downscaled (at most [PICTURE_MAX_SIDE] px), null if the file no longer exists or is unreadable. */
     private fun loadPicture(path: String): Bitmap? = runCatching {
@@ -145,7 +166,9 @@ class LocalNotifications(private val context: Context, scope: CoroutineScope, di
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PICTURE_MAX_SIDE) sample *= 2
         BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
     }.getOrNull()
-    private fun enabled(level: Severity): Boolean = manager.areNotificationsEnabled() && manager.getNotificationChannel(channel(level))?.importance != NotificationManager.IMPORTANCE_NONE
+    private fun enabled(level: Severity): Boolean =
+        manager.areNotificationsEnabled() &&
+            manager.getNotificationChannel(channel(level))?.importance != NotificationManager.IMPORTANCE_NONE
     private fun refreshState() {
         val channels = Severity.entries.associateWith(::enabled)
         mutable.value = mutable.value.copy(enabled = channels.values.all { it }, entries = entries.toList(), seenAt = seenAt,
@@ -164,8 +187,19 @@ class LocalNotifications(private val context: Context, scope: CoroutineScope, di
         fun format(alert: RobotAlert): String {
             val time = SimpleDateFormat("dd/MM HH:mm:ss", I18n.locale).format(Date(alert.at))
             // The French text keeps the layout of the pre-0.55 history, which AlertEntry.parseLegacy still reads.
-            return tr("${alert.severity.name} · ${alert.kind.title} · ${alert.context.robotName}\n$time · ${alert.count} event(s)\nState: ${alert.context.state}\nBattery: ${alert.context.battery?.let { "$it % (last reading)" } ?: "unknown"}\nPosition: ${alert.context.position ?: "unknown"}\n${alert.detail}\nAction: ${alert.kind.action}",
-                "${alert.severity.name} · ${alert.kind.title} · ${alert.context.robotName}\n$time · ${alert.count} événement(s)\nÉtat : ${alert.context.state}\nBatterie : ${alert.context.battery?.let { "$it % (dernière mesure)" } ?: "inconnue"}\nPosition : ${alert.context.position ?: "inconnue"}\n${alert.detail}\nAction : ${alert.kind.action}")
+            val batEn = alert.context.battery?.let { "$it % (last reading)" } ?: "unknown"
+            val batFr = alert.context.battery?.let { "$it % (dernière mesure)" } ?: "inconnue"
+            val posEn = alert.context.position ?: "unknown"
+            val posFr = alert.context.position ?: "inconnue"
+            return tr(
+                "${alert.severity.name} · ${alert.kind.title} · ${alert.context.robotName}\n" +
+                    "$time · ${alert.count} event(s)\nState: ${alert.context.state}\n",
+                "${alert.severity.name} · ${alert.kind.title} · ${alert.context.robotName}\n" +
+                    "$time · ${alert.count} événement(s)\nÉtat : ${alert.context.state}\n",
+            ) + tr(
+                "Battery: $batEn\nPosition: $posEn\n${alert.detail}\nAction: ${alert.kind.action}",
+                "Batterie : $batFr\nPosition : $posFr\n${alert.detail}\nAction : ${alert.kind.action}",
+            )
         }
     }
 }

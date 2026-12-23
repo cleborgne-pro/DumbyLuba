@@ -52,6 +52,8 @@ interface MapSyncPort {
     /** Immediate stop of any movement. Never throws. */
     fun stopMotion(reason: String)
     fun log(kind: String, text: String, fields: Map<String, Any?> = emptyMap())
+    /** The sync started ([active]) or ended: in between the robot may drive or record, so the link keeps its STOP shown. */
+    fun syncRunning(active: Boolean) {}
 }
 
 enum class SyncPhase(private val en: String, private val fr: String) {
@@ -108,6 +110,7 @@ class MapSyncRunner(private val port: MapSyncPort, private val scope: CoroutineS
         port.refusal()?.let { reason -> mutable.value = MapSyncRun(SyncPhase.FAILED, message = reason, finishedAtMs = now()); return false }
         if (keys.isEmpty()) { mutable.value = MapSyncRun(SyncPhase.FAILED, message = tr("Nothing selected", "Rien de sélectionné"), finishedAtMs = now()); return false }
         mutable.value = MapSyncRun(SyncPhase.READING, message = SyncPhase.READING.label, startedAtMs = now())
+        port.syncRunning(true)
         port.log("map_sync_start", tr("Sync with the Mammotion map started", "Synchronisation avec la carte Mammotion démarrée"), mapOf("keys" to keys.toList()))
         job = scope.launch { run(keys) }
         return true
@@ -121,10 +124,28 @@ class MapSyncRunner(private val port: MapSyncPort, private val scope: CoroutineS
         finish(SyncPhase.STOPPED, reason)
     }
 
+    /**
+     * Stop decided by the robot link (global STOP, protection, link lost): the sync ends at once and sends nothing, the
+     * link stops the robot itself. Without it the sync went on to its next outline after a protection stop, and its
+     * record cancel, sent once the closing link refused frames, never left. [failure]: a protection or a fault rather
+     * than the user. Returns true if the robot may be recording: the link writes the record cancel before its STOP.
+     */
+    fun abort(reason: String, failure: Boolean): Boolean {
+        if (!state.value.running) return false
+        val wasRecording = recording
+        recording = false
+        state.value.currentKey?.takeIf { failure }?.let { mark(it, ItemStatus.FAILED, reason) }
+        finish(if (failure) SyncPhase.FAILED else SyncPhase.STOPPED, reason)
+        // Last: the cancelled job may resume inline here (main thread), with nothing left for it to change.
+        job?.cancel(CancellationException(reason))
+        return wasRecording
+    }
+
     /** Clears a finished sync (back to the list). */
     fun reset() { if (!state.value.running) mutable.value = MapSyncRun() }
 
     private fun halt(reason: String) {
+        if (!state.value.running) return
         port.stopMotion(reason)
         if (recording) { recording = false; port.cancelRecording() }
     }
@@ -172,7 +193,10 @@ class MapSyncRunner(private val port: MapSyncPort, private val scope: CoroutineS
         val here = port.robotPosition()
         if (here == null || here.distance(trace.first()) > ARRIVED_M) {
             phase(SyncPhase.TRANSIT, item.key)
-            port.driveTo(MapSyncPlanner.approaches(trace, item.kind, item.outline))?.let { fail(item.key, tr("Move to the start refused or interrupted: $it", "Trajet vers le début refusé ou interrompu : $it")); return null }
+            port.driveTo(MapSyncPlanner.approaches(trace, item.kind, item.outline))?.let {
+                fail(item.key, tr("Move to the start refused or interrupted: $it", "Trajet vers le début refusé ou interrompu : $it"))
+                return null
+            }
         }
         // Join onto the outline before recording, in a straight line at a shallow angle (never facing the boundary).
         val from = port.robotPosition()
@@ -220,7 +244,11 @@ class MapSyncRunner(private val port: MapSyncPort, private val scope: CoroutineS
                 "le nouvel élément n'est pas dans la carte du robot : rien n'a été modifié sur le téléphone"))
             return null
         }
-        port.log("map_sync_recorded", tr("Element recorded by the robot", "Élément enregistré par le robot"), mapOf("key" to item.key, "hash" to created.id, "points" to created.points.size))
+        port.log(
+            "map_sync_recorded",
+            tr("Element recorded by the robot", "Élément enregistré par le robot"),
+            mapOf("key" to item.key, "hash" to created.id, "points" to created.points.size),
+        )
         var map = read
         var lost = emptyList<MapShape>()
         val previous = item.previous
@@ -247,21 +275,35 @@ class MapSyncRunner(private val port: MapSyncPort, private val scope: CoroutineS
             map = cleaned
         }
         val kept = MapSyncPlanner.remaining(port.corrections(), item)
-        val savedNote = if (item.correctionIds.isEmpty() || port.saveCorrections(kept)) null
-            else tr("the corrections it replaces could not be removed from the phone: disable them", "les corrections qu'il remplace n'ont pas pu être retirées du téléphone : désactivez-les")
-        mark(item.key, ItemStatus.DONE, listOfNotNull(tr("Mammotion element ${created.id}", "Élément Mammotion ${created.id}"), savedNote,
-            if (lost.isNotEmpty()) tr("${lost.size} element(s) removed with it, recorded again next", "${lost.size} élément(s) supprimé(s) avec lui, réenregistré(s) ensuite") else null).joinToString(" · "))
+        val savedNote = if (item.correctionIds.isEmpty() || port.saveCorrections(kept)) {
+            null
+        } else {
+            tr(
+                "the corrections it replaces could not be removed from the phone: disable them",
+                "les corrections qu'il remplace n'ont pas pu être retirées du téléphone : désactivez-les",
+            )
+        }
+        val lostNote = if (lost.isNotEmpty()) {
+            tr("${lost.size} element(s) removed with it, recorded again next", "${lost.size} élément(s) supprimé(s) avec lui, réenregistré(s) ensuite")
+        } else {
+            null
+        }
+        val summary = listOfNotNull(tr("Mammotion element ${created.id}", "Élément Mammotion ${created.id}"), savedNote, lostNote).joinToString(" · ")
+        mark(item.key, ItemStatus.DONE, summary)
         mutable.update { it.copy(progress = null) }
         return Synced(map, lost)
     }
 
-    private fun phase(phase: SyncPhase, key: String?) = mutable.update { it.copy(phase = phase, currentKey = key, message = phase.label) }
+    // Once finished ([abort] from the link included), the run still unwinding changes nothing.
+    private fun phase(phase: SyncPhase, key: String?) = mutable.update { if (!it.running) it else it.copy(phase = phase, currentKey = key, message = phase.label) }
 
     private fun mark(key: String, status: ItemStatus, note: String? = null) = mutable.update { run ->
-        run.copy(currentKey = key, items = run.items.map { if (it.item.key == key) it.copy(status = status, note = note ?: it.note) else it })
+        if (!run.running) run else
+            run.copy(currentKey = key, items = run.items.map { if (it.item.key == key) it.copy(status = status, note = note ?: it.note) else it })
     }
 
     private fun fail(key: String?, reason: String) {
+        if (!state.value.running) return
         if (recording) { recording = false; port.cancelRecording() }
         port.stopMotion(reason)
         if (key != null) mark(key, ItemStatus.FAILED, reason)
@@ -269,6 +311,8 @@ class MapSyncRunner(private val port: MapSyncPort, private val scope: CoroutineS
     }
 
     private fun finish(phase: SyncPhase, message: String) {
+        if (!state.value.running) return
+        port.syncRunning(false)
         mutable.update { run ->
             run.copy(phase = phase, message = message, progress = null, finishedAtMs = now(),
                 items = run.items.map { if (it.status == ItemStatus.PENDING || it.status == ItemStatus.ACTIVE) it.copy(status = ItemStatus.SKIPPED) else it })

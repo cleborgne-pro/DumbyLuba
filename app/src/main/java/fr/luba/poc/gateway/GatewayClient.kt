@@ -48,7 +48,9 @@ object GatewaySearch {
         (savedFailure?.second as? GatewayDenied)?.let { return it }
         val others = failures.filter { saved == null || !same(it.first, saved) }
         if (savedFailure != null) {
-            val detail = others.joinToString("") { (endpoint, error) -> tr("; other gateway ${endpoint.host}: ${reason(error)}", " ; autre passerelle ${endpoint.host} : ${reason(error)}") }
+            val detail = others.joinToString("") { (endpoint, error) ->
+                tr("; other gateway ${endpoint.host}: ${reason(error)}", " ; autre passerelle ${endpoint.host} : ${reason(error)}")
+            }
             return IllegalStateException(tr("${saved.host} unreachable (${reason(savedFailure.second)})", "${saved.host} injoignable (${reason(savedFailure.second)})") +
                 (if (announced == 0) tr(" and gateway not found on the Wi-Fi", " et passerelle introuvable sur le Wi-Fi") else "") + detail)
         }

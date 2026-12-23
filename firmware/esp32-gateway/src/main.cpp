@@ -17,28 +17,35 @@
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
-#include <esp_random.h>
 #include <esp_heap_caps.h>
 #include <esp_mac.h>
+#include <esp_random.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
 
 #include "board.h"
+#include "console_cmd.h"
+#include "gateway_internal.h"
 #include "gw_battery_steps.h"
 #include "gw_ota.h"
 #include "journal.h"
 #include "ota.h"
 #include "robot.h"
 #include "session.h"
+#include "web_pages.h"
 
-static const char *FW_VERSION = "gateway-0.6.0";
+static const char *FW_VERSION = "gateway-0.6.1";
 static const char *HOSTNAME = "dumbyluba-esp32";
 // mDNS instance name shown by the app, same naming as the phone gateway service (kept unchanged).
 static const char *INSTANCE = "DumbyLuba passerelle ESP32";
 
+namespace gateway {
+
+const char *fwVersion() { return FW_VERSION; }
+
 // ---------------------------------------------------------------- Power (board.h)
 
-static board::Power power;
+board::Power power;
 static portMUX_TYPE healthMux = portMUX_INITIALIZER_UNLOCKED;
 static gw::proto::Health health;
 // T-Call: the IP5306 only gives 4 LED steps; the level is spread inside the current step from the time spent in it
@@ -73,7 +80,7 @@ static gw::proto::Health currentHealth() {
 
 // ---------------------------------------------------------------- Settings
 
-static Preferences prefs;
+Preferences prefs;
 
 static String batteryStepKey(int band) { return "bat_s" + String((band + 1) * gw::battery::STEP_PERCENT); }
 
@@ -87,7 +94,7 @@ static void saveBatteryLearning() {
 
 // Access point password: drawn at random at first boot, unique to each board and kept in non-volatile
 // memory (no shared password published with the code). Shown on the serial console.
-static String apPassword;
+String apPassword;
 
 static String newApPassword() {
   static const char ALPHABET[] = "abcdefghjkmnpqrstuvwxyz23456789";  // no ambiguous characters (l, 1, o, 0, i)
@@ -103,7 +110,7 @@ static void loadApPassword() {
     prefs.putString("ap_pass", apPassword);
   }
 }
-static String wifiSsid, wifiPass, gatewayCode;
+String wifiSsid, wifiPass, gatewayCode;
 
 static String newCode() {
   char buf[8];
@@ -115,15 +122,15 @@ static String newCode() {
 // ESP32, seen as a power-on, which opens the window during which GET /pair hands the code to the pilot phone (app:
 // "Pair the ESP32"). Not opened by a software restart, an update, a crash or a watchdog: only someone at the robot (or
 // powering the board up) can open it.
-static gw::proto::PairingWindow pairing;
+gw::proto::PairingWindow pairing;
 
-static bool pairingOpen() { return pairing.isOpen(millis(), session::info().authenticated); }
+bool pairingOpen() { return pairing.isOpen(millis(), session::info().authenticated); }
 
-static String pairingLink() {
+String pairingLink() {
   return gw::proto::pairingUri(WiFi.localIP().toString().c_str(), gw::proto::PORT, gatewayCode.c_str(), "ESP32").c_str();
 }
 
-static bool validCode(const String &c) {
+bool validCode(const String &c) {
   if (c.length() != 6) return false;
   for (char ch : c)
     if (ch < '0' || ch > '9') return false;
@@ -132,27 +139,27 @@ static bool validCode(const String &c) {
 
 // ---------------------------------------------------------------- Wi-Fi
 
-static WebServer web(80);
+WebServer web(80);
 static DNSServer dns;
-static bool apActive = false;
+bool apActive = false;
 static bool mdnsStarted = false;
 static uint32_t staConnectedSinceMs = 0;
-static uint32_t wifiDisconnects = 0;
-static int wifiLastDisconnectReason = 0;  // wifi_err_reason_t of the last loss (200: beacon timeout, 8: left...)
+uint32_t wifiDisconnects = 0;
+int wifiLastDisconnectReason = 0;  // wifi_err_reason_t of the last loss (200: beacon timeout, 8: left...)
 // Station outages, from the loss to the new IP address (the pilot stops the robot after 2 s of silence). Written by
 // the Wi-Fi event task, read by /status.
 static volatile uint32_t wifiOutageSinceMs = 0;  // 0: no outage in progress
-static volatile uint32_t wifiLastOutageMs = 0;
-static volatile uint32_t wifiMaxOutageMs = 0;
-static String apName;
+volatile uint32_t wifiLastOutageMs = 0;
+volatile uint32_t wifiMaxOutageMs = 0;
+String apName;
 
 // Wi-Fi modem sleep of the station, setting "wifi-ps none|min" (stored, default none). With modem sleep (WIFI_PS_MIN_MODEM)
 // the station only wakes at the router's DTIM beacons, the main cause of receive latency from the pilot. IDF 4.4 aborted
 // when Bluetooth started with power save off; IDF 5 accepts WIFI_PS_NONE alongside Bluetooth (esp-idf commit 728cd24):
 // Wi-Fi then stays awake during all its coexistence time slices, the radio still being shared with Bluetooth.
-static wifi_ps_type_t wifiPsWanted = WIFI_PS_NONE;
+wifi_ps_type_t wifiPsWanted = WIFI_PS_NONE;
 
-static const char *wifiPsName(wifi_ps_type_t t) {
+const char *wifiPsName(wifi_ps_type_t t) {
   switch (t) {
     case WIFI_PS_NONE: return "none";
     case WIFI_PS_MIN_MODEM: return "min";
@@ -162,13 +169,13 @@ static const char *wifiPsName(wifi_ps_type_t t) {
 }
 
 // Mode in force in the Wi-Fi driver ("unknown" before the driver starts).
-static const char *wifiPsEffective() {
+const char *wifiPsEffective() {
   wifi_ps_type_t t;
   return esp_wifi_get_ps(&t) == ESP_OK ? wifiPsName(t) : "unknown";
 }
 
 // Applies the setting to the started station; a refused "none" falls back to the minimum modem sleep, logged.
-static void applyWifiPowerSave() {
+void applyWifiPowerSave() {
   wifi_ps_type_t applied = wifiPsWanted;
   esp_err_t err = esp_wifi_set_ps(applied);
   if (err != ESP_OK && applied != WIFI_PS_MIN_MODEM) {
@@ -235,289 +242,9 @@ static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
   }
 }
 
-// ---------------------------------------------------------------- Web pages
+}  // namespace gateway
 
-static String jsonEscape(const String &s) {
-  String out;
-  for (char c : s) {
-    if (c == '"' || c == '\\') {
-      out += '\\';
-      out += c;
-    } else if ((uint8_t)c < 0x20) out += ' ';
-    else out += c;
-  }
-  return out;
-}
-
-static String htmlEscape(const String &s) {
-  String out;
-  for (char c : s) {
-    if (c == '<') out += "&lt;";
-    else if (c == '>') out += "&gt;";
-    else if (c == '&') out += "&amp;";
-    else if (c == '"') out += "&quot;";
-    else out += c;
-  }
-  return out;
-}
-
-static String statusJson() {
-  const robot::State r = robot::state();
-  const session::Info p = session::info();
-  const bool sta = WiFi.status() == WL_CONNECTED;
-  String j = "{";
-  j += "\"firmware\":\"" + String(FW_VERSION) + "\",";
-  j += "\"board\":\"" + String(board::NAME) + "\",";
-  j += "\"uptime_s\":" + String(millis() / 1000) + ",";
-  j += "\"reset_reason\":\"" + String(journal::startReasonText()) + "\",";
-  // Internal RAM (task stacks, Wi-Fi, Bluetooth): free, lowest since boot, largest block a task stack could get.
-  // heap_free/heap_min: every internal region (ESP.getFreeHeap, including the IRAM left over, 32-bit access only);
-  // heap_internal_free/heap_internal_min: byte-addressable internal RAM only (DRAM), what malloc and the stacks use.
-  j += "\"heap_free\":" + String(ESP.getFreeHeap()) + ",\"heap_min\":" + String(ESP.getMinFreeHeap()) +
-       ",\"heap_largest_internal\":" + String((uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) +
-       ",\"heap_internal_free\":" + String((uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) +
-       ",\"heap_internal_min\":" + String((uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) + ",";
-  const robot::TaskStats tasks = robot::taskStats();
-  j += "\"tasks\":{\"robot_stack_free\":" + String(tasks.robotStackFree) + ",\"notify_stack_free\":" + String(tasks.notifyStackFree) +
-       ",\"leg_stack_free\":" + String(tasks.legStackFree) + ",\"prepare_stack_free\":" + String(tasks.prepareStackFree) +
-       ",\"legs_run\":" + String(tasks.legsRun) + "},";
-  // T-Call: IP5306 fields. Olimex board: no IP5306, charge state not readable (ip5306_ok, keep_on, charge_full left out).
-  j += "\"power\":{";
-  if (board::IP5306)
-    j += "\"ip5306_ok\":" + String(power.ok ? "true" : "false") + ",\"keep_on\":" + String(power.keepOn ? "true" : "false") + ",";
-  j += "\"vin_present\":" + String(power.vin ? "true" : "false");
-  if (board::IP5306)
-    j += ",\"charge_full\":" + String(power.full ? "true" : "false") + ",\"level_step\":" + String(power.step);
-  j += ",\"level_percent\":" + String(power.level) + ",\"battery_mv\":" + String(power.batteryMv) + "},";
-  j += "\"wifi\":{\"connected\":" + String(sta ? "true" : "false") + ",\"ssid\":\"" + jsonEscape(wifiSsid) + "\",\"ip\":\"" +
-       (sta ? WiFi.localIP().toString() : String("")) + "\",\"rssi_dbm\":" + String(sta ? WiFi.RSSI() : 0) +
-       ",\"disconnects\":" + String(wifiDisconnects) + ",\"last_disconnect_reason\":" + String(wifiLastDisconnectReason) +
-       ",\"last_outage_ms\":" + String(wifiLastOutageMs) + ",\"max_outage_ms\":" + String(wifiMaxOutageMs) +
-       ",\"channel\":" + String(sta ? WiFi.channel() : 0) + ",\"ps\":\"" + wifiPsEffective() + "\",\"ap_active\":" +
-       String(apActive ? "true" : "false") + "},";
-  j += "\"robot\":{\"address\":\"" + jsonEscape(r.address.c_str()) + "\",\"name\":\"" + jsonEscape(r.name.c_str()) +
-       "\",\"ready\":" + String(r.ready ? "true" : "false") + ",\"connecting\":" + String(r.connecting ? "true" : "false") +
-       ",\"retry_paused\":" + String(r.retryPaused ? "true" : "false") +
-       ",\"mtu\":" + String(r.mtu) + ",\"pilot\":" + String(r.pilot >= 0 ? "true" : "false") +
-       ",\"writes\":" + String(r.writes) + ",\"notifications\":" + String(r.notifications) +
-       ",\"last_notification_age_s\":" + String(r.lastNotifyMs ? (long)((millis() - r.lastNotifyMs) / 1000) : -1L) +
-       ",\"last_stop\":\"" + jsonEscape(r.lastStop.c_str()) + "\"},";
-  j += "\"pilot\":{\"connected\":" + String(p.active ? "true" : "false") + ",\"peer\":\"" + p.peer + "\",\"frames_in\":" +
-       String(p.framesIn) + ",\"frames_out\":" + String(p.framesOut) + ",\"last\":\"" + jsonEscape(p.last) + "\"},";
-  const robot::AutonomyState a = robot::autonomyState();
-  j += "\"autonomy\":{\"running\":" + String(a.running ? "true" : "false") + ",\"leg\":" + String(a.legId) +
-       ",\"edge\":" + String(a.index) + ",\"edges\":" + String(a.total) + ",\"without_pilot\":" + String(a.orphan ? "true" : "false") +
-       ",\"status\":\"" + jsonEscape(a.status.c_str()) + "\",\"last\":\"" + jsonEscape(a.last.c_str()) + "\"},";
-  j += "\"psram\":{\"size\":" + String(ESP.getPsramSize()) + ",\"free\":" + String(ESP.getFreePsram()) +
-       ",\"largest_block\":" + String((uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)) + "},";
-  // Never the code itself: /status is readable by anyone on the Wi-Fi at any time.
-  const bool pairOpen = pairingOpen();
-  j += "\"pairing\":{\"open\":" + String(pairOpen ? "true" : "false") +
-       ",\"remaining_s\":" + String(pairing.remainingMs(millis()) / 1000) + "},";
-  j += "\"ota\":" + ota::statusJson();
-  j += "}";
-  return j;
-}
-
-static String robotLabel(const robot::State &r) {
-  const String who = r.name.empty() ? String(r.address.c_str()) : String(r.name.c_str());
-  if (r.address.empty()) return "No robot: pick it from the Fold (Control via the gateway)";
-  if (r.ready && r.pilot >= 0) return who + " connected over Bluetooth · piloted from the Fold";
-  if (r.ready) return who + " connected over Bluetooth · waiting for the pilot phone";
-  if (r.connecting) return "Bluetooth connection to " + who + "…";
-  if (r.retryPaused) return who + " not connected: gateway unused for 10 min, waiting for a pilot (the robot stays free for the device using it)";
-  return who + " off, out of range or held by another device: retrying automatically";
-}
-
-static void handleRoot() {
-  if (apActive && WiFi.status() != WL_CONNECTED) {
-    web.sendHeader("Location", "/wifi");
-    web.send(302, "text/plain", "");
-    return;
-  }
-  const robot::State r = robot::state();
-  const session::Info p = session::info();
-  String h = F("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-               "<meta http-equiv=refresh content=5><title>DumbyLuba gateway</title>"
-               "<style>body{font-family:sans-serif;margin:1em}pre{background:#eee;padding:.5em;white-space:pre-wrap}"
-               "button{font-size:1em}</style></head><body><h2>DumbyLuba gateway (ESP32)</h2>");
-  if (pairingOpen() && WiFi.status() == WL_CONNECTED) {
-    // Window opened by the PWR button: the pilot phone can also open the link from this page.
-    const String link = pairingLink();
-    h += "<p style='background:#ffd;padding:.5em'><b>Pairing open</b> (" + String(pairing.remainingMs(millis()) / 1000) +
-         " s left): in the app, <b>Pair the ESP32</b>; or <a href=\"" + htmlEscape(link) +
-         "\">use this gateway on this phone</a>. Code: <b>" + htmlEscape(gatewayCode) + "</b></p>";
-  }
-  h += "<p><b>Robot</b>: " + htmlEscape(robotLabel(r)) + "</p>";
-  h += "<p><b>Pilot</b>: " + (p.active ? htmlEscape(p.peer) : String("none")) + "</p>";
-  if (!r.lastStop.empty()) h += "<p><b>Last safety stop</b>: " + htmlEscape(r.lastStop.c_str()) + "</p>";
-  const robot::AutonomyState a = robot::autonomyState();
-  if (a.running) {
-    h += "<p><b>Autonomous tracking</b>: route " + String(a.legId) + ", edge " + String(a.index) + "/" + String(a.total) +
-         (a.orphan ? " · pilot absent, the robot carries on alone" : "") + "<br>" + htmlEscape(a.status.c_str()) + "</p>";
-    h += F("<form method=post action=/autonomy/stop><button>Stop the autonomous tracking</button> (robot stopped, blades OFF)</form>");
-  } else if (!a.last.empty()) {
-    h += "<p><b>Last autonomous tracking</b>: " + htmlEscape(a.last.c_str()) + "</p>";
-  }
-  if (!r.address.empty())
-    h += F("<form method=post action=/robot/release><button>Release the robot</button> "
-           "(Mammotion app, direct Bluetooth; no more automatic reconnection)</form>");
-  h += F("<p><a href=/wifi>Wi-Fi</a> · <a href=/status>JSON</a> · <a href=/log>Journal</a></p><pre>");
-  h += htmlEscape(statusJson());
-  h += F("</pre></body></html>");
-  web.send(200, "text/html; charset=utf-8", h);
-}
-
-// Pairing link while the window opened by the PWR button is open; 403 otherwise (the code is never handed out then).
-static void handlePair() {
-  web.sendHeader("Cache-Control", "no-store");
-  if (!pairingOpen() || WiFi.status() != WL_CONNECTED) {
-    web.send(403, "application/json", "{\"open\":false}");
-    return;
-  }
-  journal::console.printf("[pairing] code handed to %s\n", web.client().remoteIP().toString().c_str());
-  web.send(200, "application/json",
-           "{\"open\":true,\"link\":\"" + jsonEscape(pairingLink()) + "\",\"remaining_s\":" +
-               String(pairing.remainingMs(millis()) / 1000) + "}");
-}
-
-static void handleAutonomyStop() {
-  robot::stopAutonomy("Arrêt demandé sur la page de la passerelle");
-  web.sendHeader("Location", "/");
-  web.send(303, "text/plain", "");
-}
-
-static void handleRelease() {
-  const std::string refused = robot::release(true);
-  web.sendHeader("Location", "/");
-  if (!refused.empty()) web.send(409, "text/plain; charset=utf-8", refused.c_str());
-  else web.send(303, "text/plain", "");
-}
-
-static void handleWifiForm() {
-  const int n = WiFi.scanNetworks();
-  String h = F("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-               "<title>Wi-Fi</title><style>body{font-family:sans-serif;margin:1em}input,select{font-size:1.1em;"
-               "width:100%;margin:.3em 0}</style></head><body><h2>Gateway Wi-Fi</h2>"
-               "<form method=post action=/wifi><label>Network</label><select name=ssid>");
-  for (int i = 0; i < n; i++) {
-    const String s = WiFi.SSID(i);
-    if (s.isEmpty()) continue;
-    h += "<option value=\"" + htmlEscape(s) + "\"" + (s == wifiSsid ? " selected" : "") + ">" + htmlEscape(s) + " (" +
-         String(WiFi.RSSI(i)) + " dBm)</option>";
-  }
-  WiFi.scanDelete();
-  h += F("</select><label>Or type a name</label><input name=ssid_manual placeholder='(optional)'>"
-         "<label>Password</label><input name=pass type=password><input type=submit value=Save></form></body></html>");
-  web.send(200, "text/html; charset=utf-8", h);
-}
-
-static void handleWifiSave() {
-  String ssid = web.arg("ssid_manual");
-  ssid.trim();
-  if (ssid.isEmpty()) ssid = web.arg("ssid");
-  if (ssid.isEmpty()) {
-    web.send(400, "text/plain; charset=utf-8", "Network name missing");
-    return;
-  }
-  prefs.putString("ssid", ssid);
-  prefs.putString("pass", web.arg("pass"));
-  web.send(200, "text/html; charset=utf-8",
-           "<meta charset=utf-8><p>Saved. Restarting and connecting to \"" + htmlEscape(ssid) + "\".</p>");
-  delay(800);
-  ESP.restart();
-}
-
-// ---------------------------------------------------------------- Serial console
-
-static String serialLine;
-
-static void printStatus() { Serial.println(statusJson()); }
-
-static void handleCommand(String cmd) {
-  cmd.trim();
-  if (cmd.startsWith("wifi ")) {
-    const String rest = cmd.substring(5);
-    const int sep = rest.indexOf('|');
-    if (sep <= 0) {
-      Serial.println("usage: wifi NAME|PASSWORD");
-      return;
-    }
-    prefs.putString("ssid", rest.substring(0, sep));
-    prefs.putString("pass", rest.substring(sep + 1));
-    journal::console.println("[wifi] saved, restarting");
-    delay(300);
-    ESP.restart();
-  } else if (cmd.startsWith("code ")) {
-    const String c = cmd.substring(5);
-    if (!validCode(c)) {
-      Serial.println("usage: code NNNNNN (six digits)");
-      return;
-    }
-    gatewayCode = c;
-    prefs.putString("code", c);
-    session::setCode(c);
-    Serial.printf("[gateway] code: %s\n", c.c_str());
-  } else if (cmd == "code") {
-    Serial.printf("[gateway] code: %s\n", gatewayCode.c_str());
-  } else if (cmd == "pair") {
-    // Same link as the Android gateway's pairing QR code (Pilot: Service → Wi-Fi gateway → scan or open the link).
-    // Carries the code: only shown on the serial console, never on the web pages.
-    if (WiFi.status() != WL_CONNECTED) Serial.println("[gateway] pairing link: no Wi-Fi address yet");
-    else Serial.printf("[gateway] pairing link: %s\n",
-                       gw::proto::pairingUri(WiFi.localIP().toString().c_str(), gw::proto::PORT, gatewayCode.c_str(),
-                                             "ESP32").c_str());
-  } else if (cmd == "status") {
-    printStatus();
-  } else if (cmd == "log") {
-    Serial.print(journal::text());
-  } else if (cmd == "release") {
-    const std::string refused = robot::release(true);
-    journal::console.println(refused.empty() ? "[robot] released" : refused.c_str());
-  } else if (cmd == "forget-wifi") {
-    prefs.remove("ssid");
-    prefs.remove("pass");
-    journal::console.println("[wifi] erased, restarting");
-    delay(300);
-    ESP.restart();
-  } else if (cmd == "wifi-ps none" || cmd == "wifi-ps min") {
-    wifiPsWanted = cmd.endsWith("none") ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM;
-    prefs.putString("wifi_ps", wifiPsName(wifiPsWanted));
-    if (WiFi.getMode() & WIFI_MODE_STA) applyWifiPowerSave();
-    else WiFi.setSleep(wifiPsWanted);
-    journal::console.printf("[wifi] power save: %s (in force: %s)\n", wifiPsName(wifiPsWanted), wifiPsEffective());
-  } else if (cmd == "wifi-ps") {
-    journal::console.printf("[wifi] power save: %s (in force: %s)\n", wifiPsName(wifiPsWanted), wifiPsEffective());
-  } else if (cmd == "ap-pass") {
-    Serial.printf("[wifi] access point \"%s\", password %s\n", apName.c_str(), apPassword.c_str());
-  } else if (cmd == "reboot") {
-    ESP.restart();
-  } else if (cmd == "crash") {
-    // Check of the journal: the lines before a crash must be readable on /log after the restart (serial console only).
-    journal::console.println("[journal] deliberate crash (crash command)");
-    Serial.flush();
-    abort();
-  } else if (cmd == "ota") {
-    Serial.println(ota::statusJson());
-  } else if (cmd == "ota-mowing on" || cmd == "ota-mowing off") {
-    ota::setAllowWhilePiloted(cmd.endsWith("on"));
-  } else if (!cmd.isEmpty()) {
-    Serial.println("commands: status | log | code [NNNNNN] | pair | release | wifi NAME|PASSWORD | forget-wifi | wifi-ps [none|min] | "
-                   "ap-pass | reboot | crash | ota | ota-mowing on|off");
-  }
-}
-
-static void pollSerial() {
-  while (Serial.available()) {
-    const char c = (char)Serial.read();
-    if (c == '\n' || c == '\r') {
-      if (!serialLine.isEmpty()) handleCommand(serialLine);
-      serialLine = "";
-    } else if (serialLine.length() < 200) {
-      serialLine += c;
-    }
-  }
-}
+using namespace gateway;
 
 // ---------------------------------------------------------------- Startup
 
@@ -592,14 +319,7 @@ void setup() {
   }
   configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.google.com");
 
-  web.on("/", handleRoot);
-  web.on("/status", [] { web.send(200, "application/json", statusJson()); });
-  web.on("/log", [] { web.send(200, "text/plain; charset=utf-8", journal::text()); });
-  web.on("/wifi", HTTP_GET, handleWifiForm);
-  web.on("/wifi", HTTP_POST, handleWifiSave);
-  web.on("/robot/release", HTTP_POST, handleRelease);
-  web.on("/autonomy/stop", HTTP_POST, handleAutonomyStop);
-  web.on("/pair", HTTP_GET, handlePair);
+  web_pages::registerRoutes();
   ota::Hooks otaHooks;
   otaHooks.code = [] { return gatewayCode; };
   otaHooks.pilotConnected = [] { return session::info().active; };
@@ -637,7 +357,7 @@ void loop() {
   static uint32_t lastHealth = 0, lastLed = 0, lastRetry = 0, lastLog = 0;
   static bool ledOn = false;
 
-  pollSerial();
+  console_cmd::poll();
   web.handleClient();
   if (apActive) dns.processNextRequest();
   session::poll();
@@ -688,7 +408,7 @@ void loop() {
     const robot::State r = robot::state();
     const session::Info p = session::info();
     journal::noteState(sta, r.ready, power.level, power.vin);
-    // power=usb: external 5 V present (USB, or the dock contacts on the Olimex board); mV only where the board measures it.
+    // power=usb: external 5 V present (USB, or the wireless receiver on the Olimex board); mV only where the board measures it.
     char batteryMv[24] = "";
     if (power.batteryMv >= 0) snprintf(batteryMv, sizeof(batteryMv), " battery=%dmV", power.batteryMv);
     journal::console.printf("[state] %lus wifi=%s rssi=%d | robot=%s%s | pilot=%s | power=%s level=%d%%%s | heap=%u internal=%u min=%u\n",

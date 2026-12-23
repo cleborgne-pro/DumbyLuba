@@ -111,7 +111,10 @@ fun signalReliefLegend(view: SignalReliefView, samples: List<SignalSample>): Str
     else when (view.signal) {
         SurveySignal.RTK -> tr("Red: no Fix · green: Fix (mean per cell)", "Rouge : sans Fix · vert : Fix (moyenne par cellule)")
         SurveySignal.GPS -> tr("Red: 0 · green: 30 satellites or more", "Rouge : 0 · vert : 30 satellites ou plus")
-        SurveySignal.WIFI -> tr("Red: −80 dBm or less · orange: −70 · yellow: −60 · green: −50 dBm or more", "Rouge : −80 dBm ou moins · orange : −70 · jaune : −60 · vert : −50 dBm ou plus")
+        SurveySignal.WIFI -> tr(
+            "Red: −80 dBm or less · orange: −70 · yellow: −60 · green: −50 dBm or more",
+            "Rouge : −80 dBm ou moins · orange : −70 · jaune : −60 · vert : −50 dBm ou plus",
+        )
         else -> tr("Red: −100 dBm or less · yellow: −67 · green: −50 dBm or more", "Rouge : −100 dBm ou moins · jaune : −67 · vert : −50 dBm ou plus")
     }
     val mount = view.relief?.mount?.takeIf { samples.any { it.hasTilt } }?.let { "\n" + mountDescription(it) }.orEmpty()
@@ -191,11 +194,20 @@ fun TiltCalibrationDialog(orientation: MountEstimate?, calibration: TiltCalibrat
         SettingsGroup(title = tr("Current reading", "Mesure actuelle")) {
             val g = live
             if (g != null) KeyValueRow(tr("Tilt", "Inclinaison"), "%.1f°".format(TiltCalibration(g, null, 0).tiltDegrees))
-            else StatusNote(tr("No tilt received: control the robot through the gateway (Android phone mounted on the robot).", "Aucune inclinaison reçue : piloter le robot via la passerelle (téléphone Android posé sur le robot)."), tone = NoteTone.WARNING)
+            else StatusNote(
+                tr(
+                    "No tilt received: control the robot through the gateway (Android phone mounted on the robot).",
+                    "Aucune inclinaison reçue : piloter le robot via la passerelle (téléphone Android posé sur le robot).",
+                ),
+                tone = NoteTone.WARNING,
+            )
             if (orientation != null) KeyValueRow(tr("Current orientation", "Orientation en cours"), mountDescription(orientation).removePrefix(mountPrefix()))
             Text(tr("Saves the current tilt as zero", "Enregistre l'inclinaison actuelle comme zéro") +
                 if (orientation != null) tr(" and the current orientation.", " et l'orientation en cours.")
-                else tr("; orientation unknown (no survey): automatic detection stays active.", " ; orientation non connue (aucun relevé) : la détection automatique reste active."),
+                else tr(
+                    "; orientation unknown (no survey): automatic detection stays active.",
+                    " ; orientation non connue (aucun relevé) : la détection automatique reste active.",
+                ),
                 style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
         }
         message?.let { (text, tone) -> StatusNote(text, tone = tone) }
@@ -208,36 +220,59 @@ fun TiltCalibrationDialog(orientation: MountEstimate?, calibration: TiltCalibrat
             }
         }
     }, footer = {
-        PrimaryPillButton(if (capturing) tr("Capturing… keep the robot still", "Enregistrement… robot immobile") else tr("Save the current position", "Enregistrer la position actuelle"), {
-            capturing = true; message = null
-            scope.launch {
-                val readings = mutableListOf<PhoneGravity>()
-                repeat(16) {
-                    RobotTilt.current(Clock.now())?.let { g -> if (readings.lastOrNull() !== g) readings += g }
-                    delay(250)
+        PrimaryPillButton(
+            if (capturing) tr("Capturing… keep the robot still", "Enregistrement… robot immobile") else tr("Save the current position", "Enregistrer la position actuelle"),
+            {
+                capturing = true; message = null
+                scope.launch {
+                    val readings = mutableListOf<PhoneGravity>()
+                    repeat(16) {
+                        RobotTilt.current(Clock.now())?.let { g -> if (readings.lastOrNull() !== g) readings += g }
+                        delay(250)
+                    }
+                    val (saved, error) = TiltCalibration.capture(readings, orientation?.angle, Clock.now())
+                    capturing = false
+                    message = if (saved != null) {
+                        onSaved(saved)
+                        tr("Reference saved (phone tilted by %.1f°).", "Référence enregistrée (téléphone incliné de %.1f°).").format(saved.tiltDegrees) to NoteTone.SUCCESS
+                    } else error.orEmpty().takeIf { it.isNotBlank() }?.let { it to NoteTone.WARNING }
                 }
-                val (saved, error) = TiltCalibration.capture(readings, orientation?.angle, Clock.now())
-                capturing = false
-                message = if (saved != null) { onSaved(saved); tr("Reference saved (phone tilted by %.1f°).", "Référence enregistrée (téléphone incliné de %.1f°).").format(saved.tiltDegrees) to NoteTone.SUCCESS }
-                    else error.orEmpty().takeIf { it.isNotBlank() }?.let { it to NoteTone.WARNING }
-            }
-        }, Modifier.fillMaxWidth(), enabled = live != null && !capturing)
+            },
+            Modifier.fillMaxWidth(), enabled = live != null && !capturing,
+        )
     })
 }
 
 /** Legend of the terrain layers (and why they are empty). */
 fun terrainLegend(signal: SurveySignal, relief: ReliefResult?, samples: List<SignalSample>): String {
-    if (relief == null) return if (samples.none { it.hasTilt })
-        tr("No tilt received: the gateway phone lying flat on the robot sends the slope.", "Aucune inclinaison reçue : le téléphone passerelle posé à plat sur le robot transmet la pente.")
-    else tr("Tilts received but unusable: phone not flat (screen facing the sky) or wrong orientation.", "Inclinaisons reçues mais inexploitables : téléphone pas à plat (écran vers le ciel) ou orientation incorrecte.")
-    val offset = if (relief.calibrated) tr("phone corrected by the flat-ground reference", "téléphone redressé par la référence sur sol plat") else if (relief.offsetEstimated) tr("phone mounting offset corrected (%.1f %% front, %.1f %% side)", "défaut de pose du téléphone corrigé (%.1f %% avant, %.1f %% côté)").format(relief.offsetForward * 100 + 0.0, relief.offsetRight * 100 + 0.0)
+    if (relief == null) return if (samples.none { it.hasTilt }) tr(
+        "No tilt received: the gateway phone lying flat on the robot sends the slope.",
+        "Aucune inclinaison reçue : le téléphone passerelle posé à plat sur le robot transmet la pente.",
+    ) else tr(
+        "Tilts received but unusable: phone not flat (screen facing the sky) or wrong orientation.",
+        "Inclinaisons reçues mais inexploitables : téléphone pas à plat (écran vers le ciel) ou orientation incorrecte.",
+    )
+    val offset = if (relief.calibrated) tr("phone corrected by the flat-ground reference", "téléphone redressé par la référence sur sol plat")
+    else if (relief.offsetEstimated) tr(
+        "phone mounting offset corrected (%.1f %% front, %.1f %% side)",
+        "défaut de pose du téléphone corrigé (%.1f %% avant, %.1f %% côté)",
+    ).format(relief.offsetForward * 100 + 0.0, relief.offsetRight * 100 + 0.0)
         .replace("-0.0 ", "0.0 ").replace("-0,0 ", "0,0 ")
     else tr("mounting offset not corrected (no round trip)", "défaut de pose non corrigé (aucun aller-retour)")
-    val parts = if (relief.components > 1) tr(" · ${relief.components} unlinked pieces, independent heights", " · ${relief.components} morceaux non reliés, hauteurs indépendantes") else ""
+    val parts = if (relief.components > 1) tr(
+        " · ${relief.components} unlinked pieces, independent heights",
+        " · ${relief.components} morceaux non reliés, hauteurs indépendantes",
+    ) else ""
     return when (signal) {
         // The mounting offset text contains "%": concatenated after formatting, never formatted again.
-        SurveySignal.SLOPE -> tr("Green: flat · red: 30 %% and above · max %.0f %%", "Vert : plat · rouge : 30 %% et plus · max %.0f %%").format(relief.slopeCells.maxOfOrNull { it.value } ?: 0.0) + " · " + offset
-        else -> tr("Blue: lowest point · brown: highest point · height difference %.0f cm", "Bleu : point le plus bas · brun : point le plus haut · dénivelé %.0f cm").format(relief.dropM * 100) + parts + " · " + offset
+        SurveySignal.SLOPE -> tr(
+            "Green: flat · red: 30 %% and above · max %.0f %%",
+            "Vert : plat · rouge : 30 %% et plus · max %.0f %%",
+        ).format(relief.slopeCells.maxOfOrNull { it.value } ?: 0.0) + " · " + offset
+        else -> tr(
+            "Blue: lowest point · brown: highest point · height difference %.0f cm",
+            "Bleu : point le plus bas · brun : point le plus haut · dénivelé %.0f cm",
+        ).format(relief.dropM * 100) + parts + " · " + offset
     }
 }
 
@@ -354,9 +389,13 @@ fun SignalReliefControls(view: SignalReliefView, samples: List<SignalSample>, on
     if (view.relief != null) ToggleRow(tr("Terrain shading", "Relief en ombrage"), view.shading, onShading, enabled = view.signal != SurveySignal.RELIEF,
         subtitle = if (view.signal == SurveySignal.RELIEF) tr("Not applicable: the color already shows the terrain", "Sans objet : la couleur montre déjà le relief") else null)
     if (mount != null && samples.any { it.hasTilt }) PhoneMountChoice(mount, calibration?.angle != null, onMount)
-    if (onCalibrate != null) NavRow(tr("Flat-ground reference", "Référence sur sol plat"),
-        subtitle = if (calibration != null) tr("Saved: tilt zero", "Enregistrée : zéro d'inclinaison") + (if (calibration.angle != null) tr(" and orientation", " et orientation") else "")
-            else tr("Save the current tilt and orientation", "Enregistrer l'inclinaison et l'orientation actuelles"), onClick = onCalibrate)
+    if (onCalibrate != null) NavRow(
+        tr("Flat-ground reference", "Référence sur sol plat"),
+        subtitle = if (calibration != null) {
+            tr("Saved: tilt zero", "Enregistrée : zéro d'inclinaison") + (if (calibration.angle != null) tr(" and orientation", " et orientation") else "")
+        } else tr("Save the current tilt and orientation", "Enregistrer l'inclinaison et l'orientation actuelles"),
+        onClick = onCalibrate,
+    )
     if (on3d != null && view.relief != null) NavRow(tr("3D view: ${view.signal.label} on the terrain", "Vue 3D : ${view.signal.label} sur le relief"),
         icon = Icons.Rounded.Landscape, onClick = on3d)
 }

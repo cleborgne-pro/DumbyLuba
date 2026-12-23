@@ -37,9 +37,9 @@ internal class RobotMapReader(private val host: RobotBle) {
     fun refusal(): String? = when {
         state.value.robotRoute.running -> tr("Finish the BLE route first", "Terminer le trajet BLE")
         state.value.manualActive -> tr("Release the joystick before this action", "Relâcher le joystick avant cette action")
-        state.value.mowing.active -> tr("Finish the mission before re-reading the map", "Terminer la mission avant de relire la carte")
         state.value.teach.running || state.value.navTest.running || !state.value.ready || state.value.mapLoading || state.value.campaign.running ||
-            state.value.bladeTestActive || host.bladeMayBeOn || host.heightTarget != null -> tr("Map: finish the tests and connect the robot", "Carte : terminer les essais et connecter le robot")
+            state.value.bladeTestActive || host.blades.bladeMayBeOn || host.blades.heightTarget != null ->
+            tr("Map: finish the tests and connect the robot", "Carte : terminer les essais et connecter le robot")
         else -> null
     }
 
@@ -64,10 +64,21 @@ internal class RobotMapReader(private val host: RobotBle) {
         val reader = host.stationReader
         val transfer = MapTransfer(initialStation = reader.station ?: state.value.robotMap.station, clock = { SystemClock.elapsedRealtime() })
         this.transfer = transfer
-        update { it.copy(mapLoading = true, mapReadFailure = null).withMammotionMap(RobotMap(source = tr("Reading the BLE map…", "Lecture de la carte BLE…"), station = reader.station ?: it.mammotionMap.station)) }
+        update {
+            it.copy(mapLoading = true, mapReadFailure = null)
+                .withMammotionMap(RobotMap(source = tr("Reading the BLE map…", "Lecture de la carte BLE…"), station = reader.station ?: it.mammotionMap.station))
+        }
         host.send(commands.sync(), "MAP_SYNC"); host.send(commands.mapHashes(), "MAP_HASHES")
-        event("map_start", tr("Read-only BLE outlines", "Lecture seule des contours BLE"), mapOf("model" to RobotModel.detect(state.value.selected?.name).name, "productType" to state.value.productType,
-            "navReceiver" to commands.navReceiver.name, "viaGateway" to state.value.viaGateway))
+        event(
+            "map_start",
+            tr("Read-only BLE outlines", "Lecture seule des contours BLE"),
+            mapOf(
+                "model" to RobotModel.detect(state.value.selected?.name).name,
+                "productType" to state.value.productType,
+                "navReceiver" to commands.navReceiver.name,
+                "viaGateway" to state.value.viaGateway,
+            ),
+        )
         // Each element that stops answering is asked again then left out (MapTransfer.tick): the reading moves on
         // instead of stalling; the overall bound only covers a robot that keeps the link without ever finishing.
         job = host.viewModelScope.launch {
@@ -81,7 +92,10 @@ internal class RobotMapReader(private val host: RobotBle) {
             }
             if (this@RobotMapReader.transfer !== transfer) return@launch
             this@RobotMapReader.transfer = null
-            val reason = tr("Map incomplete: ${MAX_READ_MS / 60_000} min timeout, restart the reading", "Carte incomplète : timeout ${MAX_READ_MS / 60_000} min, relancer la lecture")
+            val reason = tr(
+                "Map incomplete: ${MAX_READ_MS / 60_000} min timeout, restart the reading",
+                "Carte incomplète : timeout ${MAX_READ_MS / 60_000} min, relancer la lecture",
+            )
             update { it.copy(mapLoading = false, mapReadFailure = reason, status = reason) }
             event("map_timeout", tr("Map not confirmed complete", "Carte non confirmée complète"), mapOf("source" to transfer.snapshot().source,
                 "navReceiver" to commands.navReceiver.name, "navFrames" to transfer.navFrames, "navMessages" to transfer.navSummary))
@@ -115,12 +129,15 @@ internal class RobotMapReader(private val host: RobotBle) {
         val snapshot = transfer.snapshot()
         update { it.withMammotionMap(snapshot) }
         if (snapshot.complete) {
-            host.cacheMammotionMap(snapshot)
+            host.persistence.cacheMammotionMap(snapshot)
             this.transfer = null; update { it.copy(mapLoading = false, mapReadFailure = null) }; event("map_complete", snapshot.source); job?.cancel()
         } else if (transfer.finished) {
             this.transfer = null
             val reason = transfer.failure?.let { tr("Map incomplete: $it, restart the reading", "Carte incomplète : $it, relancer la lecture") }
-                ?: tr("Map incomplete: ${transfer.missing} element(s) not read (${snapshot.source}), restart the reading", "Carte incomplète : ${transfer.missing} élément(s) non lu(s) (${snapshot.source}), relancer la lecture")
+                ?: tr(
+                    "Map incomplete: ${transfer.missing} element(s) not read (${snapshot.source}), restart the reading",
+                    "Carte incomplète : ${transfer.missing} élément(s) non lu(s) (${snapshot.source}), relancer la lecture",
+                )
             update { it.copy(mapLoading = false, mapReadFailure = reason, status = reason) }
             event("map_incomplete", reason, mapOf("source" to snapshot.source, "missing" to transfer.missing,
                 "navReceiver" to commands.navReceiver.name, "navFrames" to transfer.navFrames, "navMessages" to transfer.navSummary))

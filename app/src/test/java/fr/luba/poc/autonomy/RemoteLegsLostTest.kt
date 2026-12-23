@@ -1,6 +1,7 @@
 package fr.luba.poc.autonomy
 
 import fr.luba.poc.map.SignalSample
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,6 +12,7 @@ import org.junit.Test
  * outage; when the link came back, the gateway had no record of any route tracking. The outcome is a recognisable
  * [RemoteLegs.LostLeg] (the pilot resumes the route from the real pose), not a generic failure that stopped the mission.
  */
+@OptIn(ExperimentalCoroutinesApi::class) // Deferred.getCompletionExceptionOrNull: the outcome of the leg is what is checked
 class RemoteLegsLostTest {
     private class Quiet : RemoteLegs.Callbacks {
         override fun progress(progress: LegProgress) {}
@@ -30,7 +32,6 @@ class RemoteLegsLostTest {
         val error = leg.result.getCompletionExceptionOrNull()
         assertTrue("outcome: $error", error is RemoteLegs.LostLeg)
         assertEquals(leg.spec.legId, (error as RemoteLegs.LostLeg).legId)
-        assertFalse(error is RemoteLegs.RefusedLeg)
     }
 
     @Test fun gatewayReportingAnotherLegAlsoLosesTheCurrentOne() {

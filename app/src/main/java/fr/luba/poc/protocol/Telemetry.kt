@@ -129,7 +129,10 @@ class TelemetryReducer {
         if (report.hasRtk()) value = value.copy(rtkStatus = report.rtk.status,
             positioningLevel = report.rtk.posLevel, gpsStars = report.rtk.gpsStars, lastRtkAt = wallTime)
         if (report.hasRtk() && report.rtk.hasMqttRtkInfo()) report.rtk.mqttRtkInfo.let { info ->
-            if (validGeo(info.latitude, info.longitude)) value = value.copy(geoLat = info.latitude, geoLon = info.longitude, geoSource = "station RTK") // stored value (weather location source), translated at display
+            // Stored value (weather location source), translated at display.
+            if (validGeo(info.latitude, info.longitude)) {
+                value = value.copy(geoLat = info.latitude, geoLon = info.longitude, geoSource = "station RTK")
+            }
         }
         if (!report.hasDev() && report.locationsCount == 0) return false
         if (report.hasDev()) {

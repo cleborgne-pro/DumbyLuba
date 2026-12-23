@@ -98,6 +98,34 @@ class EventLogExportTest {
         assertEquals(List(140) { "line $it" }, lines(context.getExternalFilesDir("diagnostics")))
     }
 
+    /**
+     * Android 8 to 10: any app with the storage permission reads the app's external folder, so the raw log is no longer
+     * copied there and the copies of an older version are removed (audit of 2026-11-05, item 7).
+     */
+    @Test fun noExternalCopyBeforeAndroid11() {
+        val mirror = requireNotNull(context.getExternalFilesDir("diagnostics"))
+        File(mirror, "old-run").apply { mkdirs() }.resolve("0000.jsonl").writeText("{\"detail\":\"Luba-VSABC1234\"}\n")
+        val log = EventLog(context, sdk = 29) { error -> throw AssertionError(error) }
+        log.append("probe", "Luba-VSABC1234")
+        val done = CountDownLatch(1); log.history { done.countDown() }; assertTrue(done.await(10, TimeUnit.SECONDS)); log.close()
+        assertEquals(emptyList<File>(), mirror.walkTopDown().filter { it.isFile }.toList())
+        assertTrue(File(context.filesDir, "diagnostics").walkTopDown().any { it.extension == "jsonl" })
+    }
+
+    /** A robot named without a known model prefix (account name of a LUBA 1, DumbyLuba#3) is hidden in the whole export. */
+    @Test fun robotNameWithoutModelPrefixIsHiddenEverywhere() {
+        val log = EventLog(context) { }
+        log.append("status", "Connexion à Tondeuse Jardin en cours")
+        log.append("manual_start", "Pilotage joystick", mapOf("robotName" to "Tondeuse Jardin"))
+        val (zip, _) = export(log, archive = true, anonymize = true)
+        val all = entries(zip).values.joinToString("\n")
+        assertFalse(all, all.contains("Tondeuse Jardin"))
+        assertTrue(all, all.contains("‹robot-1›"))
+        val (jsonl, _) = export(log, archive = false, anonymize = true)
+        assertFalse(jsonl.readText().contains("Tondeuse Jardin"))
+        log.close()
+    }
+
     /** The Mammotion account screen logs in its own channel: it no longer pushes robot launches out of the external copy. */
     @Test fun externalCopyKeepsTheLastLaunchesOfEachChannel() {
         val mirror = requireNotNull(context.getExternalFilesDir("diagnostics"))
@@ -134,6 +162,20 @@ class EventLogExportTest {
         assertEquals(2, result.linkLosses)
         assertTrue(result.lastLinkLossAt > 0)
         assertEquals(1500L, result.averagePreparationMs)
+        log.close()
+    }
+
+    /** Health is counted as lines are written: the log files are no longer read back (audit of 2026-11-05, item 9). */
+    @Test fun healthDoesNotReadTheLogBack() {
+        val log = EventLog(context) { error -> throw AssertionError(error) }
+        log.append("stop_request", "STOP")
+        val first = CountDownLatch(1); log.health { first.countDown() }; assertTrue(first.await(10, TimeUnit.SECONDS))
+        File(context.filesDir, "diagnostics").walkTopDown().filter { it.extension == "jsonl" }.forEach { it.writeText("") }
+        log.append("failure", "BLE lost")
+        val latch = CountDownLatch(1); var health: EventHealth? = null
+        log.health { health = it; latch.countDown() }
+        assertTrue(latch.await(10, TimeUnit.SECONDS))
+        assertEquals(EventHealth(events = 2, stops = 1, failures = 1, linkLosses = 1, lastLinkLossAt = requireNotNull(health).lastLinkLossAt), health)
         log.close()
     }
 }

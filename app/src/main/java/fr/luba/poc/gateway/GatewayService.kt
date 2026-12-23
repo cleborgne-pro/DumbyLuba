@@ -28,6 +28,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -49,6 +51,7 @@ class GatewayService : Service() {
     private val admission = GatewayAdmission(::report)
     private var robot: GatewayRobot? = null
     private var tilt: PhoneTiltSensor? = null
+    private val stopped = CountDownLatch(1)
     private val main = Handler(Looper.getMainLooper())
     private val screenWatch = object : Runnable {
         override fun run() {
@@ -81,13 +84,21 @@ class GatewayService : Service() {
             @Suppress("DEPRECATION")
             wifi = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager)
                 .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "DumbyLuba:gateway").apply { setReferenceCounted(false) }
-            val shared = GatewayRobot({ address, listener ->
-                GattLink.open(this, getSystemService(BluetoothManager::class.java)?.adapter, address, listener)
-            }, ::report, onState = { robotState ->
-                update { it.copy(robot = robotState) }
-                // Notification: robot state (connected over Bluetooth, controlled or not) visible without opening the app.
-                runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(robotState.label)) }
-            }, onRemember = { address, name -> GatewayConfig.saveRobot(this, address, name) }, hostCheck = { health()?.autonomyFailure() }, cuttingCheck = { health()?.cuttingFailure() }, tilt = { tilt?.current()?.first })
+            val shared = GatewayRobot(
+                { address, listener ->
+                    GattLink.open(this, getSystemService(BluetoothManager::class.java)?.adapter, address, listener)
+                },
+                ::report,
+                onState = { robotState ->
+                    update { it.copy(robot = robotState) }
+                    // Notification: robot state (connected over Bluetooth, controlled or not) visible without opening the app.
+                    runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(robotState.label)) }
+                },
+                onRemember = { address, name -> GatewayConfig.saveRobot(this, address, name) },
+                hostCheck = { health()?.autonomyFailure() },
+                cuttingCheck = { health()?.cuttingFailure() },
+                tilt = { tilt?.current()?.first },
+            )
             robot = shared
             tilt = PhoneTiltSensor(this).also { it.start() }
             instance = this
@@ -133,7 +144,11 @@ class GatewayService : Service() {
                 if (socket.isClosed) break
                 // Never exit silently: the system would still accept connections with nobody answering them.
                 report(tr("Waiting for pilots: ", "Attente des pilotes : ") + "${error.javaClass.simpleName} ${error.message ?: ""}".trim())
-                try { Thread.sleep(500) } catch (_: InterruptedException) { break }
+                val ended = try { stopped.await(500, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    true
+                }
+                if (ended) break
                 continue
             }
             Thread({ serve(client) }, "gateway-session").apply { isDaemon = true }.start()
@@ -143,8 +158,9 @@ class GatewayService : Service() {
     private fun serve(client: Socket) {
         val code = GatewayConfig.read(this).code
         val shared = robot ?: run { runCatching { client.close() }; return }
-        val current = GatewaySession(client, code, limiter, shared, ::scan, ::report, health = { GatewayHealthReader.read(this) },
-            tilt = tilt?.let { sensor -> { sensor.current() } })
+        val health = { GatewayHealthReader.read(this).copy(telemetryFailures = shared.telemetryFailures) }
+        val current = GatewaySession(client, code, limiter, shared, ::scan, ::report, health = health,
+            tilt = tilt?.let { sensor -> { sensor.current() } }, admission = admission)
         if (!admission.admit(current, client)) return
         wifi?.acquire()
         holdScreen(true)
@@ -192,7 +208,13 @@ class GatewayService : Service() {
             }
         }
         scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
-        try { Thread.sleep(durationMs) } finally { runCatching { scanner.stopScan(callback) } }
+        try {
+            stopped.await(durationMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            runCatching { scanner.stopScan(callback) }
+        }
         report(if (seen.isEmpty()) tr("No LUBA visible: robot off, out of range, or already connected to another phone (Mammotion or DumbyLuba direct)",
             "Aucun LUBA visible : robot éteint, hors de portée, ou déjà connecté à un autre téléphone (Mammotion ou DumbyLuba direct)")
             else tr("Bluetooth search finished: ${seen.size} LUBA", "Recherche Bluetooth terminée : ${seen.size} LUBA"))
@@ -204,7 +226,9 @@ class GatewayService : Service() {
             serviceName = GatewayProtocol.serviceName(Build.MODEL); serviceType = GatewayProtocol.SERVICE_TYPE; port = GatewayProtocol.PORT
         }
         val listener = object : NsdManager.RegistrationListener {
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) { report(tr("mDNS announcement refused ($errorCode)", "Annonce mDNS refusée ($errorCode)")) }
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {
+                report(tr("mDNS announcement refused ($errorCode)", "Annonce mDNS refusée ($errorCode)"))
+            }
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) = Unit
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo?) = Unit
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo?) = Unit
@@ -228,6 +252,7 @@ class GatewayService : Service() {
         tilt?.stop(); tilt = null
         if (instance === this) instance = null
         runCatching { server?.close() }; server = null
+        stopped.countDown()
         nsdListener?.let { listener -> runCatching { getSystemService(NsdManager::class.java)?.unregisterService(listener) } }; nsdListener = null
         screen?.let { if (it.isHeld) it.release() }; screen = null
         // Pilot plugged in: safety stop written by the gateway, pilot told, then Bluetooth closed. Off the main thread

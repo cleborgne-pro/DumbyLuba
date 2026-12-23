@@ -15,6 +15,8 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 
@@ -84,8 +86,11 @@ class GatewayChannel private constructor(val socket: Socket, val input: DataInpu
 class GatewayLink private constructor(private val host: String, private val port: Int, private val code: String,
     private val address: String, private val name: String?, private val listener: RobotLink.Listener) : RobotLink {
     private val outbox = LinkedBlockingDeque<Frame>()
+    private val closedSignal = CountDownLatch(1)
     @Volatile private var closed = false
     @Volatile private var channel: GatewayChannel? = null
+    private val writeAnswers = OwedAnswers()
+    private val rssiAnswers = OwedAnswers()
     private var lastHealth: GatewayHealth? = null
     private var lastHealthAt = 0L
     override val description = tr("gateway $host", "passerelle $host")
@@ -143,7 +148,7 @@ class GatewayLink private constructor(private val host: String, private val port
                     opened.close(); writer.interrupt(); writer.join(500)
                     opened = reconnect() ?: throw GatewayGaveUp(tr("gateway unreachable for ${OUTAGE_LIMIT_MS / 60_000} min · ${PhoneWifi.describe()}",
                         "passerelle injoignable depuis ${OUTAGE_LIMIT_MS / 60_000} min · ${PhoneWifi.describe()}"))
-                    channel = opened
+                    channel = opened; writeAnswers.reset(); rssiAnswers.reset()
                     // The robot link is reopened BEFORE any kept frame (stop order, writes): otherwise the gateway refuses them.
                     outbox.offerFirst(Frame(GatewayProtocol.OPEN, GatewayProtocol.open(address, name)))
                     if (opened.capabilities.contains(GatewayProtocol.CAP_AUTONOMY)) outbox.offerFirst(Frame(LegFrames.LEG_HELLO))
@@ -200,11 +205,15 @@ class GatewayLink private constructor(private val host: String, private val port
                 GatewayProtocol.WRITTEN -> {
                     // Bluetooth leg measured by the gateway: the rest of the write delay is Wi-Fi.
                     val gattMs = if (frame.payload.size >= 8) frame.int(4) else -1
-                    if (gattMs >= SLOW_GATT_MS) listener.onEvent(this, "gateway_gatt_slow", tr("Slow Bluetooth write on the gateway side", "Écriture Bluetooth lente côté passerelle"),
-                        mapOf("gattMs" to gattMs))
-                    listener.onWritten(this, frame.int())
+                    if (gattMs >= SLOW_GATT_MS) listener.onEvent(
+                        this,
+                        "gateway_gatt_slow",
+                        tr("Slow Bluetooth write on the gateway side", "Écriture Bluetooth lente côté passerelle"),
+                        mapOf("gattMs" to gattMs),
+                    )
+                    if (writeAnswers.swallow()) lateAnswer("WRITTEN") else listener.onWritten(this, frame.int())
                 }
-                GatewayProtocol.RSSI_RESULT -> listener.onRssi(this, frame.int(0), frame.int(4))
+                GatewayProtocol.RSSI_RESULT -> if (rssiAnswers.swallow()) lateAnswer("RSSI") else listener.onRssi(this, frame.int(0), frame.int(4))
                 GatewayProtocol.NOTIFY -> listener.onNotification(this, frame.payload)
                 GatewayProtocol.EVENT -> frame.text().split('\n', limit = 2).let { parts ->
                     listener.onEvent(this, "gateway_" + parts[0], tr("Gateway: ", "Passerelle : ") + GatewayWireText.display(parts.getOrElse(1) { "" }))
@@ -248,7 +257,8 @@ class GatewayLink private constructor(private val host: String, private val port
                     "${PhoneWifi.describe()} · last error: $lastError",
                     "Passerelle toujours injoignable après $attempts essai(s) en $seconds s · ${PhoneWifi.describe()} · dernière erreur : $lastError"))
             }
-            try { Thread.sleep(1000) } catch (_: InterruptedException) { /* woken up early: retry now */ }
+            val ended = try { closedSignal.await(1000, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { /* woken up early: retry now */ false }
+            if (ended) return null
         }
         return null
     }
@@ -270,6 +280,7 @@ class GatewayLink private constructor(private val host: String, private val port
     }
 
     private fun shutdown() {
+        closedSignal.countDown()
         GatewayOta.unregister(this)
         outbox.clear(); outbox.offer(Frame(-1))
         channel?.close()
@@ -287,6 +298,7 @@ class GatewayLink private constructor(private val host: String, private val port
                 val now = Clock.now()
                 if (frame != null) {
                     inHand = frame
+                    answersOwed(frame.type)?.sent()
                     opened.send(frame.type, frame.payload); lastSent = now
                     inHand = null
                     if (frame.type == GatewayProtocol.CLOSE) { opened.close(); return }
@@ -301,16 +313,36 @@ class GatewayLink private constructor(private val host: String, private val port
 
     override fun write(frame: ByteArray): Boolean = !closed && outbox.offer(Frame(GatewayProtocol.WRITE, frame))
     override fun readRssi(): Boolean = !closed && outbox.offer(Frame(GatewayProtocol.RSSI))
+    /**
+     * The pilot gave up a link keep-alive sent into a Wi-Fi cut: still queued, its frame would leave on the resumed link;
+     * already sent, its answer would come late. Either way the confirmation would be credited to the next write (audit
+     * of 2026-11-05, item 10). The gateway numbers the frames itself, so no BluFi gap is left.
+     */
+    override fun dropUnsent() {
+        outbox.removeAll { it.type == GatewayProtocol.WRITE || it.type == GatewayProtocol.RSSI }
+        writeAnswers.giveUp(); rssiAnswers.giveUp()
+    }
+
+    private fun answersOwed(type: Int): OwedAnswers? = when (type) {
+        GatewayProtocol.WRITE -> writeAnswers
+        GatewayProtocol.RSSI -> rssiAnswers
+        else -> null
+    }
+
+    private fun lateAnswer(kind: String) = listener.onEvent(this, "gateway_late_answer",
+        tr("Late $kind answer of a dropped keep-alive: ignored", "Réponse $kind tardive d'un entretien abandonné : ignorée"), mapOf("answer" to kind))
 
     /** Intentional close: the gateway closes Bluetooth without an extra stop (the pilot already sent STOP). */
     override fun close() {
         if (closed) return
         closed = true
+        closedSignal.countDown()
         GatewayOta.unregister(this)
         if (channel == null) return
         outbox.offer(Frame(GatewayProtocol.CLOSE))
         // Safety net: close the socket even if the writer is stuck.
-        Thread({ Thread.sleep(1000); channel?.close() }, "gateway-link-close").apply { isDaemon = true }.start()
+        val closer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "gateway-link-close").apply { isDaemon = true } }
+        closer.schedule({ try { channel?.close() } finally { closer.shutdown() } }, 1000, TimeUnit.MILLISECONDS)
     }
 
     companion object {

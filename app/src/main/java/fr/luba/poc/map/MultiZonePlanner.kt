@@ -23,7 +23,8 @@ object MultiZonePlanner {
         return Preview(ordered,results.sumOf { it.meters },results.first().angle,
             results.sumOf { it.connectors },mode,orderedBorders,results.sumOf { it.outerLoops },results.sumOf { it.noGoLoops },
             kept.map { it.id },results.map { it.angle },results.flatMap { it.passes }, results.sumOf { it.skippedBorderLoops },borderStart,
-            kinds, scheduledPaths = results.flatMap { it.cuttingPaths },runCellIds=cellIds,borderAnchors=results.flatMap { it.borderAnchors },localOnly=results.any { it.localOnly },
+            kinds, scheduledPaths = results.flatMap { it.cuttingPaths }, runCellIds = cellIds,
+            borderAnchors = results.flatMap { it.borderAnchors }, localOnly = results.any { it.localOnly },
             // One phase and one mode per zone result, kept only when every zone has them (aligned with zoneIds).
             zonePhases=if(results.all { it.zonePhases.size==1 }) results.flatMap { it.zonePhases } else emptyList(),
             zoneModes=if(results.all { it.zoneModes.size==1 }) results.flatMap { it.zoneModes } else emptyList(),
@@ -38,7 +39,8 @@ object MultiZonePlanner {
              mode: CoverageMode, borders: Boolean, borderPasses: Int = 1, noGoPasses: Int = 1,
              obstacles: List<ObstacleDisc> = emptyList(),
              robot: RobotEnvelope = RobotEnvelope.LUBA2,
-             recordedBoundary: Boolean = false, basePoint: Point? = null, bordersFirst: Boolean? = null, nearbyNoGo: Boolean = false, progress: (Int,Int,String)->Unit = { _,_,_-> }, onLive: (Preview)->Unit = {},
+             recordedBoundary: Boolean = false, basePoint: Point? = null, bordersFirst: Boolean? = null, nearbyNoGo: Boolean = false,
+             progress: (Int, Int, String) -> Unit = { _, _, _ -> }, onLive: (Preview) -> Unit = {},
              outerOffsetM: Double = CoveragePlanner.RECORDED_OUTER_OFFSET_M,
              turnStyle: TurnStyle = TurnStyle.FAST, speedMps: Double = 0.3, cutWidthM: Double = spacing): Preview {
         if (mode.isSurvey) return SurveyPlanner.plan(zones,holes,spacing,margin,mode,obstacles,robot,

@@ -14,7 +14,7 @@ src, dst = sys.argv[1], sys.argv[2]
 os.makedirs(dst, exist_ok=True)
 # public name: (screenshot, processing); top = keep the top of a long screen, trim = crop to the content
 SEL = {
- 'home': ('home', ''), 'home-dark': ('home-dark', ''), 'me': ('me', ''),
+ 'startup-intro': ('intro-mowing', ''), 'home': ('home', ''), 'home-dark': ('home-dark', ''), 'me': ('me', ''),
  'map': ('carte-map', ''), 'map-dark': ('carte-map-dark', ''), 'map-layers': ('carte-layers', ''),
  'map-settings': ('carte-reglages', ''), 'map-obstacles': ('carte-obstacles-trajet', ''),
  'map-status': ('carte-status', ''), 'zones': ('carte-zones-selected', ''), 'task-settings': ('carte-task', ''),

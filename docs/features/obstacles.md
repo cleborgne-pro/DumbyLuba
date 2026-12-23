@@ -39,7 +39,9 @@ Applies to mowing, signal surveys, station routes and go-to-point moves.
    that cross it again; the kept pieces are joined by a **tight detour** around the obstacle (≈ 1.2 m from its
    center), **on the most suitable side**: the shortest one away from borders, the **inner** side near a zone
    border, an exclusion or a saved obstacle (less than 1.5 m). When no detour is possible, the same navigation as
-   in preparation joins the pieces.
+   in preparation joins the pieces. A detour that runs blades OFF (first link after a contact, or a detour leaving
+   the mowing zones) keeps **50 cm from the drawn borders** unless no other link exists, even when the blades were
+   requested for that link.
    Detours and links keep a **15 cm tracking tolerance** between the chassis and the borders, exclusions and
    obstacles, including the pivot back onto the pass: otherwise the robot rejoins the pass a little further on (up
    to 4 m). On Oct 14, a link brought the robot back to pivot right at the border and tracking stopped. Near a
@@ -132,8 +134,12 @@ stop mowing ("Local obstacle inside the robot envelope").
 - An object larger than the estimated disc is touched again further on; at the 5th contact within 2.5 m (object too
   large, to be drawn as a no-go zone), or when no detour exists, the segment is deferred to the end of the mowing and
   tried again there, given up if blocked again ([smart resume](mowing-resume.md#smart-resume-after-a-recharge-or-a-blockage)).
-- Wheels turning without the robot moving (soft ground, root, object without bumper code): the place is recorded as a
-  blockage and an estimated obstacle in front of the robot, bypassed like a contact.
+- Wheels turning without the robot moving (wheels slipping on a slope or soft ground, root, object without bumper
+  code): first a **run-up retry**. The robot backs off at least 30 cm along its trail, blades OFF, then drives the same
+  route again over that place ("Back-off of 30 cm for a run-up"). Only when it stalls again within 1.5 m of the same
+  place (or after 6 run-ups in the mission, or when no back-off is possible) is the place recorded as a blockage and an
+  estimated obstacle in front of the robot, bypassed like a contact. On 2026-11-08 a short slip on a slope went
+  straight to the estimated obstacle, which closed the rest of the mowing and stopped it at 46 %.
 - Back-off impossible, no link, obstacle in a narrow passage, contact during docking: stop, progress kept for the
   [resume](mowing-resume.md). A contact on the return route to recharge or on the resume link is bypassed as during
   mowing (since 0.47.0).
@@ -277,8 +283,10 @@ the field against the real border.
    at the end of the pass**: bumper and corners at the pivot, based on the observed edge.
 
 A contact during the test records **no obstacle** and no difficulty (it is the expected measurement). Lateral
-deviation above 15 cm, no progress for 4 s, stale position, protection or robot error: STOP. Leaving the screen
-stops the test. Distances are measured along the normal to the outline from the center of rotation (published
+deviation above 15 cm, no progress for 4 s, stale position, protection or robot error: STOP. Leaving the screen or
+putting the app in the background stops the test, and so does any stop of the robot that keeps the link open (robot
+error, lift seen from the wheels): the advance no longer goes on behind the STOP. The global STOP stays on screen
+during the whole test, map included. Distances are measured along the normal to the outline from the center of rotation (published
 point + 8 cm), with the bumper assumed to be 0.345 m in front of it; positions at 1 Hz, hence a few centimetres of
 uncertainty. After a contact, the robot stays against the border: free it with the joystick. Time limits: 60 s for
 the advance to the end of the pass, 3 min for the visual check, 90 s for the advance to the edge. Results: PASS
@@ -323,7 +331,8 @@ The contact is classified like in real mowing ([border contacts](#contact-at-the
 contact backs off and resumes without an obstacle, an object at the border takes the 0.2 m margin, and a repair over
 the detour budget is noted in the log (kept: the simulation has no saved progress to defer to). Wheels turning
 without the robot moving for 3 s (presumed blockage: branch under the chassis, root) are handled like in real mowing:
-estimated obstacle in front of the robot, back-off and bypass (until then the simulation stopped there).
+a run-up retry of the same route first, then, stalled again at the same place, estimated obstacle in front of the
+robot, back-off and bypass (until then the simulation stopped there).
 
 The simulated robot is driven by the **same navigation module as real mowing** (line tracking, predicted pose
 between two positions, pivots at corners, stop and confirmation at every blade state change, safety stop beyond

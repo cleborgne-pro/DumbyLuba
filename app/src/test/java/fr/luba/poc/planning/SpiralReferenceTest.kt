@@ -6,16 +6,9 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-/**
- * Spiral ([CoverageMode.SPIRAL]) on the seven zones of the reference map through the production entry point
- * ([RoutePlanning.calculate]), recorded boundaries, 25 cm, against Zigzag. Printed per zone: spiral kept or zigzag used
- * (with the reason), coverage, mission duration, degrees pivoted in place and wear ([TurnOptimizer.drive]), cutting length,
- * U-turns, computation time in the same JVM. The bounds are the values measured on 2026-10-27
- * (docs/path-planning/ENGINE.md, "Spiral") with a small margin; where they miss the first targets of
- * docs/path-planning/PATTERNS.md (section 5.4) the comment says why.
- */
-class SpiralReferenceTest {
-    private val shapes: List<MapShape> = run {
+/** The reference map, its base and the request shared by the spiral check and measurement below. */
+abstract class SpiralReferenceFixture {
+    protected val shapes: List<MapShape> = run {
         val json = JSONObject(javaClass.getResourceAsStream("/planner-reference-map.json")!!.bufferedReader().use { it.readText() })
         val array = json.getJSONArray("shapes")
         (0 until array.length()).map { i ->
@@ -24,15 +17,26 @@ class SpiralReferenceTest {
                 Point(p.getJSONArray(k).getDouble(0), p.getJSONArray(k).getDouble(1)) }, s.getString("name"))
         }
     }
-    private val map = RobotMap(shapes, true, "reference-station")
-    private val base = MapBase(Point(0.14231226759294913, 1.2859193243581544), "Placée manuellement", 1.5, 152.8624890921028, 1.5)
-    private val zones = shapes.filter { it.kind == ShapeKind.ZONE }
+    protected val map = RobotMap(shapes, true, "reference-station")
+    protected val base = MapBase(Point(0.14231226759294913, 1.2859193243581544), "Placée manuellement", 1.5, 152.8624890921028, 1.5)
+    protected val zones = shapes.filter { it.kind == ShapeKind.ZONE }
 
-    private fun request(zones: List<MapShape>) = PlanningRequest(map, zones.map { it.id }, base.point,
+    protected fun request(zones: List<MapShape>) = PlanningRequest(map, zones.map { it.id }, base.point,
         config = PlanningConfig(spacingM = 0.25, minimumCoverage = 0.95, boundary = BoundaryMeaning.RECORDED_TRACE),
         navigation = PlanningNavigation(emptyList(), base))
-    private fun <T> timed(block: () -> T): Pair<T, Double> { val start = System.nanoTime(); val r = block(); return r to (System.nanoTime() - start) / 1e9 }
+    protected fun <T> timed(block: () -> T): Pair<T, Double> { val start = System.nanoTime(); val r = block(); return r to (System.nanoTime() - start) / 1e9 }
+}
 
+/**
+ * Spiral ([CoverageMode.SPIRAL]) on the seven zones of the reference map through the production entry point
+ * ([RoutePlanning.calculate]), recorded boundaries, 25 cm, against Zigzag. Printed per zone: spiral kept or zigzag used
+ * (with the reason), coverage, mission duration, degrees pivoted in place and wear ([TurnOptimizer.drive]), cutting length,
+ * U-turns, computation time in the same JVM. The bounds are the values measured on 2026-10-27
+ * (docs/path-planning/ENGINE.md, "Spiral") with a small margin; where they miss the first targets of
+ * docs/path-planning/PATTERNS.md (section 5.4) the comment says why.
+ * A quality measurement, not a correctness check: run by testFoldPlannerBenchmarks (tools/check.sh bench, publication).
+ */
+class SpiralReferenceBenchmarkTest : SpiralReferenceFixture() {
     @Test(timeout = 900_000) fun spiralOnTheReferenceMapAgainstZigzag() {
         RoutePlanning.calculate(request(zones.take(1)), CoverageMode.LINES)
         RoutePlanning.calculate(request(zones.take(1)), CoverageMode.SPIRAL)
@@ -100,7 +104,10 @@ class SpiralReferenceTest {
         if (spiralSeconds > 1.8 * zigzagSeconds) failures += "computation %.1f s against %.1f s".format(spiralSeconds, zigzagSeconds)
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
+}
 
+/** Spiral on several zones of the reference map: each zone keeps its own pattern, spiral zones are not remembered. */
+class SpiralReferenceTest : SpiralReferenceFixture() {
     @Test(timeout = 900_000) fun severalZonesKeepTheirOwnPatternAndSpiralZonesAreNotRemembered() {
         val chosen = zones.filter { it.name.trim() in listOf("Potager", "Figuier", "Jardin d’Eden") }
         val result = RoutePlanning.calculate(request(chosen), CoverageMode.SPIRAL).selected

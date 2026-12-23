@@ -56,7 +56,7 @@ internal fun OrientationPicker(map: RobotMap, zoneIds: Set<Long>, mode: Coverage
             modifier = Modifier.fillMaxSize())
         Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), shape = MaterialTheme.shapes.small, color = colors.Surface.copy(alpha = 0.95f)) {
             Text(if (mode == CoverageMode.CHECKERBOARD) "$angle° / ${angle + 90}°" else "$angle°", Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.titleSmall, color = colors.Value)
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"), color = colors.TextPrimary)
         }
         Surface(Modifier.align(Alignment.BottomStart).padding(8.dp), shape = MaterialTheme.shapes.small, color = colors.Surface.copy(alpha = 0.95f)) {
             Text(tr("One finger: direction · two fingers: move", "Un doigt : direction · deux doigts : déplacer"),

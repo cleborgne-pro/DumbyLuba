@@ -163,7 +163,12 @@ fun MapSyncContent(map: RobotMap, items: List<SyncItem>?, error: String?, run: M
                 error != null -> StatusNote(tr("Comparison impossible: $error", "Comparaison impossible : $error"), tone = NoteTone.DANGER)
                 shown.isEmpty() -> StatusNote(if (map.complete) tr("No difference: the Mammotion map already holds your corrections.",
                     "Aucune différence : la carte Mammotion contient déjà vos corrections.")
-                    else tr("Read the robot map first (Map sheet → Read the robot map).", "Lisez d'abord la carte du robot (feuille Carte → Lire la carte du robot)."), tone = NoteTone.INFO)
+                    else tr(
+                        "Read the robot map first (Map sheet → Read the robot map).",
+                        "Lisez d'abord la carte du robot (feuille Carte → Lire la carte du robot).",
+                    ),
+                    tone = NoteTone.INFO,
+                )
                 else -> DifferenceList(shown, run, speedMps)
             }
             if (run.phase == SyncPhase.IDLE && items.orEmpty().isNotEmpty()) {
@@ -171,8 +176,13 @@ fun MapSyncContent(map: RobotMap, items: List<SyncItem>?, error: String?, run: M
                 val minutes = ceil(chosen.sumOf { MapSyncPlanner.durationS(it, speedMps) } / 60.0).toInt()
                 refusal?.let { StatusNote(it, tone = NoteTone.WARNING) }
                 chosen.firstOrNull { MapSyncPlanner.durationS(it, speedMps) > MapSyncPlanner.MAX_DRIVE_S }?.let {
-                    StatusNote(tr("${it.title}: outline too long for one drive at this speed, raise the route speed (Map → mowing settings)",
-                        "${it.title} : contour trop long pour un seul parcours à cette vitesse, augmentez la vitesse des trajets (Carte → réglages de tonte)"), tone = NoteTone.WARNING)
+                    StatusNote(
+                        tr(
+                            "${it.title}: outline too long for one drive at this speed, raise the route speed (Map → mowing settings)",
+                            "${it.title} : contour trop long pour un seul parcours à cette vitesse, augmentez la vitesse des trajets (Carte → réglages de tonte)",
+                        ),
+                        tone = NoteTone.WARNING,
+                    )
                 }
                 PrimaryPillButton(if (chosen.isEmpty()) tr("Nothing selected", "Rien de sélectionné")
                     else tr("Start the sync · ${chosen.size} element(s) · ${MapCorrections.meters(meters)} m · ≈ $minutes min",
@@ -183,12 +193,28 @@ fun MapSyncContent(map: RobotMap, items: List<SyncItem>?, error: String?, run: M
     }
 
     if (confirm) LubaDialog(onDismissRequest = { confirm = false }, title = tr("The robot will move on its own", "Le robot va se déplacer seul"), content = {
-        Text(tr("${chosen.size} outline(s), ${MapCorrections.meters(chosen.sumOf { it.traceM })} m driven blades stopped, plus the moves between them. Stay next to the robot with STOP within reach, nobody in the area.",
-            "${chosen.size} contour(s), ${MapCorrections.meters(chosen.sumOf { it.traceM })} m parcourus lames arrêtées, plus les trajets entre eux. Restez près du robot, STOP à portée, personne dans la zone."),
-            style = MaterialTheme.typography.bodyMedium)
-        Text(tr("Back up the map in the Mammotion app first: a replaced zone gets a new identifier (its Mammotion schedules must be set again) and nothing written to the robot can be undone from here.",
-            "Sauvegardez d'abord la carte dans l'app Mammotion : une zone remplacée reçoit un nouvel identifiant (ses plannings Mammotion sont à refaire) et rien de ce qui est écrit dans le robot ne s'annule d'ici."),
-            style = MaterialTheme.typography.bodySmall, color = colors.TextSecondary)
+        val drivenMeters = MapCorrections.meters(chosen.sumOf { it.traceM })
+        Text(
+            tr(
+                "${chosen.size} outline(s), $drivenMeters m driven blades stopped, plus the moves between them. ",
+                "${chosen.size} contour(s), $drivenMeters m parcourus lames arrêtées, plus les trajets entre eux. ",
+            ) + tr(
+                "Stay next to the robot with STOP within reach, nobody in the area.",
+                "Restez près du robot, STOP à portée, personne dans la zone.",
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            tr(
+                "Back up the map in the Mammotion app first: a replaced zone gets a new identifier (its Mammotion schedules must be set again) ",
+                "Sauvegardez d'abord la carte dans l'app Mammotion : une zone remplacée reçoit un nouvel identifiant (ses plannings Mammotion sont à refaire) ",
+            ) + tr(
+                "and nothing written to the robot can be undone from here.",
+                "et rien de ce qui est écrit dans le robot ne s'annule d'ici.",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.TextSecondary,
+        )
     }, footer = {
         PrimaryPillButton(tr("Start", "Démarrer"), { confirm = false; onStart(chosen.map { it.key }.toSet()) }, Modifier.fillMaxWidth().testTag("sync-confirm"))
         TextAction(tr("Cancel", "Annuler"), { confirm = false }, Modifier.fillMaxWidth())
@@ -201,12 +227,32 @@ private fun MoveWarning() {
     val colors = MammotionColors
     LubaCard(containerColor = colors.WarningSoft, border = false) {
         Text(tr("The robot has to move", "Le robot va devoir se déplacer"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text(tr("The robot only stores what it records while it drives. For each element below, it drives on its own, blades stopped, to the outline, then along it while it records it, exactly like a recording made in the Mammotion app. A modified zone is recorded again in full, then the former one is deleted.",
-            "Le robot n'enregistre que ce qu'il parcourt. Pour chaque élément ci-dessous, il se rend seul, lames arrêtées, jusqu'au contour puis le longe en l'enregistrant, comme un enregistrement fait dans l'app Mammotion. Une zone modifiée est réenregistrée en entier, puis l'ancienne est supprimée."),
-            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-        Text(tr("Untick what must not be sent to the robot. Border types, real coverage and encountered obstacles have no place in the Mammotion map and stay on the phone.",
-            "Décochez ce qui ne doit pas être envoyé au robot. Les types de bordure, la couverture réelle et les obstacles rencontrés n'ont pas d'équivalent dans la carte Mammotion et restent sur le téléphone."),
-            style = MaterialTheme.typography.bodySmall, color = colors.TextSecondary, modifier = Modifier.padding(top = 4.dp))
+        Text(
+            tr(
+                "The robot only stores what it records while it drives. ",
+                "Le robot n'enregistre que ce qu'il parcourt. ",
+            ) + tr(
+                "For each element below, it drives on its own, blades stopped, to the outline, then along it while it records it, ",
+                "Pour chaque élément ci-dessous, il se rend seul, lames arrêtées, jusqu'au contour puis le longe en l'enregistrant, ",
+            ) + tr(
+                "exactly like a recording made in the Mammotion app. A modified zone is recorded again in full, then the former one is deleted.",
+                "comme un enregistrement fait dans l'app Mammotion. Une zone modifiée est réenregistrée en entier, puis l'ancienne est supprimée.",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Text(
+            tr(
+                "Untick what must not be sent to the robot. ",
+                "Décochez ce qui ne doit pas être envoyé au robot. ",
+            ) + tr(
+                "Border types, real coverage and encountered obstacles have no place in the Mammotion map and stay on the phone.",
+                "Les types de bordure, la couverture réelle et les obstacles rencontrés n'ont pas d'équivalent dans la carte Mammotion et restent sur le téléphone.",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.TextSecondary,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -233,7 +279,11 @@ private fun RunPanel(run: MapSyncRun, onStop: () -> Unit, onReset: () -> Unit) {
         run.progress?.let { p ->
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 LinearProgressIndicator(progress = { p.toFloat() }, modifier = Modifier.fillMaxWidth(), color = colors.Danger)
-                Text(tr("Outline recorded ${(p * 100).toInt()} %", "Contour enregistré à ${(p * 100).toInt()} %"), style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
+                Text(
+                    tr("Outline recorded ${(p * 100).toInt()} %", "Contour enregistré à ${(p * 100).toInt()} %"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.TextSecondary,
+                )
             }
         }
         Column(Modifier.padding(top = 10.dp)) {
@@ -363,7 +413,11 @@ private fun SyncMap(map: RobotMap, items: List<SyncItem>, run: MapSyncRun, focus
 private fun DrawScope.drawShape(shape: MapShape, path: (List<Point>, Boolean) -> Path, stroke: Stroke, colors: LubaColors) {
     when (shape.kind) {
         ShapeKind.ZONE -> { val p = path(shape.points, true); drawPath(p, colors.ZoneFill); drawPath(p, colors.ZoneStroke, style = stroke) }
-        ShapeKind.NO_GO, ShapeKind.NO_GO_RECT, ShapeKind.NO_GO_VARIANT, ShapeKind.VISION_ZONE -> { val p = path(shape.points, shape.points.size >= 3); drawPath(p, colors.NoGoFill); drawPath(p, colors.NoGoStroke, style = stroke) }
+        ShapeKind.NO_GO, ShapeKind.NO_GO_RECT, ShapeKind.NO_GO_VARIANT, ShapeKind.VISION_ZONE -> {
+            val p = path(shape.points, shape.points.size >= 3)
+            drawPath(p, colors.NoGoFill)
+            drawPath(p, colors.NoGoStroke, style = stroke)
+        }
         ShapeKind.PASSAGE -> drawPath(path(shape.points, false), colors.TextTertiary, style = stroke)
         ShapeKind.VIRTUAL_WALL -> drawPath(path(shape.points, false), colors.Danger, style = stroke)
         ShapeKind.NO_STOP_ZONE -> drawPath(path(shape.points, true), colors.Info, style = stroke)

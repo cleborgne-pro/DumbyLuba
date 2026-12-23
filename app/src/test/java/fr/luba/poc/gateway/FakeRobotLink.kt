@@ -48,6 +48,8 @@ class FakeRobotLink(private val listener: RobotLink.Listener, startX: Double, st
     private var publishedHeading = startHeading
     @Volatile var lastLinear = 0
     @Volatile var silent = false
+    /** GATT confirmation delay of a write. */
+    @Volatile var writtenDelayMs = 5L
     private val pendingErrors = java.util.concurrent.ConcurrentLinkedQueue<Int>()
     private var tick = 0
     private val ticker = Thread({
@@ -71,7 +73,8 @@ class FakeRobotLink(private val listener: RobotLink.Listener, startX: Double, st
             val message = runCatching { LubaMsg.parseFrom(payload) }.getOrNull()
             if (message != null) handle(message)
         }
-        Thread { Thread.sleep(5); if (!closed) listener.onWritten(this, 0) }.start()
+        val delayMs = writtenDelayMs
+        Thread { Thread.sleep(delayMs); if (!closed) listener.onWritten(this, 0) }.start()
         return true
     }
 

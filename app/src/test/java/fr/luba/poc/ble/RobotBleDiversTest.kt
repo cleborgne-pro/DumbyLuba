@@ -171,7 +171,6 @@ class RobotBleDiversTest {
         bench.ble.testNotification(Severity.INFO)
         bench.awaitReal(5000, "test notification") { bench.alerted(AlertKind.TEST) }
         bench.ble.markNotificationsSeen(); bench.ble.refreshNotifications(); bench.ble.clearNotificationHistory()
-        bench.ble.recordMowingCheck("start", true)
         bench.ble.showTaskDetail("x"); assertEquals("x", bench.state.taskDetail); bench.ble.showTaskDetail(null)
         bench.ble.showMowingReport("absent"); assertNull(bench.state.mowingReport)
         bench.ble.dismissTeachProposal()

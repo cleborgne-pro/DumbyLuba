@@ -1,9 +1,5 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
-import android.annotation.SuppressLint
-import android.bluetooth.*
-import android.bluetooth.le.*
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import fr.luba.poc.Clock
@@ -11,10 +7,7 @@ import fr.luba.poc.alerts.*
 import fr.luba.poc.diagnostics.*
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.*
-import fr.luba.poc.obstacles.*
 import fr.luba.poc.protocol.*
-import fr.luba.poc.simulation.*
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.net.InetSocketAddress
@@ -32,7 +25,6 @@ import kotlinx.coroutines.withContext
  * Extracted from [RobotBle] by delegation: the host keeps the shared link and state, this class owns its own
  * state; the forwarders below list what it still reads from the host.
  */
-@SuppressLint("MissingPermission")
 internal class SensorProbeSession(private val host: RobotBle) {
     // Host members used here (forwarders keep the moved code unchanged).
     private fun update(block: (RobotUi) -> RobotUi) = host.update(block)
@@ -62,7 +54,14 @@ internal class SensorProbeSession(private val host: RobotBle) {
         host.send(commands.debugEnable(on), if (on) "PROBE_DEBUG_ON" else "PROBE_DEBUG_OFF")
         sensorProbe.debugEnabled = on
         update { it.copy(sensorProbe = sensorProbe.snapshot()) }
-        event("sensor_probe", if (on) tr("Firmware debug enabled for the capture", "Débogage firmware activé pour la capture") else tr("Firmware debug disabled", "Débogage firmware désactivé"))
+        event(
+            "sensor_probe",
+            if (on) {
+                tr("Firmware debug enabled for the capture", "Débogage firmware activé pour la capture")
+            } else {
+                tr("Firmware debug disabled", "Débogage firmware désactivé")
+            },
+        )
     }
     private var zmqJob: Job? = null
     @Volatile private var zmqSocket: Socket? = null
@@ -81,7 +80,13 @@ internal class SensorProbeSession(private val host: RobotBle) {
         host.send(commands.networkInfo(), "PROBE_NETWORK_INFO")
         host.send(commands.perceptionZmq(true), "PROBE_ZMQ_ON")
         zmqUpdate { it.copy(enabled = true, status = tr("Bridge requested: waiting for the robot's IP address", "Pont demandé : attente de l'adresse IP du robot")) }
-        event("sensor_probe_zmq", tr("DDS → ZMQ perception bridge requested ($PERCEPTION_TOPIC → $PERCEPTION_ZMQ_URL)", "Pont perception DDS → ZMQ demandé ($PERCEPTION_TOPIC → $PERCEPTION_ZMQ_URL)"))
+        event(
+            "sensor_probe_zmq",
+            tr(
+                "DDS → ZMQ perception bridge requested ($PERCEPTION_TOPIC → $PERCEPTION_ZMQ_URL)",
+                "Pont perception DDS → ZMQ demandé ($PERCEPTION_TOPIC → $PERCEPTION_ZMQ_URL)",
+            ),
+        )
         zmqJob?.cancel()
         zmqJob = host.viewModelScope.launch { listenPerceptionZmq() }
     }
@@ -93,7 +98,12 @@ internal class SensorProbeSession(private val host: RobotBle) {
         runCatching { zmqSocket?.close() }; zmqSocket = null
         if (sendOff && gatt != null) host.send(commands.perceptionZmq(false), "PROBE_ZMQ_OFF")
         zmqUpdate { it.copy(enabled = false, status = tr("Bridge disabled · ${it.messages} message(s) received", "Pont désactivé · ${it.messages} message(s) reçus")) }
-        event("sensor_probe_zmq", tr("ZMQ perception bridge disabled: ${z.messages} message(s), ${z.bytes} bytes", "Pont perception ZMQ désactivé : ${z.messages} message(s), ${z.bytes} octets"),
+        event(
+            "sensor_probe_zmq",
+            tr(
+                "ZMQ perception bridge disabled: ${z.messages} message(s), ${z.bytes} bytes",
+                "Pont perception ZMQ désactivé : ${z.messages} message(s), ${z.bytes} octets",
+            ),
             mapOf("robotIp" to z.robotIp, "peer" to z.peer, "messages" to z.messages, "bytes" to z.bytes,
                 "minSize" to z.minSize, "maxSize" to z.maxSize, "samples" to z.samples.joinToString(" | ")))
     }
@@ -105,7 +115,14 @@ internal class SensorProbeSession(private val host: RobotBle) {
         while (ip == null && sensorProbe.zmq.enabled) {
             val elapsed = SystemClock.elapsedRealtime() - began
             if (elapsed > 20_000) {
-                zmqUpdate { it.copy(status = tr("Robot IP unknown: toapp_networkinfo_rsp not received (robot without Wi-Fi?)", "IP du robot inconnue : toapp_networkinfo_rsp non reçu (robot sans Wi-Fi ?)")) }
+                zmqUpdate {
+                    it.copy(
+                        status = tr(
+                            "Robot IP unknown: toapp_networkinfo_rsp not received (robot without Wi-Fi?)",
+                            "IP du robot inconnue : toapp_networkinfo_rsp non reçu (robot sans Wi-Fi ?)",
+                        ),
+                    )
+                }
                 event("sensor_probe_zmq", tr("ZMQ bridge: robot IP not received within 20 s", "Pont ZMQ : IP du robot non reçue en 20 s")); return
             }
             if (elapsed > asked * 5_000L && gatt != null) { asked++; host.send(commands.networkInfo(), "PROBE_NETWORK_INFO") }
@@ -113,7 +130,14 @@ internal class SensorProbeSession(private val host: RobotBle) {
             ip = sensorProbe.zmq.robotIp
         }
         if (ip == null) return
-        event("sensor_probe_zmq", tr("ZMQ bridge: robot at $ip, connecting to port $PERCEPTION_ZMQ_PORT", "Pont ZMQ : robot à $ip, connexion au port $PERCEPTION_ZMQ_PORT"), mapOf("network" to sensorProbe.zmq.network))
+        event(
+            "sensor_probe_zmq",
+            tr(
+                "ZMQ bridge: robot at $ip, connecting to port $PERCEPTION_ZMQ_PORT",
+                "Pont ZMQ : robot à $ip, connexion au port $PERCEPTION_ZMQ_PORT",
+            ),
+            mapOf("network" to sensorProbe.zmq.network),
+        )
         var socketType = "SUB"
         var attempt = 0
         while (sensorProbe.zmq.enabled) {
@@ -138,13 +162,34 @@ internal class SensorProbeSession(private val host: RobotBle) {
                 }
                 val wanted = Zmtp.compatible(handshake.peerSocketType)
                 if (wanted != socketType && attempt < 4) {
-                    event("sensor_probe_zmq", tr("ZMQ bridge: the robot is ${handshake.peerSocketType}, reconnecting as $wanted", "Pont ZMQ : le robot est ${handshake.peerSocketType}, reconnexion en $wanted"))
+                    event(
+                        "sensor_probe_zmq",
+                        tr(
+                            "ZMQ bridge: the robot is ${handshake.peerSocketType}, reconnecting as $wanted",
+                            "Pont ZMQ : le robot est ${handshake.peerSocketType}, reconnexion en $wanted",
+                        ),
+                    )
                     socketType = wanted
                     runCatching { socket.close() }
                     continue
                 }
-                zmqUpdate { it.copy(peer = peer, status = tr("Connected to $ip:$PERCEPTION_ZMQ_PORT as $socketType: listening", "Connecté à $ip:$PERCEPTION_ZMQ_PORT en $socketType : en écoute")) }
-                event("sensor_probe_zmq", tr("ZMQ bridge connected to $ip:$PERCEPTION_ZMQ_PORT", "Pont ZMQ connecté à $ip:$PERCEPTION_ZMQ_PORT"), mapOf("peer" to peer, "socketType" to socketType))
+                zmqUpdate {
+                    it.copy(
+                        peer = peer,
+                        status = tr(
+                            "Connected to $ip:$PERCEPTION_ZMQ_PORT as $socketType: listening",
+                            "Connecté à $ip:$PERCEPTION_ZMQ_PORT en $socketType : en écoute",
+                        ),
+                    )
+                }
+                event(
+                    "sensor_probe_zmq",
+                    tr(
+                        "ZMQ bridge connected to $ip:$PERCEPTION_ZMQ_PORT",
+                        "Pont ZMQ connecté à $ip:$PERCEPTION_ZMQ_PORT",
+                    ),
+                    mapOf("peer" to peer, "socketType" to socketType),
+                )
                 while (sensorProbe.zmq.enabled) {
                     val parts = withContext(Dispatchers.IO) { Zmtp.readMessage(input) }
                     recordZmqMessage(parts)
@@ -155,10 +200,24 @@ internal class SensorProbeSession(private val host: RobotBle) {
                 runCatching { socket.close() }
                 if (!sensorProbe.zmq.enabled) return
                 val reason = if (Zmtp.isEnd(e)) tr("connection closed by the robot", "connexion fermée par le robot") else (e.message ?: e.javaClass.simpleName)
-                zmqUpdate { it.copy(status = tr("Port $PERCEPTION_ZMQ_PORT of $ip: $reason (attempt $attempt, retrying in 3 s)", "Port $PERCEPTION_ZMQ_PORT de $ip : $reason (essai $attempt, nouvel essai dans 3 s)")) }
+                zmqUpdate {
+                    it.copy(
+                        status = tr(
+                            "Port $PERCEPTION_ZMQ_PORT of $ip: $reason (attempt $attempt, retrying in 3 s)",
+                            "Port $PERCEPTION_ZMQ_PORT de $ip : $reason (essai $attempt, nouvel essai dans 3 s)",
+                        ),
+                    )
+                }
                 if (attempt == 1 || attempt % 10 == 0) event("sensor_probe_zmq", tr("ZMQ bridge: $reason", "Pont ZMQ : $reason"), mapOf("attempt" to attempt, "ip" to ip))
                 if (attempt >= 60) {
-                    zmqUpdate { it.copy(status = tr("Port $PERCEPTION_ZMQ_PORT of $ip unreachable after 3 min: $reason", "Port $PERCEPTION_ZMQ_PORT de $ip injoignable après 3 min : $reason")) }
+                    zmqUpdate {
+                        it.copy(
+                            status = tr(
+                                "Port $PERCEPTION_ZMQ_PORT of $ip unreachable after 3 min: $reason",
+                                "Port $PERCEPTION_ZMQ_PORT de $ip injoignable après 3 min : $reason",
+                            ),
+                        )
+                    }
                     event("sensor_probe_zmq", tr("ZMQ bridge abandoned after $attempt attempts: $reason", "Pont ZMQ abandonné après $attempt essais : $reason")); return
                 }
                 delay(3_000)
@@ -199,7 +258,11 @@ internal class SensorProbeSession(private val host: RobotBle) {
             "visionStatistics" to snapshot.vision.statistics, "lastVisionPoints" to snapshot.vision.lastPoints,
             "debugReports" to snapshot.debugEntries.joinToString("; ") { "${it.source} ${it.key}=${it.value.take(80)}" },
             "rawArrays" to snapshot.arrays.joinToString("; ") { "${it.name}×${it.count} varie ${it.varying.joinToString(" ")}" },
-            "robotStates" to snapshot.robotStatesLabel, "obstacles" to snapshot.extras.obstacleMessages, "visionState" to snapshot.extras.visionState, "vslam" to snapshot.extras.vslamStatus))
+            "robotStates" to snapshot.robotStatesLabel,
+            "obstacles" to snapshot.extras.obstacleMessages,
+            "visionState" to snapshot.extras.visionState,
+            "vslam" to snapshot.extras.vslamStatus,
+        ))
     }
 
     /**
@@ -212,9 +275,32 @@ internal class SensorProbeSession(private val host: RobotBle) {
         return true
     }
     fun cameraVideo(on: Boolean): Boolean = sendCameraCommand(commands.video(on), if (on) "CAMERA_VIDEO_ON" else "CAMERA_VIDEO_OFF").also {
-        if (it) event("camera", if (on) tr("Camera: publishing requested (vi_switch=1)", "Caméra : publication demandée (vi_switch=1)") else tr("Camera: stop requested (vi_switch=0)", "Caméra : arrêt demandé (vi_switch=0)"))
+        if (it) {
+            event(
+                "camera",
+                if (on) {
+                    tr("Camera: publishing requested (vi_switch=1)", "Caméra : publication demandée (vi_switch=1)")
+                } else {
+                    tr("Camera: stop requested (vi_switch=0)", "Caméra : arrêt demandé (vi_switch=0)")
+                },
+            )
+        }
     }
     fun cameraRefresh(): Boolean = sendCameraCommand(commands.refreshFpv(), "CAMERA_REFRESH_FPV")
+    /** Headlamp on/off through the robot link, then a state read so the map reflects the robot's answer. */
+    fun headlamp(on: Boolean): Boolean =
+        sendCameraCommand(commands.headlamp(on), if (on) "HEADLAMP_ON" else "HEADLAMP_OFF").also { sent ->
+            if (sent) {
+                event(
+                    "headlamp",
+                    if (on) tr("Headlamp: on requested", "Phare : allumage demandé") else tr("Headlamp: off requested", "Phare : extinction demandée"),
+                )
+                sendCameraCommand(commands.headlampRead(), "HEADLAMP_READ")
+            } else {
+                host.status(tr("Headlamp: robot not connected", "Phare : robot non connecté"))
+            }
+        }
+    fun headlampRead(): Boolean = sendCameraCommand(commands.headlampRead(), "HEADLAMP_READ")
     fun cameraEvent(text: String, fields: Map<String, Any?> = emptyMap()) = event("camera", text, fields)
     fun resetSensorProbe() { sensorProbe.reset(); update { it.copy(sensorProbe = sensorProbe.snapshot()) } }
 }

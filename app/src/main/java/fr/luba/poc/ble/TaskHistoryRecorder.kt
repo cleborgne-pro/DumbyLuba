@@ -1,23 +1,20 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
-import android.annotation.SuppressLint
 import android.app.Application
-import android.bluetooth.*
-import android.bluetooth.le.*
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import fr.luba.poc.Clock
 import fr.luba.poc.alerts.*
-import fr.luba.poc.diagnostics.*
 import fr.luba.poc.gateway.GatewayLink
 import fr.luba.poc.history.BlackBox
+import fr.luba.poc.history.BlackBoxCommand
 import fr.luba.poc.history.BlackBoxFrame
+import fr.luba.poc.history.BlackBoxNote
 import fr.luba.poc.history.BlackBoxRecorder
 import fr.luba.poc.history.BlackBoxTrigger
-import fr.luba.poc.history.CoverageBuilder
-import fr.luba.poc.history.CoverageMap
+import fr.luba.poc.history.CoverageRun
 import fr.luba.poc.history.CoverageView
+import fr.luba.poc.history.CumulativeCoverage
 import fr.luba.poc.history.MowingCalibration
 import fr.luba.poc.history.MowingComparison
 import fr.luba.poc.history.MowingForecaster
@@ -40,8 +37,6 @@ import fr.luba.poc.history.TrackSampler
 import fr.luba.poc.history.reasonText
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.*
-import fr.luba.poc.obstacles.*
 import fr.luba.poc.planning.ZoneOrientation
 import fr.luba.poc.planning.ZoneOrientationStore
 import fr.luba.poc.planning.ZoneProgress
@@ -61,18 +56,10 @@ import kotlinx.coroutines.withContext
  * Extracted from [RobotBle] by delegation: the host keeps the shared link and state, this class owns its own
  * state; the forwarders below list what it still reads from the host.
  */
-@SuppressLint("MissingPermission")
 internal class TaskHistoryRecorder(private val host: RobotBle) {
     // Host members used here (forwarders keep the moved code unchanged).
     private fun update(block: (RobotUi) -> RobotUi) = host.update(block)
     private fun event(kind: String, text: String, fields: Map<String, Any?> = emptyMap()) = host.event(kind, text, fields)
-    private var batteryStart: Int?
-        get() = host.campaign.batteryStart
-        set(value) { host.campaign.batteryStart = value }
-    private val blackBox get() = host.blackBox
-    private var bladeMayBeOn
-        get() = host.bladeMayBeOn
-        set(value) { host.bladeMayBeOn = value }
     private val difficulties get() = host.difficulties
     private var gatewayOutageSince
         get() = host.gatewayOutageSince
@@ -81,28 +68,81 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
         get() = host.gatt
         set(value) { host.gatt = value }
     private val handler get() = host.handler
-    private var lastSetpoint: MotionSetpoints.Setpoint?
-        get() = host.lastSetpoint
-        set(value) { host.lastSetpoint = value }
-    private var lastSetpointAt
-        get() = host.lastSetpointAt
-        set(value) { host.lastSetpointAt = value }
     private var positionPrevious
         get() = host.positionPrevious
         set(value) { host.positionPrevious = value }
     private var remoteLegActive
         get() = host.remoteLegActive
         set(value) { host.remoteLegActive = value }
-    private var routeCheckpoint: MissionCheckpoint?
-        get() = host.routes.routeCheckpoint
-        set(value) { host.routes.routeCheckpoint = value }
     private var slideField
         get() = host.slideField
         set(value) { host.slideField = value }
     private val state get() = host.state
-    private var taskEvents: TaskEventRecorder?
-        get() = host.taskEvents
-        set(value) { host.taskEvents = value }
+
+    // Typed journal of the running task (recharges, obstacles, blockages, STOP, link losses…), written with its track.
+    private var taskEvents: TaskEventRecorder? = null
+    // Last speed command written by this phone (raw units) and when (elapsed realtime), for the track samples.
+    private var lastSetpoint: MotionSetpoints.Setpoint? = null
+    private var lastSetpointAt = 0L
+    // Black box: sliding memory of the running task (frames, commands, log events), frozen at each incident.
+    private val blackBox = BlackBoxRecorder()
+
+    internal fun noteLogEvent(kind: String, text: String, fields: Map<String, Any?>) {
+        taskEvents?.let { recorder ->
+            if (kind !in BlackBoxRecorder.NOISY) blackBox.note(BlackBoxNote(Clock.now(), kind, text.take(300)))
+            taskPose().let { (x, y, battery) -> taskEventWrite(recorder.fromLog(kind, text, fields, Clock.now(), x, y, battery)) }
+        }
+    }
+
+    internal fun recordSimulationTransit(engine: MowingSimulation, state: SimState) {
+        event(
+            "simulation_transit",
+            state.phase.label,
+            mapOf(
+                "phase" to state.phase.name,
+                "cycle" to state.cycles,
+                "coveredMeters" to state.covered,
+                "heading" to state.heading,
+                "baseX" to engine.base.x,
+                "baseY" to engine.base.y,
+                "baseHeading" to engine.dockEntryHeading,
+                "finalReturn" to state.completedReturn,
+                "distanceMeters" to state.transit.zipWithNext().sumOf { (a, b) -> a.distance(b) },
+                "batteryPercent" to state.battery,
+                "elapsedSeconds" to state.elapsed,
+                "x" to state.position.x,
+                "y" to state.position.y,
+                "message" to state.log.lastOrNull(),
+                "path" to state.transit.map { mapOf("x" to it.x, "y" to it.y) },
+            ),
+        )
+    }
+
+    internal fun recordMapPreview(preview: Preview) {
+        event(
+            "planned_path_preview",
+            tr("Coverage preview computed, no motor command", "Aperçu de couverture calculé, aucune commande moteur"),
+            mapOf(
+                "zoneIds" to preview.zoneIds,
+                "zoneAngles" to preview.zoneAngles,
+                "mode" to preview.mode.name,
+                "outerLoops" to preview.outerLoops,
+                "noGoLoops" to preview.noGoLoops,
+                "distanceMeters" to preview.meters,
+                "angleDegrees" to preview.angle,
+                "sections" to preview.runs.size,
+                "runs" to preview.runs.map { run -> run.map { mapOf("x" to it.x, "y" to it.y) } },
+            ),
+        )
+    }
+
+    internal fun onCommandWritten(label: String, setpoint: MotionSetpoints.Setpoint?, writtenAt: Long) {
+        if (taskEvents != null) blackBox.command(BlackBoxCommand(Clock.now(), label, setpoint?.linear, setpoint?.angular))
+        if (setpoint != null) {
+            lastSetpoint = setpoint
+            lastSetpointAt = writtenAt
+        }
+    }
     /** Track samples of the running task not written yet (flushed every 300 samples or 10 s). */
     private val trackBuffer = ArrayList<TrackSample>()
 
@@ -175,7 +215,13 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
         historySavedAt = 0L
         update { it.copy(mowingRecord = record) }
         historyPersist(record)
-        event("mowing_history_start", if (resumed) tr("Mowing measurement resumed", "Reprise de la mesure de tonte") else tr("Mowing measurement started", "Mesure de tonte démarrée"),
+        event(
+            "mowing_history_start",
+            if (resumed) {
+                tr("Mowing measurement resumed", "Reprise de la mesure de tonte")
+            } else {
+                tr("Mowing measurement started", "Mesure de tonte démarrée")
+            },
             mapOf("id" to id, "forecastSeconds" to record.forecast.totalSeconds, "forecastRecharges" to record.forecast.recharges,
                 "timeFactor" to record.forecast.timeFactor, "autonomyMinutes" to record.forecast.autonomyMinutes,
                 "chargeMinutes" to record.forecast.chargeMinutes, "calibratedFrom" to record.forecast.calibratedFrom,
@@ -263,7 +309,7 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
             t.chargeState in setOf(1, 2) || phase == RoutePhase.CHARGING -> TrackPhase.CHARGING
             phase == RoutePhase.RETURNING || phase == RoutePhase.ALIGNING -> TrackPhase.RETURN
             phase == RoutePhase.DOCKING -> TrackPhase.DOCKING
-            MowingLiveStats.bladeBits(t.sensorStatus).let { it == 1 || (it == null && bladeMayBeOn) } -> TrackPhase.CUTTING
+            MowingLiveStats.bladeBits(t.sensorStatus).let { it == 1 || (it == null && host.blades.bladeMayBeOn) } -> TrackPhase.CUTTING
             else -> TrackPhase.TRAVEL
         }
     }
@@ -297,63 +343,90 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
         trackBuffer.clear()
     }
 
-    /** End of the current track: last points written; [keep] limits the kept tracks to recent tasks. */
-    private fun trackStop(id: String? = null, keep: List<String>? = null) {
+    /**
+     * End of the current track: last points written; [keep] limits the kept tracks to recent tasks; [complete] when the
+     * task went to the end of its route.
+     */
+    private fun trackStop(id: String? = null, keep: List<String>? = null, complete: Boolean = false) {
         val job = trackJob ?: return
         job.cancel(); trackJob = null; trackSampler = null; taskEvents = null
         if (id != null) trackFlush(id, keep) else trackBuffer.clear()
-        coverageEnd()
+        coverageEnd(complete)
     }
 
-    // Real coverage of the current mowing ([fr.luba.poc.history.CoverageMap]), fed by the track positions and shown on
-    // the map ("Real coverage" layer); the last one stays displayed once the task ends.
-    private var coverageBuilder: CoverageBuilder? = null
+    // Real coverage shown on the map ("Real coverage" layer, [CumulativeCoverage]): accumulated over the mowings of the
+    // map and fed by the track positions of the current mowing; it stays displayed once the mowing ends.
+    private var coverage: CumulativeCoverage? = null
     private var coverageTask: String? = null
+    private var coverageRunning = false
     private var coveragePublishedAt = 0L
 
     private fun coverageBegin(id: String, engine: MowingSimulation, mowing: Boolean) {
-        coverageBuilder = null; coverageTask = null
+        coverageRunning = false
         if (!mowing) return
-        val builder = CoverageBuilder(engine.map, engine.preview.zoneIds)
-        coverageBuilder = builder; coverageTask = id
+        // Same zones: it already holds the previous mowings, and the positions saved before a resume of this one.
+        val known = coverage?.takeIf { it.sameZones(engine.map) }
+        val current = known ?: CumulativeCoverage(engine.map)
+        current.begin(engine.preview.zoneIds)
+        coverage = current; coverageTask = id; coverageRunning = true
         coveragePublish(force = true)
-        // Resume: the positions saved before the interruption are swept too.
+        if (known != null) return
+        // Other map, or first mowing since launch: previous mowings read back, then the positions saved before a resume.
+        val history = state.value.mowingHistory.filter { it.id != id }
         host.viewModelScope.launch {
+            val previous = previousCoverage(engine.map, history)
             val saved = withContext(Dispatchers.IO) { runCatching { trackStore.read(id)?.samples }.getOrNull() }
-            if (saved.isNullOrEmpty() || coverageBuilder !== builder) return@launch
-            builder.addRun(saved)
+            if (coverage !== current) return@launch
+            current.absorb(previous)
+            if (!saved.isNullOrEmpty()) current.addRun(saved)
             coveragePublish(force = true)
         }
     }
 
     private fun coverageAdd(id: String, sample: TrackSample) {
-        if (coverageTask != id) return
-        coverageBuilder?.add(sample) ?: return
+        if (!coverageRunning || coverageTask != id) return
+        coverage?.add(sample) ?: return
         coveragePublish()
     }
 
     /** Snapshot for the map, at most every 2 s while the task runs. */
-    private fun coveragePublish(force: Boolean = false, running: Boolean = true) {
-        val builder = coverageBuilder ?: return
+    private fun coveragePublish(force: Boolean = false) {
+        val current = coverage ?: return
         val id = coverageTask ?: return
         val now = SystemClock.elapsedRealtime()
         if (!force && now - coveragePublishedAt < 2_000) return
         coveragePublishedAt = now
-        RealCoverage.publish(builder.snapshot()?.let { CoverageView(id, it, running) })
+        RealCoverage.publish(current.snapshot()?.let { CoverageView(id, it, coverageRunning, current.taskZones) })
     }
 
-    private fun coverageEnd() {
-        coveragePublish(force = true, running = false)
-        coverageBuilder = null; coverageTask = null
+    /** End of the mowing fed last; [complete] when it went to the end of its route (its zones start afresh next time). */
+    private fun coverageEnd(complete: Boolean) {
+        if (!coverageRunning) return
+        coverage?.end(complete)
+        coverageRunning = false
+        coveragePublish(force = true)
     }
 
-    /** At launch: coverage of the latest mowing with a recorded track, until a new mowing starts. */
+    /** At launch: coverage accumulated by the mowings of the map of the latest mowing, until a mowing starts. */
     internal suspend fun coverageRestore(history: List<MowingRecord>) {
         val last = history.filter { it.kind == TaskKind.MOW && it.finished }.maxByOrNull { it.startedAt } ?: return
-        val coverage = withContext(Dispatchers.Default) {
-            runCatching { trackStore.read(last.id)?.takeIf { it.meta != null }?.let { CoverageMap.of(it) } }.getOrNull()
-        } ?: return
-        handler.post { RealCoverage.restore(CoverageView(last.id, coverage, running = false)) }
+        val map = withContext(Dispatchers.IO) { runCatching { trackStore.read(last.id)?.meta?.map }.getOrNull() } ?: return
+        val restored = previousCoverage(map, history)
+        handler.post {
+            if (coverage != null) return@post
+            coverage = restored; coverageTask = last.id
+            restored.snapshot()?.let { RealCoverage.restore(CoverageView(last.id, it, running = false)) }
+        }
+    }
+
+    /** Coverage left on [map] by the finished mowings of [history] recorded on the same zones, oldest first. */
+    private suspend fun previousCoverage(map: RobotMap, history: List<MowingRecord>): CumulativeCoverage = withContext(Dispatchers.IO) {
+        val runs = history.filter { it.kind == TaskKind.MOW && it.finished }.sortedBy { it.startedAt }.asSequence().mapNotNull { record ->
+            val track = runCatching { trackStore.read(record.id) }.getOrNull()
+            val meta = track?.meta?.takeIf { CumulativeCoverage.sameZones(it.map, map) } ?: return@mapNotNull null
+            CoverageRun(meta.zoneIds, track.samples, record.outcome == MowingOutcome.COMPLETE)
+        }
+        CumulativeCoverage.of(map, runs)
     }
 
     /** Wet grass in the log (mowing start and report): data to recalibrate [fr.luba.poc.weather.GrassWetness.WET_SLIDE_GAIN]. */
@@ -369,7 +442,7 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
         val totals = tracker.sample(SystemClock.elapsedRealtime(), t.battery, t.chargeState in setOf(1, 2))
         val route = state.value.robotRoute
         // Saved progress (any coverage task); otherwise, the share of the route travelled.
-        val done = routeCheckpoint?.doneMeters ?: if (record.kind == TaskKind.MOW) 0.0
+        val done = host.routes.routeCheckpoint?.doneMeters ?: if (record.kind == TaskKind.MOW) 0.0
             else if (route.count > 0) record.cuttingMeters * route.index.coerceIn(0, route.count) / route.count else 0.0
         val next = record.copy(totals = totals, recharges = historyRechargeBase + route.rechargeCycles,
             doneMeters = maxOf(record.doneMeters, done), batteryEnd = t.battery ?: record.batteryEnd)
@@ -401,8 +474,18 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
         historySample()
         val record = requireNotNull(state.value.mowingRecord)
         val done = completed || record.progress >= 0.999
-        val final = record.copy(outcome = if (done) MowingOutcome.COMPLETE else MowingOutcome.INTERRUPTED,
-            reason = if (record.kind != TaskKind.MOW && reason.startsWith(tr("Mowing finished", "Tonte terminée"))) reason.replaceFirst(tr("Mowing finished", "Tonte terminée"), tr("Route finished", "Trajet terminé")) else reason, endedAt = Clock.now(), doneMeters = if (done) record.cuttingMeters else record.doneMeters)
+        val baseReason =
+            if (record.kind != TaskKind.MOW && reason.startsWith(tr("Mowing finished", "Tonte terminée"))) {
+                reason.replaceFirst(tr("Mowing finished", "Tonte terminée"), tr("Route finished", "Trajet terminé"))
+            } else {
+                reason
+            }
+        val final = record.copy(
+            outcome = if (done) MowingOutcome.COMPLETE else MowingOutcome.INTERRUPTED,
+            reason = baseReason,
+            endedAt = Clock.now(),
+            doneMeters = if (done) record.cuttingMeters else record.doneMeters,
+        )
         historyTracker = null
         val mowing = final.kind == TaskKind.MOW
         // Zones mowed at 50 % or more remember their directions for the next "Change every session".
@@ -418,9 +501,14 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
         historyPersist(final)
         taskEvent(TaskEventType.END, final.reason?.let { reasonText(it) } ?: final.outcome.label,
             mapOf("outcome" to final.outcome.name, "progress" to final.progress))
-        trackStop(final.id, TaskTrackStore.kept(state.value.mowingHistory))
+        trackStop(final.id, TaskTrackStore.kept(state.value.mowingHistory), complete = final.outcome == MowingOutcome.COMPLETE)
         val comparison = MowingComparison.of(final)
-        event("mowing_report", tr("${final.kind.label} report: ${final.outcome.label} · ${comparison.durationVerdict} · ${comparison.rechargeVerdict}", "Rapport ${final.kind.label.lowercase()} : ${final.outcome.label} · ${comparison.durationVerdict} · ${comparison.rechargeVerdict}"),
+        event(
+            "mowing_report",
+            tr(
+                "${final.kind.label} report: ${final.outcome.label} · ${comparison.durationVerdict} · ${comparison.rechargeVerdict}",
+                "Rapport ${final.kind.label.lowercase()} : ${final.outcome.label} · ${comparison.durationVerdict} · ${comparison.rechargeVerdict}",
+            ),
             mapOf("id" to final.id, "kind" to final.kind.name, "outcome" to final.outcome.name, "progress" to final.progress,
                 "expectedSeconds" to comparison.expectedSeconds, "actualSeconds" to comparison.actualSeconds,
                 "activeSeconds" to final.totals.activeSeconds, "chargingSeconds" to final.totals.chargingSeconds,
@@ -429,7 +517,10 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
                 "observedTimeFactor" to comparison.observedTimeFactor, "observedAutonomyMinutes" to comparison.observedAutonomyMinutes,
                 "observedChargeMinutes" to comparison.observedChargeMinutes, "trackingLinks" to final.links.joinToString(",") { it.name },
                 "gatewayLegs" to final.gatewayLegs) + wetnessFields())
-        if (done && mowing) host.alerts.alert(AlertKind.MOWING_REPORT, Severity.INFO, "${final.zoneNames.joinToString(", ").ifBlank { tr("Mowing", "Tonte") }} · ${comparison.durationVerdict}")
+        if (done && mowing) {
+            val scope = final.zoneNames.joinToString(", ").ifBlank { tr("Mowing", "Tonte") }
+            host.alerts.alert(AlertKind.MOWING_REPORT, Severity.INFO, "$scope · ${comparison.durationVerdict}")
+        }
     }
 
     /** Details of a history task: report and replay of its track (or closing the details). */
@@ -486,14 +577,32 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
                 write.meta?.let { meta -> if (!trackStore.hasMeta(write.id)) trackStore.writeMeta(write.id, meta) }
                 if (!trackStore.append(write.id, write.samples) && !trackFull) {
                     trackFull = true
-                    handler.post { event("task_track_full", tr("Track size limit reached: further positions of this task are not saved", "Taille maximale de la piste atteinte : les positions suivantes de cette tâche ne sont pas enregistrées")) }
+                    handler.post {
+                        event(
+                            "task_track_full",
+                            tr(
+                                "Track size limit reached: further positions of this task are not saved",
+                                "Taille maximale de la piste atteinte : les positions suivantes de cette tâche ne sont pas enregistrées",
+                            ),
+                        )
+                    }
                 }
                 trackStore.appendEvents(write.id, write.events)
                 write.boxes.forEach { trackStore.appendBox(write.id, it) }
                 // End of a run: raw positions compressed.
                 if (write.seal) trackStore.seal(write.id)
                 write.keep?.let(trackStore::prune)
-            }.onFailure { error -> handler.post { event("task_track_save_failed", tr("Could not save the track: ${error.message}", "Sauvegarde de la piste impossible : ${error.message}")) } }
+            }.onFailure { error ->
+                handler.post {
+                    event(
+                        "task_track_save_failed",
+                        tr(
+                            "Could not save the track: ${error.message}",
+                            "Sauvegarde de la piste impossible : ${error.message}",
+                        ),
+                    )
+                }
+            }
         }
     }
 }

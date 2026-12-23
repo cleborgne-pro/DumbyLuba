@@ -307,7 +307,9 @@ private fun LiveCameraContent(modifier: Modifier, large: Boolean) {
         if (live.streaming && !controller.pageVisible) CameraPlayerView(Modifier.fillMaxSize())
         AnimatedVisibility(phase != LiveCamera.Phase.PLAYER, Modifier.matchParentSize(), enter = fadeIn(), exit = fadeOut(tween(450))) {
             // Stream failure (account connected, robot not on 4G): tapping the view starts a new request.
-            if (phase == LiveCamera.Phase.UNAVAILABLE) CameraUnavailable(live.blocked.ifBlank { tr("Video unavailable · tap to retry", "Vidéo indisponible · toucher pour relancer") }, large,
+            if (phase == LiveCamera.Phase.UNAVAILABLE) CameraUnavailable(
+                live.blocked.ifBlank { tr("Video unavailable · tap to retry", "Vidéo indisponible · toucher pour relancer") },
+                large,
                 onRetry = if (live.eligible) ({ live.retry() }) else null)
             else CameraLoading(large)
         }
@@ -359,7 +361,12 @@ private fun CameraLoading(large: Boolean) {
 /** Stream impossible (account not connected, robot on 4G, failure): icon and short reason. */
 @Composable
 private fun CameraUnavailable(reason: String, large: Boolean, onRetry: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxSize().then(if (onRetry != null) Modifier.clickable(role = Role.Button, onClick = onRetry) else Modifier).background(Brush.verticalGradient(listOf(Color(0xFF1B1F22), Color.Black))).padding(8.dp),
+    val clickModifier = if (onRetry != null) Modifier.clickable(role = Role.Button, onClick = onRetry) else Modifier
+    Column(
+        Modifier.fillMaxSize()
+            .then(clickModifier)
+            .background(Brush.verticalGradient(listOf(Color(0xFF1B1F22), Color.Black)))
+            .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(if (large) 28.dp else 20.dp))
         Spacer(Modifier.height(4.dp))

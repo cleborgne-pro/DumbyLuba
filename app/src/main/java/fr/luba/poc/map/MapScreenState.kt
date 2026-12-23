@@ -27,8 +27,8 @@ import fr.luba.poc.simulation.MissionResume
 import fr.luba.poc.simulation.MowingSimulation
 import fr.luba.poc.simulation.SpeedReason
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 /*
@@ -357,4 +357,8 @@ internal class MapScreenArgs(
     val onSaveCorrections: (List<MapCorrection>) -> Boolean,
     /** Opened from the first-launch assistant ("Explore without a robot"): the demo map is shown at once. */
     val startDemo: Boolean,
+    /** Headlamp switch of the side bar (true = on). */
+    val onHeadlamp: (Boolean) -> Unit,
+    /** Pause of the mowing (link kept), resumed from the resume panel. */
+    val onPause: () -> Unit,
 )

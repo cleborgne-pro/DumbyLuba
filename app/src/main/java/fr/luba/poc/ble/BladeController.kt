@@ -1,20 +1,12 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
-import android.annotation.SuppressLint
-import android.bluetooth.*
-import android.bluetooth.le.*
 import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import fr.luba.poc.Clock
-import fr.luba.poc.alerts.*
 import fr.luba.poc.diagnostics.*
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.*
-import fr.luba.poc.obstacles.*
 import fr.luba.poc.protocol.*
-import fr.luba.poc.simulation.*
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -27,38 +19,10 @@ import kotlinx.coroutines.launch
  * Extracted from [RobotBle] by delegation: the host keeps the shared link and state, this class owns its own
  * state; the forwarders below list what it still reads from the host.
  */
-@SuppressLint("MissingPermission")
 internal class BladeController(private val host: RobotBle) {
     // Host members used here (forwarders keep the moved code unchanged).
     private fun update(block: (RobotUi) -> RobotUi) = host.update(block)
     private fun event(kind: String, text: String, fields: Map<String, Any?> = emptyMap()) = host.event(kind, text, fields)
-    private var bladeDeviceAt
-        get() = host.bladeDeviceAt
-        set(value) { host.bladeDeviceAt = value }
-    private var bladeHeightRequest
-        get() = host.bladeHeightRequest
-        set(value) { host.bladeHeightRequest = value }
-    private var bladeJob: Job?
-        get() = host.bladeJob
-        set(value) { host.bladeJob = value }
-    private var bladeMayBeOn
-        get() = host.bladeMayBeOn
-        set(value) { host.bladeMayBeOn = value }
-    private var bladeOffPending
-        get() = host.bladeOffPending
-        set(value) { host.bladeOffPending = value }
-    private var bladeOffWrittenAt
-        get() = host.bladeOffWrittenAt
-        set(value) { host.bladeOffWrittenAt = value }
-    private var bladeOnObserved
-        get() = host.bladeOnObserved
-        set(value) { host.bladeOnObserved = value }
-    private var bladeStopVerified
-        get() = host.bladeStopVerified
-        set(value) { host.bladeStopVerified = value }
-    private var bladeTestId
-        get() = host.bladeTestId
-        set(value) { host.bladeTestId = value }
     private var closing
         get() = host.closing
         set(value) { host.closing = value }
@@ -71,18 +35,76 @@ internal class BladeController(private val host: RobotBle) {
     private var gatt: RobotLink?
         get() = host.gatt
         set(value) { host.gatt = value }
-    private var heightJob: Job?
-        get() = host.heightJob
-        set(value) { host.heightJob = value }
-    private var heightTarget: Int?
-        get() = host.heightTarget
-        set(value) { host.heightTarget = value }
-    private var heightTestId
-        get() = host.heightTestId
-        set(value) { host.heightTestId = value }
     private val log get() = host.log
     private val queue get() = host.queue
     private val state get() = host.state
+
+    private var bladeJob: Job? = null
+    internal var bladeMayBeOn = false
+    internal var bladeOffPending = false
+    internal var bladeStopVerified = false
+    internal var bladeOffWrittenAt = 0L
+    internal var bladeOnObserved = false
+    internal var bladeTestId = ""
+    internal var bladeDeviceAt = 0L
+    internal var heightTestId = ""
+    private var heightJob: Job? = null
+    internal var heightTarget: Int? = null
+    /** Last height explicitly requested (height setting, blade test, route, navigation), 60 mm until then. */
+    internal var bladeHeightRequest = 60
+
+    /**
+     * Height of the manual-mode commands that must leave the deck where it is (joystick, slow approach, bumper test,
+     * STOP, moves with blades stopped): the one the robot reports, unless a height setting owns the deck ([HoldHeight],
+     * DumbyLuba#2).
+     */
+    internal fun holdHeightMm(): Int = HoldHeight.mm(
+        state.value.telemetry,
+        bladeHeightRequest,
+        state.value.cutHeights,
+        adjusting = heightTarget != null || heightJob != null || bladeMayBeOn || bladeOffPending ||
+            state.value.bladeTestActive || state.value.heightSequence.running ||
+            state.value.robotRoute.running || state.value.navTest.running,
+    )
+
+    internal fun onConnectReset() {
+        bladeStopVerified = false
+        bladeOffWrittenAt = 0L
+        bladeDeviceAt = 0L
+    }
+
+    internal fun onBladesOffWritten(now: Long) {
+        bladeOffWrittenAt = now
+        update { it.copy(bladeStatus = tr("Blades OFF written; wait for a fresh OFF state from the robot", "Lames OFF écrites ; attendre un état OFF frais du robot")) }
+    }
+
+    internal fun cancelForStop(reason: String) {
+        bladeJob?.cancel(); bladeJob = null
+        update { it.copy(bladeTestActive = false) }
+        if (bladeTestId.isNotBlank()) recordBladeResult("INTERRUPTED_OFF_UNCONFIRMED", reason)
+        stopHeightSequence(reason)
+        abortBladeHeight(reason)
+    }
+
+    internal fun cancelOnRelease() {
+        bladeJob?.cancel(); bladeJob = null
+        update { it.copy(bladeTestActive = false) }
+        if (bladeTestId.isNotBlank()) {
+            recordBladeResult(
+                "LINK_CLOSED_OFF_UNCONFIRMED",
+                tr("Link closed; physical stop required if in doubt", "Liaison fermée ; arrêt physique requis si doute"),
+            )
+        }
+        stopHeightSequence(tr("Link closed", "Liaison fermée"))
+        abortBladeHeight(tr("Link closed", "Liaison fermée"))
+        bladeMayBeOn = false; bladeOffPending = false; bladeStopVerified = false
+    }
+
+    internal fun shouldSendBladesOffOnStop(bumperManualMode: Boolean, now: Long): Boolean {
+        val trialBlades = ModelTrial.testAllowed(state.value.selected?.name, now) &&
+            state.value.telemetry.sensorStatus?.let { ((it shr 9) and 7) != 0 } == true
+        return bumperManualMode || bladeMayBeOn || trialBlades
+    }
 
     private var bladeOffGeneration = 0L
     private var bladeTestStarted = 0L
@@ -94,7 +116,7 @@ internal class BladeController(private val host: RobotBle) {
     private var heightSequenceJob: Job? = null
     /** [modelAllowed]: model check of the blade test, which a model trial opens (height adjustments keep the validated model). */
     private fun bladeGuard(heightMm: Int, modelAllowed: Boolean = ModelSupport.motionValidated(state.value.selected?.name)) {
-        check(!state.value.robotRoute.running && !state.value.mowing.active) { tr("Finish the mowing mission first", "Terminer la mission de tonte") }
+        check(!state.value.robotRoute.running) { tr("Finish the mowing mission first", "Terminer la mission de tonte") }
         check(!state.value.taskStopPending && gatt != null && state.value.ready && !closing && log.healthy) { tr("BLE / log not ready", "BLE / journal non prêt") }
         check(!state.value.navTest.running) { tr("Finish the random walk before this cutting test", "Terminer la marche aléatoire avant cet essai de coupe") }
         check(!state.value.teach.running) { tr("Finish the obstacle learning before this cutting test", "Terminer l'apprentissage d'obstacle avant cet essai de coupe") }
@@ -117,16 +139,35 @@ internal class BladeController(private val host: RobotBle) {
         try {
             require(timeoutMs in 10_000..120_000) { tr("Timeout out of range", "Délai d'attente hors plage") }
             bladeGuard(mm)
-            check(!bladeMayBeOn && !state.value.bladeTestActive && heightTarget == null && heightJob == null) { tr("Another cutting test is still active", "Autre test de coupe encore actif") }
+            check(!bladeMayBeOn && !state.value.bladeTestActive && heightTarget == null && heightJob == null) {
+                tr("Another cutting test is still active", "Autre test de coupe encore actif")
+            }
             bladeHeightRequest = mm; heightTarget = mm; heightStarted = SystemClock.elapsedRealtime()
             heightTestId = UUID.randomUUID().toString()
-            update { it.copy(bladeHeightPending = true, bladeStatus = tr("Height $mm mm: switching to manual mowing mode, blades stopped", "Hauteur $mm mm : passage en mode tonte manuelle, lames arrêtées")) }
+            update {
+                it.copy(
+                    bladeHeightPending = true,
+                    bladeStatus = tr(
+                        "Height $mm mm: switching to manual mowing mode, blades stopped",
+                        "Hauteur $mm mm : passage en mode tonte manuelle, lames arrêtées",
+                    ),
+                )
+            }
             event("blade_height_requested", tr("Height adjustment", "Réglage hauteur"), mapOf("testId" to heightTestId, "targetMm" to mm,
                 "fromMm" to state.value.telemetry.bladeHeightMm, "sequence" to "manual_mode_off_blades_then_driver_height"))
-            persistBladeHeight("RUNNING", tr("Manual mowing mode, blades OFF, with the requested height; waiting for the robot's response", "Mode tonte manuelle lames OFF avec la hauteur demandée ; attente du retour robot"))
+            persistBladeHeight(
+                "RUNNING",
+                tr(
+                    "Manual mowing mode, blades OFF, with the requested height; waiting for the robot's response",
+                    "Mode tonte manuelle lames OFF avec la hauteur demandée ; attente du retour robot",
+                ),
+            )
             val id = heightTestId
             heightJob = host.viewModelScope.launch { runBladeHeight(id, mm, timeoutMs) }
-        } catch (error: Exception) { update { it.copy(bladeStatus = tr("Height refused: ${error.message}", "Hauteur refusée : ${error.message}")) }; event("blade_test_refused", error.message ?: tr("Height refused", "Hauteur refusée")) }
+        } catch (error: Exception) {
+            update { it.copy(bladeStatus = tr("Height refused: ${error.message}", "Hauteur refusée : ${error.message}")) }
+            event("blade_test_refused", error.message ?: tr("Height refused", "Hauteur refusée"))
+        }
     }
 
     private suspend fun runBladeHeight(id: String, mm: Int, timeoutMs: Long) {
@@ -141,14 +182,47 @@ internal class BladeController(private val host: RobotBle) {
                 val t = state.value.telemetry
                 if (HeightSequence.reached(t, mm, since)) break
                 val now = SystemClock.elapsedRealtime()
-                if (now >= deadline) { failure = tr("Height $mm mm not reported within ${timeoutMs/1000} s (report ${t.bladeHeightMm ?: "—"} mm)", "Hauteur $mm mm non rapportée en ${timeoutMs/1000} s (rapport ${t.bladeHeightMm ?: "—"} mm)"); break }
+                if (now >= deadline) {
+                    failure = tr(
+                        "Height $mm mm not reported within ${timeoutMs / 1000} s (report ${t.bladeHeightMm ?: "—"} mm)",
+                        "Hauteur $mm mm non rapportée en ${timeoutMs / 1000} s (rapport ${t.bladeHeightMm ?: "—"} mm)",
+                    )
+                    break
+                }
                 if (t.robotState == 20) {
-                    if (!modeObserved) { modeObserved = true; event("blade_height_mode", tr("Manual mowing mode (20) observed, blades OFF", "Mode tonte manuelle (20) observé, lames OFF"), mapOf("testId" to id)) }
+                    if (!modeObserved) {
+                        modeObserved = true
+                        event(
+                            "blade_height_mode",
+                            tr("Manual mowing mode (20) observed, blades OFF", "Mode tonte manuelle (20) observé, lames OFF"),
+                            mapOf("testId" to id),
+                        )
+                    }
                     if (!driverSent) { host.send(commands.bladeHeight(mm), "BLADE_HEIGHT $mm mm"); driverSent = true }
-                    val moving = if (t.heightMoving == true) tr(" · deck moving towards ${t.heightTargetMm ?: "—"} mm", " · plateau en mouvement vers ${t.heightTargetMm ?: "—"} mm") else ""
-                    update { it.copy(bladeStatus = tr("Height $mm mm requested · ${t.bladeHeightMm ?: "—"} mm reported$moving", "Hauteur $mm mm demandée · ${t.bladeHeightMm ?: "—"} mm rapportés$moving")) }
+                    val moving =
+                        if (t.heightMoving == true) {
+                            tr(
+                                " · deck moving towards ${t.heightTargetMm ?: "—"} mm",
+                                " · plateau en mouvement vers ${t.heightTargetMm ?: "—"} mm",
+                            )
+                        } else {
+                            ""
+                        }
+                    update {
+                        it.copy(
+                            bladeStatus = tr(
+                                "Height $mm mm requested · ${t.bladeHeightMm ?: "—"} mm reported$moving",
+                                "Hauteur $mm mm demandée · ${t.bladeHeightMm ?: "—"} mm rapportés$moving",
+                            ),
+                        )
+                    }
                 } else {
-                    check(modeObserved || now - began < 6000) { tr("Manual mowing mode not confirmed (state ${t.robotState ?: "—"}): height not applied", "Mode tonte manuelle non confirmé (état ${t.robotState ?: "—"}) : hauteur non appliquée") }
+                    check(modeObserved || now - began < 6000) {
+                        tr(
+                            "Manual mowing mode not confirmed (state ${t.robotState ?: "—"}): height not applied",
+                            "Mode tonte manuelle non confirmé (état ${t.robotState ?: "—"}) : hauteur non appliquée",
+                        )
+                    }
                     // Re-send if the mode is not (or no longer) active: same command, blades still OFF.
                     if (now - modeAt >= 2000) { heightModeSent = true; host.send(commands.manualMow(1, 0, mm), "BLADE_HEIGHT_MODE $mm mm"); modeAt = now }
                 }
@@ -174,8 +248,20 @@ internal class BladeController(private val host: RobotBle) {
         val seconds = "%.1f".format((reportedAt - began) / 1000.0)
         when {
             failure != null -> recordHeightResult("UNCONFIRMED", failure)
-            reverted != null -> recordHeightResult("REVERTED", tr("Height $mm mm reached in $seconds s, then back to $reverted mm on leaving manual mode", "Hauteur $mm mm atteinte en $seconds s, puis retour vers $reverted mm à la sortie du mode manuel"))
-            else -> recordHeightResult("REPORTED", tr("Height $mm mm reported by the robot in $seconds s; kept after leaving manual mode", "Hauteur $mm mm rapportée par le robot en $seconds s ; conservée après la sortie du mode manuel"))
+            reverted != null -> recordHeightResult(
+                "REVERTED",
+                tr(
+                    "Height $mm mm reached in $seconds s, then back to $reverted mm on leaving manual mode",
+                    "Hauteur $mm mm atteinte en $seconds s, puis retour vers $reverted mm à la sortie du mode manuel",
+                ),
+            )
+            else -> recordHeightResult(
+                "REPORTED",
+                tr(
+                    "Height $mm mm reported by the robot in $seconds s; kept after leaving manual mode",
+                    "Hauteur $mm mm rapportée par le robot en $seconds s ; conservée après la sortie du mode manuel",
+                ),
+            )
         }
     }
 
@@ -196,9 +282,19 @@ internal class BladeController(private val host: RobotBle) {
     }
     /** Checks the OFF path before any ON; no implicit activation. */
     fun prepareBladeStop(heightMm: Int) {
-        if (state.value.mowing.active) return
-        if (heightTarget != null) { update { it.copy(bladeStatus = tr("Height pending: cancel the wait or wait for its result before checking OFF", "Hauteur en attente : annuler l’attente ou attendre son résultat avant de vérifier OFF")) }; return }
-        if (!state.value.ready || closing || state.value.teach.running || state.value.campaign.running || state.value.bladeTestActive || state.value.navTest.running || heightTarget != null) return
+        if (heightTarget != null) {
+            update {
+                it.copy(
+                    bladeStatus = tr(
+                        "Height pending: cancel the wait or wait for its result before checking OFF",
+                        "Hauteur en attente : annuler l’attente ou attendre son résultat avant de vérifier OFF",
+                    ),
+                )
+            }
+            return
+        }
+        val ui = state.value
+        if (!ui.ready || closing || ui.teach.running || ui.campaign.running || ui.bladeTestActive || ui.navTest.running || heightTarget != null) return
         if (!ModelTrial.testAllowed(state.value.selected?.name, SystemClock.elapsedRealtime())) return
         bladeHeightRequest = state.value.cutHeights.clamp(heightMm)
         bladeStopVerified = false; bladeOffWrittenAt = 0; bladeOffPending = true; bladeMayBeOn = true
@@ -214,20 +310,42 @@ internal class BladeController(private val host: RobotBle) {
         if (state.value.mapLoading) { host.status(tr("Wait for the map reading", "Attendre la lecture de carte")); return }
         try {
             bladeGuard(heightMm, ModelTrial.testAllowed(state.value.selected?.name, SystemClock.elapsedRealtime()))
-            check(bladeStopVerified && !bladeMayBeOn && !bladeOffPending) { tr("Check OFF, then wait for an OFF state received after the write", "Vérifier OFF puis attendre un état OFF reçu après l’écriture") }
-            check(heightTarget == null && !state.value.bladeTestActive && current == null && queue.isEmpty()) { tr("Wait for the BLE / height operations to finish", "Attendre la fin des opérations BLE / hauteur") }
+            check(bladeStopVerified && !bladeMayBeOn && !bladeOffPending) {
+                tr("Check OFF, then wait for an OFF state received after the write", "Vérifier OFF puis attendre un état OFF reçu après l’écriture")
+            }
+            check(heightTarget == null && !state.value.bladeTestActive && current == null && queue.isEmpty()) {
+                tr("Wait for the BLE / height operations to finish", "Attendre la fin des opérations BLE / hauteur")
+            }
             bladeHeightRequest = heightMm
             bladeTestId = UUID.randomUUID().toString(); bladeTestStarted = SystemClock.elapsedRealtime(); bladeOnObserved = false
             bladeStopVerified = false; bladeMayBeOn = true; bladeOffWrittenAt = 0
             bladeModeObserved = false; bladeAltUsed = useKnifeControl
-            update { it.copy(bladeTestActive = true, bladeStatus = tr("Manual test: manual mowing mode, then disc start (10 s max)", "Essai manuel : mode tonte manuelle puis démarrage des disques (10 s max)")) }
+            update {
+                it.copy(
+                    bladeTestActive = true,
+                    bladeStatus = tr(
+                        "Manual test: manual mowing mode, then disc start (10 s max)",
+                        "Essai manuel : mode tonte manuelle puis démarrage des disques (10 s max)",
+                    ),
+                )
+            }
             event("blade_rotation_requested", tr("Supervised activation", "Activation supervisée"), mapOf("testId" to bladeTestId, "heightMm" to heightMm,
                 "maxSoftwareDurationMs" to 10000, "sequence" to "mode_then_disc_keepalive",
                 "alternativeKnifeControl" to useKnifeControl))
-            persistBladeRotation("RUNNING", tr("Sequence: manual mowing mode, then discs with keep-alive${if (useKnifeControl) " (alternative SysKnifeControl)" else ""}", "Séquence : mode tonte manuelle puis disques avec maintien${if (useKnifeControl) " (alternative SysKnifeControl)" else ""}"))
+            val knifeSuffix = if (useKnifeControl) " (alternative SysKnifeControl)" else ""
+            persistBladeRotation(
+                "RUNNING",
+                tr(
+                    "Sequence: manual mowing mode, then discs with keep-alive$knifeSuffix",
+                    "Séquence : mode tonte manuelle puis disques avec maintien$knifeSuffix",
+                ),
+            )
             host.send(commands.cutterQuery(), "BLADE_CUTTER_QUERY")
             bladeJob = host.viewModelScope.launch { runBladeStart(heightMm, useKnifeControl) }
-        } catch (error: Exception) { update { it.copy(bladeStatus = tr("Rotation refused: ${error.message}", "Rotation refusée : ${error.message}")) }; event("blade_test_refused", error.message ?: tr("Rotation refused", "Rotation refusée")) }
+        } catch (error: Exception) {
+            update { it.copy(bladeStatus = tr("Rotation refused: ${error.message}", "Rotation refusée : ${error.message}")) }
+            event("blade_test_refused", error.message ?: tr("Rotation refused", "Rotation refusée"))
+        }
     }
 
     private suspend fun runBladeStart(heightMm: Int, useKnifeControl: Boolean) {
@@ -239,10 +357,24 @@ internal class BladeController(private val host: RobotBle) {
                 check(log.healthy && state.value.ready && !closing) { tr("BLE / log unavailable", "BLE / journal indisponible") }
                 if (state.value.telemetry.robotState == 20) { bladeModeObserved = true; break }
             }
-            event("blade_mode_check", if (bladeModeObserved) tr("MODE_MANUAL_MOWING (20) observed", "MODE_MANUAL_MOWING (20) observé") else tr("Mode 20 not observed within 2 s", "Mode 20 non observé en 2 s"),
+            event(
+                "blade_mode_check",
+                if (bladeModeObserved) {
+                    tr("MODE_MANUAL_MOWING (20) observed", "MODE_MANUAL_MOWING (20) observé")
+                } else {
+                    tr("Mode 20 not observed within 2 s", "Mode 20 non observé en 2 s")
+                },
                 mapOf("observed" to bladeModeObserved, "robotState" to state.value.telemetry.robotState))
-            update { it.copy(bladeStatus = if (bladeModeObserved) tr("Manual mowing mode active — disc start requested", "Mode tonte manuelle actif — demande de démarrage des disques")
-                else tr("Mode 20 not confirmed — activation refused", "Mode 20 non confirmé — activation refusée")) }
+            update {
+                it.copy(
+                    bladeStatus =
+                        if (bladeModeObserved) {
+                            tr("Manual mowing mode active — disc start requested", "Mode tonte manuelle actif — demande de démarrage des disques")
+                        } else {
+                            tr("Mode 20 not confirmed — activation refused", "Mode 20 non confirmé — activation refusée")
+                        },
+                )
+            }
             check(bladeModeObserved) { tr("Manual mode not confirmed: no disc activation", "Mode manuel non confirmé : aucune activation des disques") }
             val end = bladeTestStarted + 10000
             while (SystemClock.elapsedRealtime() < end && state.value.bladeTestActive) {
@@ -277,8 +409,7 @@ internal class BladeController(private val host: RobotBle) {
             if (bladeTestId.isNotBlank()) recordBladeResult("OFF_UNCONFIRMED", tr("Link unavailable", "Liaison indisponible"))
             return
         }
-        val continuation = (current as? RobotBle.Operation.Write)?.let { active -> queue.filterIsInstance<RobotBle.Operation.Write>().filter { it.batch == active.batch } }.orEmpty()
-        queue.clear(); queue.addAll(continuation)
+        host.purgeQueuedCommands()
         host.send(commands.manualBlades(false, bladeHeightRequest), "BLADES_OFF")
         if (bladeAltUsed) host.send(commands.knifeControl(false), "BLADES_OFF_ALT_KNIFE")
         host.send(commands.stop(), "BLADE_TEST_ZERO linear=0 angular=0")
@@ -286,7 +417,12 @@ internal class BladeController(private val host: RobotBle) {
         host.viewModelScope.launch {
             delay(5000)
             if (gatt === connection && bladeOffPending && bladeOffGeneration == generation) {
-                if (bladeTestId.isNotBlank()) recordBladeResult("OFF_UNCONFIRMED", tr("No fresh OFF state within 5 s after the command", "Pas d’état OFF frais après la commande dans les 5 s"))
+                if (bladeTestId.isNotBlank()) {
+                    recordBladeResult(
+                        "OFF_UNCONFIRMED",
+                        tr("No fresh OFF state within 5 s after the command", "Pas d’état OFF frais après la commande dans les 5 s"),
+                    )
+                }
                 update { it.copy(bladeStatus = tr("Blade stop not confirmed; use the physical stop", "Arrêt lames non confirmé ; utiliser l’arrêt physique")) }
                 host.requestStop(true, tr("Blade OFF not confirmed", "OFF lames non confirmé"))
             }
@@ -302,8 +438,15 @@ internal class BladeController(private val host: RobotBle) {
             "cutterRpmLatest" to state.value.telemetry.cutterRpm))
     }
     internal fun recordBladeResult(outcome: String, detail: String) {
-        val observed = tr("$detail · manual mowing mode ${if (bladeModeObserved) "observed" else "not observed"}", "$detail · mode tonte manuelle ${if (bladeModeObserved) "observé" else "non observé"}") +
-            tr(" · disc ${if (bladeOnObserved) "ON observed" else "never ON"} · RPM ${state.value.telemetry.cutterRpm ?: "—"}", " · disque ${if (bladeOnObserved) "ON observé" else "jamais ON"} · RPM ${state.value.telemetry.cutterRpm ?: "—"}") +
+        val rpm = state.value.telemetry.cutterRpm ?: "—"
+        val observed = tr(
+            "$detail · manual mowing mode ${if (bladeModeObserved) "observed" else "not observed"}",
+            "$detail · mode tonte manuelle ${if (bladeModeObserved) "observé" else "non observé"}",
+        ) +
+            tr(
+                " · disc ${if (bladeOnObserved) "ON observed" else "never ON"} · RPM $rpm",
+                " · disque ${if (bladeOnObserved) "ON observé" else "jamais ON"} · RPM $rpm",
+            ) +
             " · knife_status ${state.value.telemetry.knifeStatus ?: "—"}"
         persistBladeRotation(outcome, observed)
         val result = TestResult(bladeTestId, tr("Supervised blade rotation", "Rotation lames supervisée"), outcome, SystemClock.elapsedRealtime() - bladeTestStarted, observed)
@@ -316,7 +459,10 @@ internal class BladeController(private val host: RobotBle) {
         log.report(heightTestId, mapOf("id" to heightTestId, "kind" to "blade_height", "outcome" to outcome,
             "step" to "Hauteur manuelle", "detail" to detail, "targetMm" to heightTarget,
             "reportedMm" to state.value.telemetry.bladeHeightMm,
-            "driverHeightMm" to state.value.telemetry.driverHeightMm, "workHeightMm" to state.value.telemetry.workHeightMm, "elapsedMs" to SystemClock.elapsedRealtime() - heightStarted))
+            "driverHeightMm" to state.value.telemetry.driverHeightMm,
+            "workHeightMm" to state.value.telemetry.workHeightMm,
+            "elapsedMs" to SystemClock.elapsedRealtime() - heightStarted,
+        ))
     }
     private fun recordHeightResult(outcome: String, detail: String) {
         persistBladeHeight(outcome, detail)
@@ -349,19 +495,39 @@ internal class BladeController(private val host: RobotBle) {
             heightSequenceJob = host.viewModelScope.launch {
                 var failure: String? = null
                 for ((index, mm) in targets.withIndex()) {
-                    update { it.copy(heightSequence = it.heightSequence.copy(index = index, status = tr("Step ${index+1}/${targets.size}: $mm mm requested", "Étape ${index+1}/${targets.size} : $mm mm demandés"))) }
+                    update {
+                        it.copy(
+                            heightSequence = it.heightSequence.copy(
+                                index = index,
+                                status = tr(
+                                    "Step ${index + 1}/${targets.size}: $mm mm requested",
+                                    "Étape ${index + 1}/${targets.size} : $mm mm demandés",
+                                ),
+                            ),
+                        )
+                    }
                     val from = state.value.telemetry.bladeHeightMm
                     setBladeHeight(mm, HeightSequence.timeoutMs(from, mm))
                     val id = heightTestId
                     if (heightTarget != mm || id.isBlank()) { failure = state.value.bladeStatus; break }
                     while (heightTarget != null && heightTestId == id) delay(200)
                     val result = state.value.bladeResults.lastOrNull { it.id == id }
-                    if (result?.outcome != "REPORTED") { failure = tr("Step ${index+1}: ${result?.detail ?: "no result"}", "Étape ${index+1} : ${result?.detail ?: "résultat absent"}"); break }
+                    if (result?.outcome != "REPORTED") {
+                        failure = tr(
+                            "Step ${index + 1}: ${result?.detail ?: "no result"}",
+                            "Étape ${index + 1} : ${result?.detail ?: "résultat absent"}",
+                        )
+                        break
+                    }
                     if (index < targets.size - 1) delay(1500)
                 }
                 val elapsed = SystemClock.elapsedRealtime() - began
                 val outcome = if (failure == null) "PASS" else "FAILED"
-                val detail = failure ?: tr("${targets.size} setpoints reported by the robot · ${startMm ?: "—"} → ${state.value.telemetry.bladeHeightMm ?: "—"} mm", "${targets.size} consignes rapportées par le robot · ${startMm ?: "—"} → ${state.value.telemetry.bladeHeightMm ?: "—"} mm")
+                val endMm = state.value.telemetry.bladeHeightMm ?: "—"
+                val detail = failure ?: tr(
+                    "${targets.size} setpoints reported by the robot · ${startMm ?: "—"} → $endMm mm",
+                    "${targets.size} consignes rapportées par le robot · ${startMm ?: "—"} → $endMm mm",
+                )
                 val result = TestResult(UUID.randomUUID().toString(), "Séquence hauteur ${targets.joinToString(" → ")} mm", outcome, elapsed, detail)
                 update { it.copy(heightSequence = it.heightSequence.copy(running = false, status = detail), bladeResults = it.bladeResults + result) }
                 event("blade_height_sequence_result", detail, host.campaign.resultFields(result))
@@ -384,7 +550,14 @@ internal class BladeController(private val host: RobotBle) {
     }
 
     fun recordHeightObservation(moved: Boolean) {
-        val detail = if (moved) tr("Deck raising / lowering observed; exact height not measured", "Montée / descente des plateaux observée ; hauteur exacte non mesurée") else tr("No deck movement observed", "Aucun mouvement des plateaux observé")
+        val detail = if (moved) {
+            tr(
+                "Deck raising / lowering observed; exact height not measured",
+                "Montée / descente des plateaux observée ; hauteur exacte non mesurée",
+            )
+        } else {
+            tr("No deck movement observed", "Aucun mouvement des plateaux observé")
+        }
         val result = TestResult(UUID.randomUUID().toString(), "Observation hauteur $bladeHeightRequest mm", "MANUAL_OBSERVATION", 0, detail)
         update { it.copy(bladeResults = it.bladeResults + result) }
         event("blade_height_observation", detail, host.campaign.resultFields(result) + mapOf("requestedMm" to bladeHeightRequest))

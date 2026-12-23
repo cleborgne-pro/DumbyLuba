@@ -102,8 +102,14 @@ fun NotificationsDialog(alerts: NotificationUi, onDismiss: () -> Unit, onTest: (
 @Composable
 private fun NotificationFeed(alerts: NotificationUi, seenAt: Long, now: Long, onSettings: () -> Unit) {
     if (!alerts.enabled) {
-        StatusNote(if (alerts.permission) tr("Some alert levels are turned off in Android", "Certains niveaux d'alerte sont coupés dans Android") else tr("Notifications blocked: alerts stay visible here", "Notifications bloquées : les alertes restent visibles ici"),
-            tone = NoteTone.WARNING)
+        StatusNote(
+            if (alerts.permission) {
+                tr("Some alert levels are turned off in Android", "Certains niveaux d'alerte sont coupés dans Android")
+            } else {
+                tr("Notifications blocked: alerts stay visible here", "Notifications bloquées : les alertes restent visibles ici")
+            },
+            tone = NoteTone.WARNING,
+        )
         if (!alerts.permission) SecondaryPillButton(tr("Allow notifications", "Autoriser les notifications"), onSettings, Modifier.fillMaxWidth())
     }
     alerts.problem?.let { StatusNote(it, tone = NoteTone.DANGER) }
@@ -112,7 +118,9 @@ private fun NotificationFeed(alerts: NotificationUi, seenAt: Long, now: Long, on
             verticalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MammotionColors.TextTertiary, modifier = Modifier.size(36.dp))
             Text(tr("No notifications", "Aucune notification"), style = MaterialTheme.typography.titleMedium)
-            Text(tr("Robot alerts will appear here, most recent at the top.", "Les alertes du robot apparaîtront ici, la plus récente en haut."), style = MaterialTheme.typography.bodySmall,
+            Text(
+                tr("Robot alerts will appear here, most recent at the top.", "Les alertes du robot apparaîtront ici, la plus récente en haut."),
+                style = MaterialTheme.typography.bodySmall,
                 color = MammotionColors.TextSecondary, textAlign = TextAlign.Center)
         }
         return
@@ -129,7 +137,12 @@ private fun NotificationFeed(alerts: NotificationUi, seenAt: Long, now: Long, on
             }
         }
     }
-    InfoNote(tr("The last ${AlertJournal.MAX_ENTRIES} notifications are kept on this phone. Tap a notification for its details.", "Les ${AlertJournal.MAX_ENTRIES} dernières notifications sont conservées sur ce téléphone. Touchez une notification pour son détail."))
+    InfoNote(
+        tr(
+            "The last ${AlertJournal.MAX_ENTRIES} notifications are kept on this phone. Tap a notification for its details.",
+            "Les ${AlertJournal.MAX_ENTRIES} dernières notifications sont conservées sur ce téléphone. Touchez une notification pour son détail.",
+        ),
+    )
 }
 
 /** Notification row: level badge, title, time, robot and reason; expanded: state, battery, position and action. */
@@ -186,7 +199,11 @@ private fun NotificationSettings(alerts: NotificationUi, onTest: (Severity) -> U
             else -> tr("Notifications blocked", "Notifications bloquées")
         }, tone = if (alerts.enabled) NoteTone.SUCCESS else NoteTone.WARNING)
         alerts.problem?.let { StatusNote(it, tone = NoteTone.DANGER) }
-        SecondaryPillButton(if (alerts.permission) tr("Android settings", "Réglages Android") else tr("Allow notifications", "Autoriser les notifications"), onSettings, Modifier.fillMaxWidth())
+        SecondaryPillButton(
+            if (alerts.permission) tr("Android settings", "Réglages Android") else tr("Allow notifications", "Autoriser les notifications"),
+            onSettings,
+            Modifier.fillMaxWidth(),
+        )
     }
     SettingsGroup(title = tr("Alert levels", "Niveaux d'alerte")) {
         Severity.entries.reversed().forEach { level ->

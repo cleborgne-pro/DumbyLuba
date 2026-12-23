@@ -134,12 +134,20 @@ class ZamboniOrderTest {
     }
 
     @Test fun largeCellStaysUnderTheStateCapAndIsFast() {
-        val start = System.nanoTime()
-        val order = ZamboniOrder.order(ladder(400, 0.1), 0.1, radius, { it }, { _, p -> p }, synthetic(0.1, TurnOrder.step(0.1, radius)))
-        val seconds = (System.nanoTime() - start) / 1e9
-        assertNotNull(order)
-        println("ZAMBONI order 400 passes at 10 cm (W=${ZamboniOrder.window(0.1, radius)}): %.2f s".format(seconds))
-        assertTrue("%.2f s".format(seconds), seconds < 10)
+        fun seconds(passes: Int): Double {
+            val start = System.nanoTime()
+            assertNotNull(ZamboniOrder.order(ladder(passes, 0.1), 0.1, radius, { it }, { _, p -> p }, synthetic(0.1, TurnOrder.step(0.1, radius))))
+            return (System.nanoTime() - start) / 1e9
+        }
+        seconds(100)   // warm-up
+        // Best of two: a burst of load from another process during one run does not count.
+        val small = minOf(seconds(100), seconds(100))
+        val large = minOf(seconds(400), seconds(400))
+        println("ZAMBONI order at 10 cm (W=${ZamboniOrder.window(0.1, radius)}): 100 passes %.2f s, 400 passes %.2f s (×%.1f)".format(small, large, large / small))
+        // The state cap keeps the search linear in the passes: ×4 for four times as many. Compared with the run of 100 passes
+        // in the same JVM rather than with a fixed time (1.3 s alone, 15.5 s on a loaded machine on 2026-10-31); a search
+        // without the cap grows at least quadratically (×16).
+        assertTrue("400 passes ×%.1f the time of 100".format(large / small), large < 10 * small)
     }
 
     @Test fun ladderIsTheRegularCheckOfTheLawnFriendlyOrder() {

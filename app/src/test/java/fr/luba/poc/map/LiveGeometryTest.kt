@@ -1,6 +1,8 @@
 package fr.luba.poc.map
 
 import androidx.compose.ui.geometry.Size
+import fr.luba.poc.simulation.MissionTrail
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -101,5 +103,20 @@ class LiveGeometryTest {
         val geometry = LiveGeometry()
         geometry.begin(listOf(Point(Double.NaN, Double.NaN)), size)
         geometry.surface(map, emptySet())
+    }
+
+    @Test fun traceBreaksSplitSegmentsAndKeepCachedPath() {
+        val geometry = LiveGeometry()
+        val broken = listOf(Point(1.0, 1.0), Point(3.0, 1.0), MissionTrail.BREAK, Point(6.0, 6.0), Point(8.0, 6.0))
+        val continuous = listOf(Point(1.0, 1.0), Point(3.0, 1.0), Point(6.0, 6.0), Point(8.0, 6.0))
+        geometry.begin(frame, size)
+        val splitPath = geometry.path(broken, false)
+        val joinedPath = geometry.path(continuous, false)
+        geometry.end()
+        // Both endpoints share the exact outer bounding box, while a hit on the middle of the jump differs.
+        assertEquals(joinedPath.getBounds(), splitPath.getBounds())
+        geometry.begin(frame, size)
+        assertSame(splitPath, geometry.path(broken, false))
+        geometry.end()
     }
 }

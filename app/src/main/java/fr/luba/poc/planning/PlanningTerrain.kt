@@ -31,7 +31,9 @@ internal fun parts(g: JtsGeometry): List<JtsGeometry> = if (g.numGeometries == 1
 /** A single interpretation of the terrain for all candidates and the independent evaluator. */
 internal class PlanningTerrain(val request: PlanningRequest) {
     val config = request.config
-    val zones = request.zoneIds.map { id -> requireNotNull(request.map.shapes.singleOrNull { it.id == id && it.kind == ShapeKind.ZONE }) { tr("Missing zone: $id", "Zone absente : $id") } }
+    val zones = request.zoneIds.map { id ->
+        requireNotNull(request.map.shapes.singleOrNull { it.id == id && it.kind == ShapeKind.ZONE }) { tr("Missing zone: $id", "Zone absente : $id") }
+    }
     val holes = request.map.shapes.filter { it.excludes }.map { it.points }
     val assumptions = mutableListOf<String>()
     val target: JtsGeometry
@@ -51,11 +53,18 @@ internal class PlanningTerrain(val request: PlanningRequest) {
         require(request.map.shapes.map { it.id }.distinct().size == request.map.shapes.size) { tr("Ambiguous identifiers", "Identifiants ambigus") }
         require(request.start.x.isFinite() && request.start.y.isFinite() && (request.startHeading == null || request.startHeading.isFinite()))
         require(config.boundary != BoundaryMeaning.UNKNOWN) { tr("Unknown boundary semantics", "Sémantique des frontières inconnue") }
-        require(request.robot.minimumTurnRadiusM == 0.0) { tr("This engine requires the stop–pivot model; non-zero minimum radius not supported", "Ce moteur exige le modèle arrêt–pivot ; rayon minimal non nul non pris en charge") }
+        require(request.robot.minimumTurnRadiusM == 0.0) {
+            tr(
+                "This engine requires the stop–pivot model; non-zero minimum radius not supported",
+                "Ce moteur exige le modèle arrêt–pivot ; rayon minimal non nul non pris en charge",
+            )
+        }
         require(request.obstacles.all { it.radiusM.isFinite() && it.radiusM > 0 && it.center.x.isFinite() && it.center.y.isFinite() })
         require(request.corridorWidthsM.values.all { it.isFinite() && it > 0 })
         if (!config.pivotVerified) assumptions.add(tr("In-place pivot not calibrated: simulation only", "Pivot sur place non calibré : simulation seulement"))
-        if (config.boundary == BoundaryMeaning.RECORDED_TRACE) assumptions.add(tr("Boundary interpreted as the outer side of the robot", "Frontière interprétée comme côté extérieur du robot"))
+        if (config.boundary == BoundaryMeaning.RECORDED_TRACE) {
+            assumptions.add(tr("Boundary interpreted as the outer side of the robot", "Frontière interprétée comme côté extérieur du robot"))
+        }
         if (request.slopes.isEmpty()) assumptions.add(tr("Unknown slope: no terrain certificate", "Pente inconnue : aucun certificat terrain"))
         val recorded = config.boundary == BoundaryMeaning.RECORDED_TRACE
         val excluded = holes.map { if (recorded) RecordedBoundary.forbiddenArea(it,request.robot) else polygon(it) } +
@@ -65,7 +74,9 @@ internal class PlanningTerrain(val request: PlanningRequest) {
             require(slope.degrees.isFinite() && slope.degrees in 0.0..90.0)
             polygon(slope.polygon)
         }
-        require(request.slopes.isEmpty() || config.verifiedMaxSlopeDegrees != null) { tr("Slopes available but robot limit not verified", "Pentes disponibles mais limite robot non vérifiée") }
+        require(request.slopes.isEmpty() || config.verifiedMaxSlopeDegrees != null) {
+            tr("Slopes available but robot limit not verified", "Pentes disponibles mais limite robot non vérifiée")
+        }
         // Regions beyond the limit are closed to travel; the target does not shrink.
         val steep = request.slopes.filter { it.degrees > requireNotNull(config.verifiedMaxSlopeDegrees) }.map { polygon(it.polygon) }
         var free = union(request.map.shapes.filter { it.kind == ShapeKind.ZONE }.map {
@@ -127,7 +138,10 @@ internal class PlanningTerrain(val request: PlanningRequest) {
                     .difference(union(holes.map { polygon(it).buffer(noGoInset, 16) } +
                         request.obstacles.map { disc(it.center,it.radiusM/cos(Math.PI/64)) }))
                 // Narrow passages mowed by their own passes ([NarrowPassages]): part of the target as well.
-                val necks = NarrowPassages.target(zones.flatMap { NarrowPassages.necks(it.points, holes, obstacleDiscs, robot, config.outerOffsetM, config.spacingM) }, config.cutWidthM)
+                val necks = NarrowPassages.target(
+                    zones.flatMap { NarrowPassages.necks(it.points, holes, obstacleDiscs, robot, config.outerOffsetM, config.spacingM) },
+                    config.cutWidthM,
+                )
                 zonesTarget.intersection(centers.buffer(config.cutWidthM / 2, 16).let { c -> necks?.let(c::union) ?: c })
             }
         }

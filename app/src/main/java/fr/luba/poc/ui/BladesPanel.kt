@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,7 +41,7 @@ enum class BladeBench(private val labelEn: String, private val labelFr: String) 
 /** Test running on this page: locks the tabs and the other actions. */
 private fun RobotUi.bladeBusy(): Boolean = bladeTestActive || bladeHeightPending || heightSequence.running || (navTest.running && navTest.tonte)
 
-private fun RobotUi.bladeIdle(): Boolean = ready && !robotRoute.running && !manualActive && !mowing.active && !navTest.running &&
+private fun RobotUi.bladeIdle(): Boolean = ready && !robotRoute.running && !manualActive && !navTest.running &&
     !teach.running && !campaign.running && !bladeTestActive && !mapLoading
 
 private fun bladeBitsLabel(sensors: Int?): String = when (val bits = sensors?.let { (it shr 9) and 7 }) {
@@ -88,8 +89,10 @@ internal fun BladesPage(robot: RobotBle, state: RobotUi, back: () -> Unit, expor
         if (benches.size > 1) Segmented(benches.map { it to it.label }, bench, { bench = it }, enabled = !state.bladeBusy())
         // Warning at the top, as on every page that moves the robot or the blades.
         SafetyNotice(when (bench) {
-            BladeBench.HEIGHT -> tr("Robot stationary, discs stopped. The robot briefly switches to manual mowing (blades OFF) to adjust the deck, then returns to the ready state.",
-                "Robot immobile, disques à l'arrêt. Le robot passe brièvement en tonte manuelle (lames OFF) pour régler le plateau, puis revient à l'état prêt.")
+            BladeBench.HEIGHT -> tr(
+                "Robot stationary, discs stopped. The robot briefly switches to manual mowing (blades OFF) to adjust the deck, then returns to the ready state.",
+                "Robot immobile, disques à l'arrêt. Le robot passe brièvement en tonte manuelle (lames OFF) pour régler le plateau, puis revient à l'état prêt.",
+            )
             BladeBench.STATIC -> tr("Robot on the ground and stationary, discs clear, no person or animal nearby. Keep the physical stop within reach.",
                 "Robot au sol et immobile, disques dégagés, personne ni animal à proximité. Gardez l'arrêt physique accessible.")
             BladeBench.MOVING -> tr("The robot really drives with the blades running. Clear area (toys, cables, stones), no person or animal, physical stop within reach.",
@@ -118,18 +121,32 @@ private fun BladeLiveStatus(state: RobotUi) {
                 when (bits) { 0 -> MammotionColors.GreenDeep; 1 -> MammotionColors.Danger; else -> MammotionColors.Warning })
             LiveTile(Icons.Rounded.Speed, t.cutterRpm?.let { "$it" } ?: "—", tr("rpm", "tr/min"))
         }
-        KeyValueRow(tr("Height adjustment", "Réglage de hauteur"), t.heightMoving?.let { if (it) tr("in progress · target ${t.heightTargetMm ?: "—"} mm", "en cours · cible ${t.heightTargetMm ?: "—"} mm") else tr("done", "terminé") } ?: tr("no feedback", "aucun retour"),
-            valueColor = if (t.heightMoving == true) MammotionColors.Warning else MammotionColors.TextPrimary)
+        val heightAdjustment = t.heightMoving?.let {
+            if (it) {
+                tr("in progress · target ${t.heightTargetMm ?: "—"} mm", "en cours · cible ${t.heightTargetMm ?: "—"} mm")
+            } else {
+                tr("done", "terminé")
+            }
+        } ?: tr("no feedback", "aucun retour")
+        KeyValueRow(
+            tr("Height adjustment", "Réglage de hauteur"),
+            heightAdjustment,
+            valueColor = if (t.heightMoving == true) MammotionColors.Warning else MammotionColors.TextPrimary,
+        )
         KeyValueRow(tr("Robot mode", "Mode robot"), robotStateLabel(t.robotState))
         KeyValueRow(tr("Battery", "Batterie"), t.battery?.let { "$it %" } ?: "—")
-        KeyValueRow(tr("Blade status", "État des disques"), if (t.knifeStatus == null && t.cutterMode == null && t.lastKnifeStatusAt == null) tr("not reported yet", "pas encore rapporté")
-            else "${t.knifeStatus ?: "—"} · mode ${t.cutterMode ?: "—"} · ${t.lastKnifeStatusAt?.let(Format::time) ?: tr("never", "jamais")}")
+        val bladeSummary = if (t.knifeStatus == null && t.cutterMode == null && t.lastKnifeStatusAt == null) {
+            tr("not reported yet", "pas encore rapporté")
+        } else {
+            "${t.knifeStatus ?: "—"} · mode ${t.cutterMode ?: "—"} · ${t.lastKnifeStatusAt?.let(Format::time) ?: tr("never", "jamais")}"
+        }
+        KeyValueRow(tr("Blade status", "État des disques"), bladeSummary)
         if (state.bladeStatus.isNotBlank()) InfoNote(state.bladeStatus)
     }
 }
 
 @Composable
-private fun RowScope.LiveTile(icon: ImageVector, value: String, label: String, tint: androidx.compose.ui.graphics.Color = MammotionColors.GreenDeep) =
+private fun RowScope.LiveTile(icon: ImageVector, value: String, label: String, tint: Color = MammotionColors.GreenDeep) =
     StatTile(icon, value, label, Modifier.weight(1f), tint)
 
 // ───────────────────────────── Height ─────────────────────────────
@@ -161,12 +178,36 @@ private fun HeightBench(robot: RobotBle, state: RobotUi, height: Int, onHeight: 
         val heights = state.cutHeights
         val current = t.bladeHeightMm?.takeIf { it in heights }
         val enabled = current != null && !locked
-        SecondaryPillButton(current?.let { tr("Round trip: ${HeightSequence.roundTrip(it, heights).joinToString(" → ")} mm", "Aller-retour : ${HeightSequence.roundTrip(it, heights).joinToString(" → ")} mm") } ?: tr("Round trip ±10 mm", "Aller-retour ±10 mm"),
-            { current?.let { robot.startHeightSequence(HeightSequence.roundTrip(it, heights)) } }, Modifier.fillMaxWidth(), enabled = enabled)
-        SecondaryPillButton(current?.let { tr("Full travel: ${HeightSequence.extremes(it, heights).joinToString(" → ")} mm", "Course complète : ${HeightSequence.extremes(it, heights).joinToString(" → ")} mm") } ?: tr("Full travel ${heights.minMm} ↔ ${heights.maxMm} mm", "Course complète ${heights.minMm} ↔ ${heights.maxMm} mm"),
-            { current?.let { robot.startHeightSequence(HeightSequence.extremes(it, heights)) } }, Modifier.fillMaxWidth(), enabled = enabled)
-        if (current == null) InfoNote(tr("Current height unknown: apply a single setpoint first.", "Hauteur actuelle inconnue : appliquez d'abord une consigne simple."))
-        else InfoNote(tr("Each setpoint must be reported by the robot before the next one; stops at the first fault.", "Chaque consigne doit être rapportée par le robot avant la suivante ; arrêt au premier défaut."))
+        val roundTripLabel = current?.let {
+            val trip = HeightSequence.roundTrip(it, heights).joinToString(" → ")
+            tr("Round trip: $trip mm", "Aller-retour : $trip mm")
+        } ?: tr("Round trip ±10 mm", "Aller-retour ±10 mm")
+        SecondaryPillButton(
+            roundTripLabel,
+            { current?.let { robot.startHeightSequence(HeightSequence.roundTrip(it, heights)) } },
+            Modifier.fillMaxWidth(),
+            enabled = enabled,
+        )
+        val fullTravelLabel = current?.let {
+            val extremes = HeightSequence.extremes(it, heights).joinToString(" → ")
+            tr("Full travel: $extremes mm", "Course complète : $extremes mm")
+        } ?: tr("Full travel ${heights.minMm} ↔ ${heights.maxMm} mm", "Course complète ${heights.minMm} ↔ ${heights.maxMm} mm")
+        SecondaryPillButton(
+            fullTravelLabel,
+            { current?.let { robot.startHeightSequence(HeightSequence.extremes(it, heights)) } },
+            Modifier.fillMaxWidth(),
+            enabled = enabled,
+        )
+        if (current == null) {
+            InfoNote(tr("Current height unknown: apply a single setpoint first.", "Hauteur actuelle inconnue : appliquez d'abord une consigne simple."))
+        } else {
+            InfoNote(
+                tr(
+                    "Each setpoint must be reported by the robot before the next one; stops at the first fault.",
+                    "Chaque consigne doit être rapportée par le robot avant la suivante ; arrêt au premier défaut.",
+                ),
+            )
+        }
         if (sequence.targets.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm), verticalAlignment = Alignment.CenterVertically) {
                 sequence.targets.forEachIndexed { index, mm ->
@@ -189,7 +230,12 @@ private fun HeightBench(robot: RobotBle, state: RobotUi, height: Int, onHeight: 
         }
         KeyValueRow(tr("Adjustment feedback (driver)", "Retour réglage (driver)"), t.driverHeightMm?.let { "$it mm · ${t.lastDriverHeightAt?.let(Format::time)}" } ?: "absent")
         KeyValueRow(tr("Work report", "Rapport de travail"), t.workHeightMm?.let { "$it mm · ${t.lastWorkHeightAt?.let(Format::time)}" } ?: "absent")
-        InfoNote(tr("The motor noise confirms an action, not the exact height: measure with a ruler if needed.", "Le bruit du moteur confirme une action, pas la hauteur exacte : mesurez au réglet si besoin."))
+        InfoNote(
+            tr(
+                "The motor noise confirms an action, not the exact height: measure with a ruler if needed.",
+                "Le bruit du moteur confirme une action, pas la hauteur exacte : mesurez au réglet si besoin.",
+            ),
+        )
     }
 }
 
@@ -197,7 +243,11 @@ private fun HeightBench(robot: RobotBle, state: RobotUi, height: Int, onHeight: 
 private fun ColumnScope.HeightActions(robot: RobotBle, state: RobotUi, height: Int) {
     when {
         state.heightSequence.running -> DangerPillButton(tr("Cancel the sequence", "Annuler la séquence"), { robot.stopHeightSequence() }, Modifier.fillMaxWidth())
-        state.bladeHeightPending -> SecondaryPillButton(tr("Cancel waiting (setting not confirmed)", "Annuler l'attente (réglage non confirmé)"), robot::cancelBladeHeight, Modifier.fillMaxWidth())
+        state.bladeHeightPending -> SecondaryPillButton(
+            tr("Cancel waiting (setting not confirmed)", "Annuler l'attente (réglage non confirmé)"),
+            robot::cancelBladeHeight,
+            Modifier.fillMaxWidth(),
+        )
         else -> PrimaryPillButton(tr("Apply $height mm", "Appliquer $height mm"), { robot.setBladeHeight(height) }, Modifier.fillMaxWidth(),
             enabled = state.bladeIdle(), icon = Icons.Rounded.Height)
     }
@@ -213,17 +263,54 @@ private fun StaticBench(robot: RobotBle, state: RobotUi, height: Int, knifeAlt: 
     val trial by ModelTrial.state.collectAsStateWithLifecycle()
     val modelAllowed = trial.let { ModelTrial.testAllowed(state.selected?.name, SystemClock.elapsedRealtime()) }
     SettingsGroup(title = tr("Preconditions", "Préconditions")) {
-        PreconditionList(BladeSafety.checks(state.selected?.name, state.ageMs, t.battery, if (state.bladeTestActive) 11 else t.robotState,
-            if (state.bladeTestActive) 0 else BumperRest.guard(state.selected?.name, t.sensorStatus, state.bumperRest, SystemClock.elapsedRealtime()), t.selfCheck, state.campaign.running, height, state.cutHeights, modelAllowed).map { it.label to it.ok })
+        val guardSensor = if (state.bladeTestActive) {
+            0
+        } else {
+            BumperRest.guard(state.selected?.name, t.sensorStatus, state.bumperRest, SystemClock.elapsedRealtime())
+        }
+        val checks = BladeSafety.checks(
+            state.selected?.name,
+            state.ageMs,
+            t.battery,
+            if (state.bladeTestActive) 11 else t.robotState,
+            guardSensor,
+            t.selfCheck,
+            state.campaign.running,
+            height,
+            state.cutHeights,
+            modelAllowed,
+        )
+        PreconditionList(checks.map { it.label to it.ok })
     }
     SettingsGroup(title = tr("Procedure", "Déroulé")) {
-        StepLine(1, tr("Check that the blades are stopped", "Vérifier l'arrêt des lames"), tr("OFF sent, then a fresh OFF state is awaited.", "OFF envoyé, puis état OFF frais attendu."))
-        SecondaryPillButton(tr("Check that the blades are stopped", "Vérifier l'arrêt des lames"), { robot.prepareBladeStop(height) }, Modifier.fillMaxWidth(), enabled = state.bladeIdle() && !state.bladeHeightPending)
+        StepLine(
+            1,
+            tr("Check that the blades are stopped", "Vérifier l'arrêt des lames"),
+            tr("OFF sent, then a fresh OFF state is awaited.", "OFF envoyé, puis état OFF frais attendu."),
+        )
+        SecondaryPillButton(
+            tr("Check that the blades are stopped", "Vérifier l'arrêt des lames"),
+            { robot.prepareBladeStop(height) },
+            Modifier.fillMaxWidth(),
+            enabled = state.bladeIdle() && !state.bladeHeightPending,
+        )
         StepLine(2, tr("Confirm supervision", "Confirmer la supervision"))
         LubaCheckRow(tr("I am supervising on site", "Je supervise sur place"), supervised, onSupervised, enabled = !state.campaign.running)
-        StepLine(3, tr("Hold the button at the bottom", "Maintenir le bouton en bas"), tr("Manual mowing (20), discs at $height mm, 10 s at most; releasing stops.", "Tonte manuelle (20), disques à $height mm, 10 s au plus ; relâcher arrête."))
-        ToggleRow(tr("Alternative SysKnifeControl command", "Commande alternative SysKnifeControl"), knifeAlt, onKnifeAlt, enabled = !state.campaign.running && !state.bladeTestActive,
-            subtitle = tr("LUBA 1 / joystick variant to start the discs", "Variante LUBA 1 / joystick pour démarrer les disques"))
+        StepLine(
+            3,
+            tr("Hold the button at the bottom", "Maintenir le bouton en bas"),
+            tr(
+                "Manual mowing (20), discs at $height mm, 10 s at most; releasing stops.",
+                "Tonte manuelle (20), disques à $height mm, 10 s au plus ; relâcher arrête.",
+            ),
+        )
+        ToggleRow(
+            tr("Alternative SysKnifeControl command", "Commande alternative SysKnifeControl"),
+            knifeAlt,
+            onKnifeAlt,
+            enabled = !state.campaign.running && !state.bladeTestActive,
+            subtitle = tr("LUBA 1 / joystick variant to start the discs", "Variante LUBA 1 / joystick pour démarrer les disques"),
+        )
     }
 }
 
@@ -258,12 +345,21 @@ internal fun StepLine(number: Int, title: String, detail: String = "") {
 internal fun PreconditionList(checks: List<Pair<String, Boolean>>) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val failed = checks.filterNot { it.second }
-    if (failed.isEmpty()) StatusNote(tr("All conditions are met (${checks.size}/${checks.size})", "Toutes les conditions sont remplies (${checks.size}/${checks.size})"), tone = NoteTone.SUCCESS)
+    if (failed.isEmpty()) {
+        StatusNote(
+            tr("All conditions are met (${checks.size}/${checks.size})", "Toutes les conditions sont remplies (${checks.size}/${checks.size})"),
+            tone = NoteTone.SUCCESS,
+        )
+    }
     else StatusNote(tr("${Format.plural(failed.size, "unmet condition", "unmet conditions")} out of ${checks.size}",
         "${Format.plural(failed.size, "condition non remplie", "conditions non remplies")} sur ${checks.size}"), tone = NoteTone.WARNING)
     (if (expanded) checks else failed).forEach { (label, ok) -> CheckLine(label, ok) }
     // Offset so the link text lines up with the card content.
-    TextAction(if (expanded) tr("Hide details", "Masquer le détail") else tr("See the ${checks.size} conditions", "Voir les ${checks.size} conditions"), { expanded = !expanded }, Modifier.offset(x = (-12).dp))
+    TextAction(
+        if (expanded) tr("Hide details", "Masquer le détail") else tr("See the ${checks.size} conditions", "Voir les ${checks.size} conditions"),
+        { expanded = !expanded },
+        Modifier.offset(x = (-12).dp),
+    )
 }
 
 /** Progress of a wait or a computation: green bar and current step. */
@@ -277,8 +373,11 @@ internal fun ProgressNote(text: String, fraction: Float? = null) {
 
 @Composable
 private fun ColumnScope.StaticActions(robot: RobotBle, state: RobotUi, height: Int, knifeAlt: Boolean, supervised: Boolean) {
-    HoldToRunButton(tr("Hold to spin the discs (10 s max)", "Maintenir pour faire tourner les disques (10 s max)"), tr("Release to stop", "Relâcher pour arrêter"), state.bladeTestActive,
-        enabled = supervised && !state.bladeHeightPending && state.ready && !state.campaign.running && !state.mowing.active &&
+    HoldToRunButton(
+        tr("Hold to spin the discs (10 s max)", "Maintenir pour faire tourner les disques (10 s max)"),
+        tr("Release to stop", "Relâcher pour arrêter"),
+        state.bladeTestActive,
+        enabled = supervised && !state.bladeHeightPending && state.ready && !state.campaign.running &&
             !state.navTest.running && !state.teach.running && !state.heightSequence.running,
         onStart = { robot.startBladeTest(height, knifeAlt) }, onStop = { robot.stopOwnedBladeTest(tr("Button released / gesture canceled", "Relâchement / annulation du geste")) })
     DangerPillButton(tr("Stop the blades", "Arrêter les lames"), { robot.stopBladeTest(tr("Manual BLADES STOP", "STOP LAMES manuel")) }, Modifier.fillMaxWidth())
@@ -312,7 +411,15 @@ private fun MovingBench(robot: RobotBle, state: RobotUi, height: Int, onHeight: 
             valueLabel = "$height mm", steps = state.cutHeights.sliderSteps, enabled = !running)
         SliderRow(tr("Travel speed", "Vitesse d'avance"), state.trajectorySpeedPercent.toFloat(), { robot.setTrajectorySpeed(it.toInt()) }, 10f..100f,
             valueLabel = "${state.trajectorySpeedPercent} %", enabled = !running)
-        SliderRow(tr("Radius around the start", "Rayon autour du départ"), radius, onRadius, 2f..8f, valueLabel = "${Format.num(radius.toDouble())} m", steps = 11, enabled = !running)
+        SliderRow(
+            tr("Radius around the start", "Rayon autour du départ"),
+            radius,
+            onRadius,
+            2f..8f,
+            valueLabel = "${Format.num(radius.toDouble())} m",
+            steps = 11,
+            enabled = !running,
+        )
         Text(tr("Maximum duration", "Durée maximale"), style = MaterialTheme.typography.bodyMedium, color = MammotionColors.TextSecondary)
         Segmented(listOf(120 to "2 min", 300 to "5 min", 600 to "10 min"), duration, onDuration, enabled = !running)
         LubaCheckRow(tr("I am supervising on site, area cleared", "Je supervise sur place, zone dégagée"), supervised, onSupervised, enabled = !running)
@@ -345,10 +452,17 @@ private fun MovingMap(state: RobotUi) {
 
 @Composable
 private fun ColumnScope.MovingActions(robot: RobotBle, state: RobotUi, height: Int, radius: Float, duration: Int, supervised: Boolean) {
-    if (state.navTest.running && state.navTest.tonte)
-        DangerPillButton(tr("STOP · stop the robot and the blades", "STOP · arrêter le robot et les lames"), { robot.stopNavTest(tr("Manual cutting test STOP", "STOP essai de coupe manuel"), userInitiated = true) }, Modifier.fillMaxWidth())
-    else {
-        PrimaryPillButton(tr("Start the cutting test · $height mm", "Démarrer l'essai de coupe · $height mm"), { robot.startBladeMoveTest(radius.toDouble(), height, duration) }, Modifier.fillMaxWidth(),
+    if (state.navTest.running && state.navTest.tonte) {
+        DangerPillButton(
+            tr("STOP · stop the robot and the blades", "STOP · arrêter le robot et les lames"),
+            { robot.stopNavTest(tr("Manual cutting test STOP", "STOP essai de coupe manuel"), userInitiated = true) },
+            Modifier.fillMaxWidth(),
+        )
+    } else {
+        PrimaryPillButton(
+            tr("Start the cutting test · $height mm", "Démarrer l'essai de coupe · $height mm"),
+            { robot.startBladeMoveTest(radius.toDouble(), height, duration) },
+            Modifier.fillMaxWidth(),
             enabled = supervised && state.bladeIdle() && !state.bladeHeightPending && !state.heightSequence.running && state.robotMap.complete,
             icon = Icons.Rounded.PlayArrow)
         DangerPillButton(tr("Stop the blades", "Arrêter les lames"), { robot.stopBladeTest(tr("Manual BLADES STOP", "STOP LAMES manuel")) }, Modifier.fillMaxWidth())

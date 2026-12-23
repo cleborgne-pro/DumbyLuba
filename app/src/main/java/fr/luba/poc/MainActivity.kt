@@ -50,6 +50,8 @@ import fr.luba.poc.weather.WeatherService
 
 class MainActivity : ComponentActivity() {
     private var alertOpenToken by mutableIntStateOf(0)
+    /** Test hook: notification panel openings requested to this instance. */
+    internal val alertRequests: Int get() = alertOpenToken
     /** "open_map" extra: opens the map (deployment check, shortcuts). */
     private var mapOpenToken by mutableIntStateOf(0)
     /** Gateway pairing link opened (dumbyluba://pair, QR code read by another app): confirmed before being applied. */
@@ -61,9 +63,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_DumbyLuba)
         super.onCreate(savedInstanceState)
-        if(intent.getBooleanExtra("local_alerts", false)) alertOpenToken++
-        if(intent.getBooleanExtra("open_map", false)) mapOpenToken++
-        if (savedInstanceState == null) pendingPairing = GatewayPairing.parse(intent?.dataString)
+        // Launch requests (notification tapped, pairing link) are handled once: the activity recreated by a fold, a
+        // rotation or a language change keeps its intent, and reopened the notifications over the STOP bar each time.
+        if (savedInstanceState == null) {
+            if(intent.getBooleanExtra("local_alerts", false)) alertOpenToken++
+            if(intent.getBooleanExtra("open_map", false)) mapOpenToken++
+            pendingPairing = GatewayPairing.parse(intent?.dataString)
+        }
         // Gateway phone mounted on the robot: listening for the pilot resumes on every launch.
         if (GatewayConfig.read(this).role == GatewayRole.GATEWAY) GatewayService.start(this)
         if (Build.VERSION.SDK_INT >= 31) {
@@ -102,7 +108,8 @@ class MainActivity : ComponentActivity() {
             var intro by remember { mutableStateOf(savedInstanceState == null) }
             // First launch of a fresh installation: assistant after the intro (role, permissions, pairing).
             var wizard by rememberSaveable { mutableStateOf(SetupProgress.showWizard(activity)) }
-            var wizardExit by rememberSaveable { mutableStateOf<WizardExit?>(null) }
+            // Not saved: once the wizard is left, a recreated activity stays on its page instead of being sent back.
+            var wizardExit by remember { mutableStateOf<WizardExit?>(null) }
             var themeMode by rememberSaveable { mutableStateOf(themeStore.mode) }
             val dark = themeMode.isDark(isSystemInDarkTheme())
             SideEffect {

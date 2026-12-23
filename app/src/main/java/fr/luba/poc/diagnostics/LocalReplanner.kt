@@ -30,7 +30,9 @@ object LocalReplanner {
         val local = free.intersection(window)
         fun safe(a: Point, b: Point): Boolean = local.covers(if (a == b)
             factory.createPoint(Coordinate(a.x, a.y)) else factory.createLineString(arrayOf(Coordinate(a.x,a.y),Coordinate(b.x,b.y))))
-        require(!local.isEmpty && safe(position, position)) { tr("Stop held: not enough room to turn at the contact", "Arrêt maintenu : espace de rotation insuffisant au contact") }
+        require(!local.isEmpty && safe(position, position)) {
+            tr("Stop held: not enough room to turn at the contact", "Arrêt maintenu : espace de rotation insuffisant au contact")
+        }
         val routes = ShortestRoutes(local, ::safe)
         for (index in next until plan.points.size) {
             val target = plan.points[index]

@@ -123,6 +123,7 @@ boundary is driven") or **Grid** (merged boundary and crossed grid), **Grid spac
 | *Working hours* · Limit mowing hours | off / on, window in 15 min steps ([working hours](real-mowing.md#working-hours)) | off |
 | *Smart features* · Adaptive speed | on / off ([adaptive speed](real-mowing.md#adaptive-speed)) | on |
 | *Smart features* · Return lanes | on / off ([return lanes](real-mowing.md#return-lanes-to-the-base)) | on |
+| *Smart features* · Resume after a brief lift | on / off (opt-in: resumes once level and still for 10 s, defers the lifted place to the end, 5 times per mowing at most; [lift](safety.md#lift)) | off |
 | *Smart features* · Return to base on confirmed rain | on / off, same switch as in Rain and weather; needs rain monitoring and the garden position ([rain return](rain-and-weather.md#return-to-base-on-confirmed-rain)) | off |
 | *Advanced settings* · Pass spacing | 5 to 35 cm, 1 cm steps | 25 cm |
 | *Advanced settings* · Perimeter loops | 0 to 4 | 1 |
@@ -263,7 +264,11 @@ Jardin d'Eden, Aire de jeux and Piscine; test `ZigzagBehindLoopTest`).
 6. **Links**: A* search in the free area (zones, robot passages, manual access), with at least 50 cm from the
    borders during moves with blades stopped, except in a narrow passage, which is crossed along its middle rather
    than at the margin from one side (the shortest path through the passage shrunk by 30, 20, 12 or 6 cm, the widest
-   that still connects within 50 cm or 5 % of extra length). Areas flagged as difficult (Difficulties
+   that still connects within 50 cm or 5 % of extra length). A short opening (a gate in a hedge, under 1 m wide and
+   about 1.1 m long at most) counts as such a passage: before, it left the 50 cm surface in two parts with nothing to
+   join them, and the whole move fell back to the shortest safe path, grazing exclusions and corners far from the
+   opening (reference map: 29.9 m of the 1 123 m of moves within 45 cm of a border, 14.6 m of 1 126 m since; audit of
+   2026-11-05, item 4). Areas flagged as difficult (Difficulties
    heatmap) are avoided by these blades-stopped moves, and a learned obstacle near the docking corridor gets a
    reduced margin ([obstacles near the base](obstacles.md#obstacles-near-the-base)).
 7. **Validation**: whole mission evaluated (coverage on a 2 cm grid), chassis checked on every translation and every
@@ -409,7 +414,7 @@ with the default blocks, 69 → 76 % of the U-turns of the regular cells without
 Acute corners slanted more than about 40° still pivot: a 0.35 m arc cannot reach into them. Details:
 [ENGINE.md](../path-planning/ENGINE.md#u-turns-along-the-border).
 
-Measured on the reference map (25 cm, recorded boundaries, `ZamboniReferenceTest`): degrees pivoted in place on the
+Measured on the reference map (25 cm, recorded boundaries, `ZamboniReferenceBenchmarkTest`): degrees pivoted in place on the
 passes ×0.81 of Zigzag, wear ×0.94, pass duration ×1.037 (×1.035 of Lawn friendly), mission −10.4 to +2.9 %, same
 coverage within 0.11 point, computation ×1.24; 38 % of the U-turns of the regular cells roll (before the oblique
 U-turns; with them: [ENGINE.md](../path-planning/ENGINE.md#oblique-u-turns)). Most pass ends of this map lie along
@@ -460,7 +465,7 @@ more than 0.2 point less than that zigzag; otherwise the zone is mowed in zigzag
 possible on Figuier: zigzag used"). The direction of the passes and *Lawn friendly* do not apply (both disabled); "Change
 every session" remembers nothing for a spiral zone.
 
-Measured on the reference map (25 cm, recorded boundaries, `SpiralReferenceTest`, against Zigzag): spiral kept on 6 of
+Measured on the reference map (25 cm, recorded boundaries, `SpiralReferenceBenchmarkTest`, against Zigzag): spiral kept on 6 of
 the 7 zones (Figuier in zigzag: 0.21 m² less mowed than allowed 0.14 m²); coverage within 0.10 point (99.87 to 99.98 %);
 cutting length ×1.006 to ×1.142; fewer U-turns except on Aire de jeux (pockets); mission duration of the planner +5.5
 to +21.6 % and pass duration ×1.26 to ×2.5 (each ring turns 360° plus the bends of the recorded boundary, and the

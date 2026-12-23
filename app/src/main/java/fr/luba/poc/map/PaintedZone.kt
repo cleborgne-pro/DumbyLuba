@@ -193,7 +193,9 @@ object PaintedZone {
         val routes = RoutePlanning.mission(map, obstacles, accesses, base)
         val from = RoutePlanning.missionStart(routes, start, docked = false, base = base.point) ?: base.point
         val zones = zones(map, pieces(map, area), from, label)
-        require(zones.isNotEmpty()) { tr("No painted area inside the zones (minimum ${MIN_PIECE_M2} m²)", "Aucune surface peinte à l'intérieur des zones (minimum ${MIN_PIECE_M2} m²)") }
+        require(zones.isNotEmpty()) {
+            tr("No painted area inside the zones (minimum ${MIN_PIECE_M2} m²)", "Aucune surface peinte à l'intérieur des zones (minimum ${MIN_PIECE_M2} m²)")
+        }
         val planningMap = map.copy(shapes = map.shapes + zones)
         val config = PlanningConfig(spacingM = spacingM, marginM = 0.6, cutWidthM = Geometry.CUT_WIDTH_M, minimumCoverage = MIN_COVERAGE,
             speedMps = speedMps, borders = borders, borderPasses = 1, noGoPasses = 1, bordersFirst = true, nearbyNoGo = true,

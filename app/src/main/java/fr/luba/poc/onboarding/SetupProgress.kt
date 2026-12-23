@@ -68,10 +68,27 @@ object FirstMowingChecklist {
             ready || SetupStep.ROBOT_CONNECTED in done, SetupTarget.CONNECTION),
         ChecklistItem("check", tr("Check the setup", "Vérifier l'installation"), tr("Wi-Fi, gateway, placement, link by link", "Wi-Fi, passerelle, placement, maillon par maillon"),
             SetupStep.SETUP_CHECKED in done, SetupTarget.SETUP_CHECK),
-        ChecklistItem("map", tr("Read the map", "Lire la carte"), if (localOnly) tr("From the robot, over Bluetooth or the gateway", "Depuis le robot, en Bluetooth ou par la passerelle") else tr("From the robot or the Mammotion account", "Depuis le robot ou le compte Mammotion"),
-            mapComplete, SetupTarget.MAP),
-        ChecklistItem("cutoff", tr("Test the command cutoff", "Tester la coupure des commandes"), tr("Does the robot stop on its own if the app goes silent?", "Le robot s'arrête-t-il seul si l'application se tait ?"),
-            cutoffTested, SetupTarget.COMMAND_CUTOFF),
+        ChecklistItem(
+            "map",
+            tr("Read the map", "Lire la carte"),
+            if (localOnly) {
+                tr("From the robot, over Bluetooth or the gateway", "Depuis le robot, en Bluetooth ou par la passerelle")
+            } else {
+                tr("From the robot or the Mammotion account", "Depuis le robot ou le compte Mammotion")
+            },
+            mapComplete,
+            SetupTarget.MAP,
+        ),
+        ChecklistItem(
+            "cutoff",
+            tr("Test the command cutoff", "Tester la coupure des commandes"),
+            tr(
+                "Does the robot stop on its own if the app goes silent?",
+                "Le robot s'arrête-t-il seul si l'application se tait ?",
+            ),
+            cutoffTested,
+            SetupTarget.COMMAND_CUTOFF,
+        ),
         ChecklistItem("manual", tr("Drive it by hand", "Le piloter à la main"), tr("Manual control, blades stopped", "Pilotage manuel, lames arrêtées"),
             SetupStep.MANUAL_TRIED in done, SetupTarget.MANUAL),
         ChecklistItem("route", tr("Follow a route, blades stopped", "Suivre un trajet, lames arrêtées"),

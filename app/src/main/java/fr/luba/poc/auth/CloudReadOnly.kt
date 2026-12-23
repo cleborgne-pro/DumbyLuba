@@ -38,7 +38,12 @@ object CloudReadOnly {
             }
             else -> false
         }
-        require(allowed) { tr("Cloud command forbidden: map reading, telemetry, camera and native return to base only", "Commande cloud interdite : lecture carte, télémétrie, caméra et retour natif à la base uniquement") }
+        require(allowed) {
+            tr(
+                "Cloud command forbidden: map reading, telemetry, camera and native return to base only",
+                "Commande cloud interdite : lecture carte, télémétrie, caméra et retour natif à la base uniquement",
+            )
+        }
     }
     private val allowedReports by lazy {
         val c=Commands()

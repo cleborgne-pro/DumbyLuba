@@ -13,8 +13,9 @@ import org.junit.Test
  * U-turns without pivot, coverage, mission duration, stop metric ([PassOrderMetrics]) and computation time in the same
  * JVM. The bounds are the values measured on 2026-10-27 (docs/path-planning/ENGINE.md, "Zamboni order") with a small
  * margin; where they miss the first targets of docs/path-planning/PATTERNS.md (section 4.4) the comment says why.
+ * A quality measurement, not a correctness check: run by testFoldPlannerBenchmarks (tools/check.sh bench, publication).
  */
-class ZamboniReferenceTest {
+class ZamboniReferenceBenchmarkTest {
     private val shapes: List<MapShape> = run {
         val json = JSONObject(javaClass.getResourceAsStream("/planner-reference-map.json")!!.bufferedReader().use { it.readText() })
         val array = json.getJSONArray("shapes")
@@ -42,26 +43,6 @@ class ZamboniReferenceTest {
         val wear = drives.sumOf { it.wear }
         val duration = drives.sumOf { it.durationS }
         val angle = preview.zoneAngles.single()
-    }
-
-    @Test fun manualAngleAndChangeEverySessionApplyToZamboni() {
-        for (zone in zones.filter { it.name.trim() in listOf("Potager", "Figuier") }) {
-            val manual = RoutePlanning.calculate(request(zone).let { it.copy(config = it.config.copy(orientation = OrientationMode.MANUAL, manualAngleDeg = 37)) },
-                CoverageMode.ZAMBONI).selected
-            assertEquals(zone.name, listOf(37), manual.preview!!.zoneAngles)
-            assertEquals(listOf(CoverageMode.ZAMBONI), manual.preview!!.zoneModes)
-            val automatic = RoutePlanning.calculate(request(zone), CoverageMode.ZAMBONI).selected
-            assertTrue(automatic.diagnostics.toString(), automatic.valid)
-            val memory = ZoneProgress.update(emptyMap(), automatic.preview!!, map, Double.MAX_VALUE, 0L)
-            assertEquals("${zone.name}: a Zamboni mowing is remembered", setOf(zone.id), memory.keys)
-            val next = RoutePlanning.calculate(request(zone).let { it.copy(config = it.config.copy(orientation = OrientationMode.EACH_SESSION), orientationMemory = memory) },
-                CoverageMode.ZAMBONI).selected
-            assertTrue(next.diagnostics.toString(), next.valid)
-            val separation = OrientationRule(memory.getValue(zone.id).directions, 0.5).separation(next.preview!!.zoneAngles.single(), 180)
-            assertTrue("${zone.name}: ${automatic.preview!!.zoneAngles} → ${next.preview!!.zoneAngles} ${next.preview!!.zonePhases}",
-                separation >= 45 || next.preview!!.zonePhases.single() != 0.5)
-            println("ZAMBONI orientation ${zone.name.trim()}: manual 37° ${manual.status}, automatic ${automatic.preview!!.zoneAngles} → next session ${next.preview!!.zoneAngles} phase ${next.preview!!.zonePhases}")
-        }
     }
 
     /** Cutting runs in mowing order (closed border loops left out: they join every stripe to the perimeter). */

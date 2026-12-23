@@ -66,7 +66,9 @@ data class LocalObstacle(
     init {
         require(id.isNotBlank()) { tr("Empty obstacle id", "Identifiant d'obstacle vide") }
         require(x.isFinite() && y.isFinite()) { tr("Invalid obstacle position", "Position d'obstacle invalide") }
-        require(radiusM.isFinite() && radiusM in MIN_RADIUS_M..MAX_RADIUS_M) { tr("Physical radius out of range $MIN_RADIUS_M–$MAX_RADIUS_M m", "Rayon physique hors plage $MIN_RADIUS_M–$MAX_RADIUS_M m") }
+        require(radiusM.isFinite() && radiusM in MIN_RADIUS_M..MAX_RADIUS_M) {
+            tr("Physical radius out of range $MIN_RADIUS_M–$MAX_RADIUS_M m", "Rayon physique hors plage $MIN_RADIUS_M–$MAX_RADIUS_M m")
+        }
         require(marginM.isFinite() && marginM in 0.0..MAX_MARGIN_M) { tr("Safety margin out of range 0–$MAX_MARGIN_M m", "Marge de sécurité hors plage 0–$MAX_MARGIN_M m") }
         require(label.length <= 120) { tr("Obstacle label too long", "Libellé d'obstacle trop long") }
         require(incidents.size <= MAX_INCIDENTS) { tr("Too many incidents for one obstacle", "Trop d'incidents pour un obstacle") }

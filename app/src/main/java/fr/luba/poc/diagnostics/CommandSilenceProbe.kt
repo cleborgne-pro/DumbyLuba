@@ -107,8 +107,16 @@ class CommandSilenceProbe(
         if (fixAt <= silenceAt || silentFixes.lastOrNull()?.at?.let { it >= fixAt } == true) return null
         silentFixes += Fix(fixAt, position)
         val drift = drift(position)
-        if (drift > maxDriftM) return conclude(SilenceVerdict.StillMoving(fixAt - silenceAt, drift,
-            tr("The robot traveled %.0f cm without command: STOP sent by the app", "Le robot a parcouru %.0f cm sans commande : STOP envoyé par l'application").format(drift * 100)))
+        if (drift > maxDriftM) return conclude(
+            SilenceVerdict.StillMoving(
+                fixAt - silenceAt,
+                drift,
+                tr(
+                    "The robot traveled %.0f cm without command: STOP sent by the app",
+                    "Le robot a parcouru %.0f cm sans commande : STOP envoyé par l'application",
+                ).format(drift * 100),
+            ),
+        )
         if (silentFixes.size > STILL_PAIRS) {
             val tail = silentFixes.takeLast(STILL_PAIRS + 1)
             if (tail.zipWithNext().all { (a, b) -> a.position.distance(b.position) <= STILL_M }) {
@@ -137,7 +145,12 @@ sealed interface SilenceVerdict {
     val title: String
     /** The robot stopped on its own; [boundMs] = upper bound of the delay since the last command. */
     data class RobotStopped(val boundMs: Long, val driftM: Double, val speedMps: Double?) : SilenceVerdict {
-        override val title get() = if (boundMs <= CommandSilenceProbe.ACCEPTABLE_BOUND_MS) tr("Self-stop demonstrated", "Arrêt seul démontré") else tr("Self-stop, but slow", "Arrêt seul, mais lent")
+        override val title get() =
+            if (boundMs <= CommandSilenceProbe.ACCEPTABLE_BOUND_MS) {
+                tr("Self-stop demonstrated", "Arrêt seul démontré")
+            } else {
+                tr("Self-stop, but slow", "Arrêt seul, mais lent")
+            }
     }
     /** Still moving: the app had to send STOP. */
     data class StillMoving(val elapsedMs: Long, val driftM: Double, val reason: String) : SilenceVerdict {
@@ -164,8 +177,11 @@ data class MotorWatchdogResult(val robotId: String, val at: Long, val firmware: 
 
         fun of(robotId: String, at: Long, firmware: String?, linearRaw: Int, verdict: SilenceVerdict) = when (verdict) {
             is SilenceVerdict.RobotStopped -> MotorWatchdogResult(robotId, at, firmware, linearRaw, ROBOT_STOPPED, verdict.boundMs, verdict.driftM, verdict.speedMps,
-                tr("Self-stop at most %.1f s after the last command, %.0f cm from the last moving position",
-                    "Arrêt seul au plus tard %.1f s après la dernière commande, %.0f cm depuis la dernière position en mouvement").format(verdict.boundMs / 1000.0, verdict.driftM * 100))
+                tr(
+                    "Self-stop at most %.1f s after the last command, %.0f cm from the last moving position",
+                    "Arrêt seul au plus tard %.1f s après la dernière commande, %.0f cm depuis la dernière position en mouvement",
+                ).format(verdict.boundMs / 1000.0, verdict.driftM * 100),
+            )
             is SilenceVerdict.StillMoving -> MotorWatchdogResult(robotId, at, firmware, linearRaw, STILL_MOVING, null, verdict.driftM, null, verdict.reason)
             is SilenceVerdict.Inconclusive -> MotorWatchdogResult(robotId, at, firmware, linearRaw, INCONCLUSIVE, null, null, null, verdict.reason)
         }
@@ -195,13 +211,20 @@ object SilenceClearance {
         val end = samples.last()
         val zones = map.shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
         val zone = zones.firstOrNull { Geometry.inside(position, it.points) } ?: return tr("Robot outside the map zones", "Robot hors des zones de la carte")
-        if (samples.any { !Geometry.inside(it, zone.points) }) return tr("Less than %.1f m clear in front of the robot in the zone", "Moins de %.1f m dégagés devant le robot dans la zone").format(CommandSilenceProbe.CLEARANCE_M)
+        if (samples.any { !Geometry.inside(it, zone.points) }) return tr(
+            "Less than %.1f m clear in front of the robot in the zone",
+            "Moins de %.1f m dégagés devant le robot dans la zone",
+        ).format(CommandSilenceProbe.CLEARANCE_M)
         if (samples.any { p -> edgeDistance(p, zone) < halfWidthM }) return tr("Zone edge too close in front of the robot", "Bord de zone trop proche devant le robot")
         map.shapes.filter { it.excludes && it.points.size >= 3 }.forEach { nogo ->
-            if (samples.any { Geometry.inside(it, nogo.points) || edgeDistance(it, nogo) < halfWidthM }) return tr("No-go zone in front of the robot", "Zone interdite devant le robot")
+            if (samples.any { Geometry.inside(it, nogo.points) || edgeDistance(it, nogo) < halfWidthM }) {
+                return tr("No-go zone in front of the robot", "Zone interdite devant le robot")
+            }
         }
         obstacles.forEach { o ->
-            if (Geometry.distance(Point(o.x, o.y), position, end) < o.exclusionRadiusM + halfWidthM) return tr("Local obstacle in front of the robot", "Obstacle local devant le robot")
+            if (Geometry.distance(Point(o.x, o.y), position, end) < o.exclusionRadiusM + halfWidthM) {
+                return tr("Local obstacle in front of the robot", "Obstacle local devant le robot")
+            }
         }
         return null
     }

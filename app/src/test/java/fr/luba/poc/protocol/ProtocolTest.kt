@@ -25,6 +25,20 @@ class ProtocolTest {
         val stop = transport.fragment(Commands().stop(1), 512).single()
         assertEquals(1, transport.forWrite(stop)[2].toInt())
     }
+
+    @Test fun `a frame refused by the link gives its sequence number to the next frame`() {
+        val transport = Blufi()
+        val stop = transport.fragment(Commands().stop(1), 512).single()
+        assertEquals(0, transport.forWrite(stop)[2].toInt())
+        // Refused before leaving: the robot never saw sequence 1, the STOP that follows must carry it.
+        assertEquals(1, transport.forWrite(stop)[2].toInt())
+        transport.withdraw()
+        assertEquals(1, transport.forWrite(stop)[2].toInt())
+        // Wrap-around: a refusal right after 255 gives 255 again, never a gap.
+        repeat(254) { transport.forWrite(stop) }
+        transport.withdraw()
+        assertEquals(255, transport.forWrite(stop)[2].toInt() and 255)
+    }
     @Test fun `watchdog expires without a first report and stays armed after a report`() {
         val watchdog = TelemetryWatchdog()
         watchdog.start(10000)

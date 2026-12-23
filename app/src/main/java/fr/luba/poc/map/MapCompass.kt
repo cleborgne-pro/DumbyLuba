@@ -62,7 +62,8 @@ fun MapCompass(rotation: Double, onRotateBy: (Double) -> Unit, modifier: Modifie
             }
         },
         modifier = modifier.size(40.dp).semantics {
-            contentDescription = if (heading == 0) tr("Compass, north up", "Boussole, nord en haut") else tr("Compass, map rotated by $heading°, tap to bring north back up", "Boussole, carte tournée de $heading°, toucher pour remettre le nord en haut")
+            contentDescription = if (heading == 0) tr("Compass, north up", "Boussole, nord en haut")
+            else tr("Compass, map rotated by $heading°, tap to bring north back up", "Boussole, carte tournée de $heading°, toucher pour remettre le nord en haut")
         },
         shape = CircleShape, color = colors.Overlay, shadowElevation = 3.dp,
     ) {

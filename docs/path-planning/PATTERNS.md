@@ -285,7 +285,7 @@ Tests:
 * `ReferenceMapPlannerTest` runs automatically for `ZAMBONI` (7 zones × spacings 0.05, 0.25, 0.35 × margins × border
   passages). Its "start nearest to the station" assertion holds because `Geometry.plan` (non-continuous) still calls
   `nearBase`; a Zamboni run may be split there only in this research path, never in production (`continuous = true`).
-* `ZamboniReferenceTest` (like `TurnStyleReferenceTest`): for each zone at 25 cm print and assert, against Zigzag FAST and
+* `ZamboniReferenceBenchmarkTest` (like `TurnStyleReferenceTest`): for each zone at 25 cm print and assert, against Zigzag FAST and
   against Lawn friendly: degrees pivoted in place, wear, pass duration with `TurnOptimizer.drive`, rolling U-turn count,
   mowed area (swept union), stop metric. Targets: mowed area ≥ Zigzag − 0.2 point; pivot degrees ≤ 0.35 × Zigzag FAST;
   wear ≤ 0.6 × Zigzag FAST; pass duration ≤ 1.10 × Zigzag FAST and ≤ Lawn friendly; at least 80 % of the transitions of
@@ -389,7 +389,7 @@ Files: `map/SpiralSweep.kt` (new), `map/CoveragePlanner.kt`, `map/MixedSweep.kt`
 
 Tests: `SpiralSweepTest` (rectangle, centred hole, L, U split, thin lobe, round zone, start nearest, null input,
 TopologyException never thrown); curvature report; `CoveragePlannerTest` Spiral versus Zigzag (coverage ≥ Zigzag − 0.2
-point, length ≤ 1.05 ×, zero U-turns); `ReferenceMapPlannerTest` automatic; `SpiralReferenceTest` (spiral kept on at least
+point, length ≤ 1.05 ×, zero U-turns); `ReferenceMapPlannerTest` automatic; `SpiralReferenceBenchmarkTest` (spiral kept on at least
 4 of 7 zones at 25 cm, every fallback with a reason); `RoutePlanning.calculate(SPIRAL)` valid and deterministic; compute
 time ≤ 1.0 × Zigzag; tracking bench; `MissionCheckpoint`/`SmartResume` with a spiral preview.
 

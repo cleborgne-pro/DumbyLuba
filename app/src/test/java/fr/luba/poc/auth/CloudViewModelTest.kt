@@ -11,6 +11,7 @@ import fr.luba.poc.proto.LubaMsgProto.MsgCmdType
 import fr.luba.poc.proto.LubaMsgProto.MsgDevice
 import fr.luba.poc.proto.MctrlSysProto.*
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +30,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
+@OptIn(DelicateCoroutinesApi::class) // Channel.isClosedForSend: the closing of the links is what is checked
 class CloudViewModelTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val server = FakeMammotionServer()
@@ -194,6 +196,48 @@ class CloudViewModelTest {
         until("Aliyun steps logged") { logged("aliyun_devices").isNotEmpty() && logged("aliyun_step").size >= 7 }
         val text = (logged("aliyun_step") + logged("aliyun_devices")).joinToString { it.toString() }
         listOf("AUTH-", "SID-", "IOT-TOKEN", "DEVSECRET", "iot-DEMO", "MA5000DEMO").forEach { assertFalse(it, text.contains(it)) }
+        vm.logout()
+    }
+
+    /** Model signed in whose only robot is on the older Aliyun cloud. */
+    private fun aliyunModel(): CloudViewModel {
+        sessionStore.save(AliyunFakeCloud.session("AUTH-SAVED").toString())
+        server.json(devicesPath, ok(JSONObject().put("records", JSONArray()).put("total", 0)))
+        server.json(MammotionCloud.DEVICE_LIST, ok(JSONArray().put(JSONObject().put("iotId", "iot-DEMO-1").put("deviceName", "MA5000DEMO000001").put("deviceType", "LUBA"))))
+        AliyunFakeCloud.routes(server)
+        return model().also { vm -> vm.refresh(); until("Aliyun robots") { !vm.state.value.busy && vm.state.value.robots.isNotEmpty() } }
+    }
+    private fun aliyunInvokes() = server.requests.count { it.path == "/thing/service/invoke" }
+
+    @Test fun `a 429 of the Aliyun cloud ends the map reading at once, the next reading sends nothing`() {
+        val vm = aliyunModel()
+        server.status("/thing/service/invoke", 429)
+        vm.fetch(vm.state.value.robots.single())
+        until("reading ended on the ban") { !vm.state.value.busy && vm.state.value.status.contains("commandes cloud suspendues") }
+        assertTrue(vm.state.value.status, vm.state.value.status.startsWith("Échec cloud : Cloud Aliyun : trop de requêtes"))
+        assertEquals("no retry after the 429", 1, aliyunInvokes())
+        val opened = links.size
+        vm.fetch(vm.state.value.robots.single())
+        until("second reading refused") { !vm.state.value.busy && vm.state.value.events.count { it.contains("commandes cloud suspendues") } >= 2 }
+        assertEquals("nothing sent during the ban", 1, aliyunInvokes())
+        assertEquals("no MQTT connection during the ban", opened, links.size)
+        vm.logout()
+    }
+
+    @Test fun `opening the account again does not read an Aliyun robot read recently, the panel still does`() {
+        val vm = aliyunModel()
+        server.json("/device-server/v1/devices/version/check", ok(JSONArray()))
+        preload(report(11, charge = 1, battery = 64, position = true))
+        vm.openAccount()
+        until("account read") { !vm.state.value.busy && vm.state.value.status.startsWith("Position et batterie") }
+        val sent = aliyunInvokes()
+        assertTrue(sent > 0)
+        vm.openAccount()
+        until("opening handled") { !vm.state.value.busy }
+        assertEquals("no command on opening again", sent, aliyunInvokes())
+        preload(report(11, charge = 1, battery = 63, position = true))
+        vm.refreshAccount()
+        until("read on request") { !vm.state.value.busy && aliyunInvokes() > sent && vm.state.value.telemetry.battery == 63 }
         vm.logout()
     }
 
@@ -382,6 +426,24 @@ class CloudViewModelTest {
         assertEquals(listOf(CloudReadOnly.NATIVE_RETURN_ACTION, CloudReadOnly.CANCEL_RETURN_ACTION), navActions())
     }
 
+    /** Audit of 2026-11-05, item 8: the tracking outlived the sign-out and refused the next sign-in. */
+    @Test fun `signing out ends a tracked return, the next sign-in goes through`() {
+        val vm = connected()
+        preload(report(11))
+        vm.nativeReturnToBase()
+        until("request") { vm.state.value.nativeReturn.phase == CloudReturnPhase.REQUESTED }
+        push(report(14))
+        until("return") { vm.state.value.nativeReturn.phase == CloudReturnPhase.RETURNING }
+        vm.logout()
+        until("tracking ended") { links.last().isClosedForSend }
+        assertFalse(links.last().trySend(CloudViewModel.CloudEvent.Proto(report(14))).isSuccess)
+        assertFalse(vm.state.value.nativeReturn.active)
+        server.json(TOKEN_PATH, ok(session()))
+        vm.login("moi@example.com", "secret")
+        until("sign-in") { !vm.state.value.busy && vm.state.value.connected && vm.state.value.robots.isNotEmpty() }
+        assertEquals(listOf(CloudReadOnly.NATIVE_RETURN_ACTION), navActions())
+    }
+
     @Test fun `MQTT connection lost during the return resumed without resending the command`() {
         val vm = connected()
         preload(report(11))
@@ -545,5 +607,24 @@ class CloudViewModelTest {
         assertFalse(vm.enterLocalMode())
         assertTrue(vm.state.value.connected); assertTrue(vm.state.value.firmwareUpdate.active)
         vm.stopFirmwareFollow()
+    }
+
+    @Test fun `cancelling camera request stops without a retry or failure status`() {
+        val vm = connected()
+        val arrived = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.on("/device-server/v1/stream/token", {
+            arrived.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            FakeMammotionServer.Reply(200, "{}".toByteArray())
+        })
+        vm.requestCamera()
+        assertTrue("token request reached server", arrived.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        vm.stopCamera()
+        release.countDown()
+        shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(50); shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, server.requests.count { it.path == "/device-server/v1/stream/token" })
+        assertFalse(vm.state.value.camera.busy)
+        assertEquals("Caméra arrêtée", vm.state.value.camera.status)
     }
 }

@@ -127,8 +127,8 @@ class GatewayServiceTest {
     }
 
     @Test fun `notification Stop action, the gateway stops by itself`() {
-        start()
-        val service = controller!!.withIntent(Intent(context, GatewayService::class.java).setAction("STOP_GATEWAY")).startCommand(0, 2).get()
+        val service = start()
+        service.onStartCommand(Intent(context, GatewayService::class.java).setAction("STOP_GATEWAY"), 0, 2)
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 

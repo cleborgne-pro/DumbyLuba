@@ -262,4 +262,36 @@ class ObstacleBypassTest {
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
+
+    /**
+     * Audit of 2026-11-05, item 10: a detour that leaves the mowing zones runs blades OFF, so the 50 cm rule to the
+     * drawn borders applies to it even when the blades were requested. Reference map: the detours kept close to a border
+     * with the blades on are no longer chosen once the same links run blades OFF.
+     */
+    @Test(timeout = 600000) fun aDetourRunningBladesOffKeepsTheBorderRuleEvenWhenBladesWereRequested() {
+        val (map, base) = ReferenceRoutes.referenceMap()
+        val noGo = map.shapes.filter { it.kind == ShapeKind.NO_GO }.map { it.points }
+        val routes = RoutePlanning.navigation(map, margin, noGo, emptyList(), base = base, recordedBoundary = true)
+        val physical = RoutePlanning.navigation(map, margin, noGo, recordedBoundary = true)
+        var checked = 0
+        for (zone in map.shapes.filter { it.kind == ShapeKind.ZONE }) {
+            val (edges, _) = ReferenceRoutes.routeEdges(map, base, zone)
+            val third = edges.size / 3
+            val index = (third until 2 * third).filter { edges[it].cutting }.maxByOrNull { edges[it].meters } ?: continue
+            val e = edges[index]
+            val contact = at(e, 0.5)
+            val obstacle = ObstacleBypass.contactObstacle("c", contact, heading(e), 0L)
+            fun repair(zones: List<List<Point>>) = try {
+                ObstacleBypass.repair(routes, physical, edges, null, index, contact, heading(e), listOf(obstacle), zones, contact = true,
+                    trail = trail(edges, index, 0.5))
+            } catch (_: IllegalArgumentException) { null }
+            val kept = repair(listOf(zone.points)) ?: continue
+            if (kept.detours.none { it.bladesOn && it.borderClearanceM < BORDER_CLEARANCE_M }) continue
+            val stopped = repair(emptyList()) ?: continue
+            checked++
+            val close = stopped.detours.filter { it.borderClearanceM < BORDER_CLEARANCE_M }
+            assertTrue(close.joinToString { "%.2f m".format(it.borderClearanceM) }, close.isEmpty())
+        }
+        assertTrue("a zone with a close detour blades on", checked > 0)
+    }
 }

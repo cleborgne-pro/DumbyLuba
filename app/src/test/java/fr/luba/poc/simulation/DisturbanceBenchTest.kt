@@ -16,8 +16,8 @@ class DisturbanceBenchTest {
     private class Outcome(val name: String, val sim: ObstacleEncounterSimulation, val borderOverrunM: Double, val overrunWhere: String,
                           val travelledM: Double, val routeEnd: Point) {
         val finished get() = sim.phase == EncounterPhase.DONE && sim.edges.last().b == routeEnd
-        override fun toString() = "%-48s %-8s %5.0f s %4d contact(s) %2d border %2d drift rec., deviation %.2f m, overrun %.2f m %s · %s"
-            .format(name, sim.phase.name, sim.elapsedS, sim.contacts.size, sim.edgeContacts, sim.driftRecoveries, sim.worstDeviationM,
+        override fun toString() = "%-48s %-8s %5.0f s %4d contact(s) %2d border %2d drift rec. %d run-up(s), deviation %.2f m, overrun %.2f m %s · %s"
+            .format(name, sim.phase.name, sim.elapsedS, sim.contacts.size, sim.edgeContacts, sim.driftRecoveries, sim.runUps, sim.worstDeviationM,
                 borderOverrunM, overrunWhere, sim.message)
     }
 
@@ -157,12 +157,19 @@ class DisturbanceBenchTest {
             }
         }
         outcomes.forEach { println("BENCH | $it") }
-        // Handled today: wheel briefly held, wet patch, branch freeing itself, root (estimated obstacle and bypass, like
-        // actual mowing), branch across the pass. RTK noise >= 10 cm and long wheel holds on the border loop are known
+        // Handled today: wheel briefly held, wet patch, branch freeing itself during the run-up retry, root (run-up retry,
+        // then estimated obstacle and bypass, like actual mowing), branch across the pass. RTK noise >= 10 cm and long wheel holds on the border loop are known
         // limits (docs/DISTURBANCE_BENCH.md), reported but not asserted.
         val handled = listOf("reference", "wheel held 30°/s", "wet patch", "stuck 2 s", "stuck 5 s", "stuck for good", "branch across")
         for (o in outcomes.filter { o -> handled.any { o.name.contains(it) } }) assertTrue(o.toString(), o.finished)
-        for (o in outcomes.filter { it.name.contains("stuck 5 s") || it.name.contains("stuck for good") }) {
+        // Stall: one run-up retry of the same route first (StallRetry); the branch let go meanwhile, nothing is estimated.
+        for (o in outcomes.filter { it.name.contains("stuck 5 s") }) {
+            assertEquals(o.toString(), 1, o.sim.runUps)
+            assertEquals("freed during the run-up retry: no estimated obstacle", 0, o.sim.discovered.size)
+        }
+        // Stuck again at the same place after the run-up: estimated obstacle in front, bypassed.
+        for (o in outcomes.filter { it.name.contains("stuck for good") }) {
+            assertEquals(o.toString(), 1, o.sim.runUps)
             assertEquals(o.toString(), 1, o.sim.contacts.size)
             assertEquals("blockage estimated as an obstacle in front", 1, o.sim.discovered.size)
         }

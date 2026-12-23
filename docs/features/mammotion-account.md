@@ -25,6 +25,8 @@ reading" or "Not signed in · sign in"; tapping it opens the **Mammotion account
    automatically.
 2. **Remember my credentials** (checked by default, "Encrypted on this phone (Android Keystore)"): the credentials
    and the session are encrypted on the phone with an Android Keystore key (AES-GCM), in two separate stores.
+   They are erased only when they can never be read again (key changed, data damaged); a Keystore unavailable for
+   a moment leaves them in place for the next read.
    Unchecked, previously saved credentials are erased.
 3. **Sign in** (enabled once both fields are filled). A rejected sign-in shows "Mammotion: email or password rejected
    (code N)"; a missing network shows "network unavailable". An expired session is renewed with its refresh token;
@@ -54,8 +56,9 @@ reading" or "Not signed in · sign in"; tapping it opens the **Mammotion account
    (an element that stops answering is asked again then left out, the message then gives how many were not read;
    4 min at most overall); **Open the map** shows the
    complete map on the Map tab; **Refresh the list** reloads the robots.
-5. **Session** group: **Sign out** deletes the session (saved credentials are kept); **Forget saved credentials**
-   erases the credentials and the session.
+5. **Session** group: **Sign out** deletes the session (saved credentials are kept) and ends a tracking through the
+   account (native return, firmware update), which goes on on the robot; **Forget saved credentials** erases the
+   credentials and the session.
 
 Once a complete map has been read, Me also shows an **Account map** row that opens it. On the Map tab it is the
 **Mammotion account map** source ([map](map.md#loading-a-map)): viewing, preparation and simulation, no mowing.
@@ -117,8 +120,11 @@ Only two actions, each behind an explicit confirmation:
   shows the installed and new versions and the release notes; **Update** is enabled only after checking "The robot
   is stopped (ideally on its base), the battery is sufficient, and I will not use it during the update". Refused
   (reason shown under the button) when no account read has taken place ("Read the account first (Refresh from the
-  account)"), when an update is already in progress, when no update is offered, when the robot is busy (mowing,
-  returning, paused, corridor, updating), or while a native return is running. Progress is tracked live
+  account)"), when an update is already in progress, when no update is offered, when the robot state is unknown or
+  older than 2 min ("Robot state unknown or older than 2 min: refresh from the account first"), when the robot is in
+  any state other than ready or charging (mowing, returning, paused, corridor, recording or erasing a map, backup,
+  locked, system error, updating), or while a native return is running. The versions are read again for each robot
+  chosen: the check of another robot is never reused. Progress is tracked live
   (**Progress**, **Stage**, **Started**); "do not use or move it until it is finished" is recalled. **Stop following**
   only stops the tracking: the update continues on the robot. An update started elsewhere (Mammotion app) can be
   tracked with **Follow progress**. Tracking ends on success, failure, no progress within 10 min of the request,
@@ -181,11 +187,18 @@ device page of the Mammotion cloud is empty, and keeps the Aliyun session in mem
    RTK stations left out and logged anonymously). Pending shares are not accepted, nothing is bound or unbound.
 3. **Reading** (map, position, battery, details, native return): the same protobuf commands go through Aliyun's
    `thing/service/invoke`, behind the same `CloudReadOnly` barrier and navigation receiver (main controller on a
-   LUBA 1); an IoT token refused (460, 29003) signs in again once. Its API gateway answers HTTP 429 to the pace the
-   Mammotion cloud accepts (DumbyLuba#3), so the commands are sent one every 2 s at most and the reading keep-alive
-   every 15 s instead of 5 s; after a 429 nothing is sent for 60 s, doubled at each 429 in a row up to 240 s, as
-   PyMammotion, the status says "Aliyun cloud: too many requests, next try in N s" and the command is sent again (twice
-   at most). A reading that ends during the pause says "Aliyun cloud: too many requests, read again in N s". The robot's answers arrive on the Aliyun MQTT
+   LUBA 1); an IoT token refused (460, 29003) signs in again once. Robots on that cloud (firmware before 1.30.25.1)
+   have a send quota (DumbyLuba#3): past it, the API gateway answers HTTP 429 and refuses every command for hours. The
+   app follows PyMammotion's rules: one command every 2 s at most, 600 commands at most in 12 h (rolling, a token
+   renewal included), and after a 429 no cloud command for 12 h, never retried sooner. The reason ends the action:
+   "Aliyun cloud: too many requests, cloud commands paused for 11 h 58 min (quota of the older Mammotion cloud)" or
+   "Aliyun cloud: command budget used up (600 in 12 h), next command in 2 h 05 min"; a reading then opens no MQTT
+   connection. The ban and the budget are kept when the app restarts. To stay within the budget, an Aliyun reading
+   sends no keep-alive (the sync sent with each map request is enough, as PyMammotion over the cloud), opening the
+   Account screen reads an Aliyun robot again only 30 min after its last account reading ("Refresh from the account"
+   still reads it on request), and the map element timeouts count only the wait for the robot, not the wait for a
+   command's turn, so that an element whose frames are still arriving is not asked again from its first frame. Bluetooth
+   reading uses no cloud quota. The robot's answers arrive on the Aliyun MQTT
    broker (`{productKey}.iot-as-mqtt.{region}.aliyuncs.com:8883`, TLS trusting only the Aliyun IoT and GlobalSign roots
    bundled by PyMammotion): the app connects with its identity, subscribes to its `app/down` topics and binds the
    account with the IoT token, then keeps the `device_protobuf_msg_event` events of the selected robot (older than
@@ -196,8 +209,8 @@ device page of the Mammotion cloud is empty, and keeps the Aliyun session in mem
    next attempt), "Aliyun HTTPS domain required" for an endpoint outside Aliyun.
 
 Diagnostics: `aliyun_step` (one line per request: path, domain, HTTP status, API code), `aliyun_devices` (number of
-devices and robots, product key prefixes, or the error), `aliyun_bind` (bind code) and `aliyun_rate_limited` (pause
-after a 429); never a token, a code, an
+devices and robots, product key prefixes, or the error), `aliyun_bind` (bind code) and `aliyun_rate_limited` (ban
+after a 429, `banMs`); never a token, a code, an
 identifier, a name or a serial number. The history, firmware and camera reads keep the Mammotion application API.
 Not verified yet on a real LUBA 1: the whole chain is checked against a simulated cloud only.
 

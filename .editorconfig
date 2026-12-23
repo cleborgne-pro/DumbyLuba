@@ -11,6 +11,7 @@ indent_style = space
 indent_size = 4
 
 [*.{kt,kts}]
+# Checked on app/src/main by CodeGuardrailsTest.longLinesOnlyGoDown: per-file ceilings, lowered as lines are wrapped.
 max_line_length = 180
 ij_kotlin_allow_trailing_comma = false
 ij_kotlin_allow_trailing_comma_on_call_site = false

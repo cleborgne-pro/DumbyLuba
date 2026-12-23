@@ -3,7 +3,9 @@ package fr.luba.poc
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
+import fr.luba.poc.diagnostics.EventHealthTally
 import fr.luba.poc.diagnostics.LogRetention
 import fr.luba.poc.diagnostics.LogSanitizer
 import fr.luba.poc.history.TaskExport
@@ -33,7 +35,12 @@ data class EventHealth(val events: Int = 0, val stops: Int = 0, val failures: In
  * several logs run in the same launch (the Mammotion account screen has its own): its folders are prefixed with it and
  * the external copies keep the last launches of each channel.
  */
-class EventLog(private val context: Context, private val channel: String = "", private val onError: (String) -> Unit) {
+class EventLog(
+    private val context: Context,
+    private val channel: String = "",
+    private val sdk: Int = Build.VERSION.SDK_INT,
+    private val onError: (String) -> Unit,
+) {
     private val failed = AtomicBoolean(false)
     val healthy: Boolean get() = !failed.get()
     private val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(4096))
@@ -44,10 +51,14 @@ class EventLog(private val context: Context, private val channel: String = "", p
     private var part = 0
     private var sequence = 0L
     private var written = 0L
-    // Writer thread only: last aggregate and the log size it was computed from (no re-parse while nothing changed).
-    private var healthCache: Pair<Long, EventHealth>? = null
-    // Copy readable with `adb pull` (app-specific external folder): test analysis without a manual export.
-    private val mirror: File? = try { context.getExternalFilesDir("diagnostics")?.let { File(it, folderName) } } catch (_: Exception) { null }
+    // Writer thread only: health of the launch, counted line by line.
+    private val healthTally = EventHealthTally()
+    // Copy readable with `adb pull` (app-specific external folder): test analysis without a manual export. From Android 11
+    // only: before, any app holding the storage permission could read this raw log (audit of 2026-11-05, item 7).
+    private val mirrorAllowed = sdk >= Build.VERSION_CODES.R
+    private val mirror: File? = try {
+        context.getExternalFilesDir("diagnostics")?.let { File(it, folderName) }?.takeIf { mirrorAllowed }
+    } catch (_: Exception) { null }
     private var mirrorFailed = false
     // Writer thread only: open streams of the current part and its external copy.
     private var partStream: FileOutputStream? = null
@@ -57,6 +68,7 @@ class EventLog(private val context: Context, private val channel: String = "", p
     init {
         submit {
             directory.mkdirs(); run.mkdirs()
+            if (!mirrorAllowed) removeExternalCopies()
             try {
                 mirror?.let { dir ->
                     // Keep the last 5 non-empty launches of this channel; the current folder is created on the first write.
@@ -90,8 +102,10 @@ class EventLog(private val context: Context, private val channel: String = "", p
     }
     fun append(kind: String, detail: String, fields: Map<String, Any?> = emptyMap()) {
         val seq = ++sequence // called from the main thread
+        val at = Clock.now()
+        val preparationMs = EventHealthTally.preparationMs(kind, fields)
         val line = JSONObject().put("schemaVersion", 2).put("appRunId", runId).put("sequence", seq)
-            .put("timestamp", Clock.now()).put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+            .put("timestamp", at).put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
             .put("event", kind).put("detail", detail).put("fields", json(fields)).toString() + "\n"
         submit {
             // Free space read every SPACE_CHECK_BYTES rather than at each line (one statfs per line).
@@ -107,6 +121,7 @@ class EventLog(private val context: Context, private val channel: String = "", p
                 stream.write(bytes); written += bytes.size; partBytes += bytes.size
                 if (kind in SYNCED_KINDS) stream.fd.sync()
             } catch (error: Exception) { closeStreams(); throw error }
+            healthTally.accept(kind, at, preparationMs)
             // The external copy must never make the main log fail.
             try {
                 if (mirror != null && !mirrorFailed) {
@@ -153,44 +168,9 @@ class EventLog(private val context: Context, private val channel: String = "", p
     }
     /**
      * Health of this launch (see [EventHealth]): counts of stop requests and failures, last link loss and average route
-     * preparation time. Parsed on the writer thread, cached while the log does not grow. Audit of 2026-10-30.
+     * preparation time. Counted as the lines are written ([EventHealthTally]), read on the writer thread.
      */
-    fun health(done: (EventHealth) -> Unit) = submit {
-        val files = run.listFiles().orEmpty().filter { it.extension == "jsonl" }.sortedBy { it.name }
-        val size = files.sumOf { it.length() }
-        healthCache?.takeIf { it.first == size }?.let { return@submit done(it.second) }
-        var events = 0; var stops = 0; var failures = 0; var linkLosses = 0; var lastLinkLossAt = 0L
-        var preparationTotal = 0.0; var preparationCount = 0
-        files.forEach { file ->
-            runCatching {
-                file.bufferedReader(Charsets.UTF_8).useLines { lines -> lines.forEach { line ->
-                    val entry = runCatching { JSONObject(line) }.getOrNull() ?: return@forEach
-                    events++
-                    val kind = entry.optString("event")
-                    val at = entry.optLong("timestamp")
-                    when (kind) {
-                        "stop_request" -> stops++
-                        "failure" -> {
-                            failures++
-                            linkLosses++
-                            if (at > lastLinkLossAt) lastLinkLossAt = at
-                        }
-                        in LINK_LOSS_KINDS -> { linkLosses++; if (at > lastLinkLossAt) lastLinkLossAt = at }
-                        "simulation_preparation" -> {
-                            val fields = entry.optJSONObject("fields") ?: return@forEach
-                            if (fields.optString("result") != "READY") return@forEach
-                            val elapsed = fields.optDouble("elapsedMs", -1.0)
-                            if (elapsed >= 0) { preparationTotal += elapsed; preparationCount++ }
-                        }
-                    }
-                } }
-            }
-        }
-        val result = EventHealth(events, stops, failures, linkLosses, lastLinkLossAt,
-            if (preparationCount == 0) null else (preparationTotal / preparationCount).toLong())
-        healthCache = size to result
-        done(result)
-    }
+    fun health(done: (EventHealth) -> Unit) = submit { done(healthTally.value()) }
     /**
      * Exports the current launch's log (JSONL) or the whole diagnostics folder (ZIP), with the task records, their
      * tracks and typed events ([fr.luba.poc.history.TaskExport]). [anonymize] (default) filters
@@ -203,13 +183,15 @@ class EventLog(private val context: Context, private val channel: String = "", p
             requireNotNull(context.contentResolver.openOutputStream(uri)).use { output ->
                 if (archive) ZipOutputStream(output).use { zip ->
                     val files = directory.walkTopDown().filter { it.isFile && it.extension in listOf("json", "jsonl", "jpg") }.toList()
+                    val tasks = TaskExport.entries(context.filesDir)
+                    sanitizer?.let { learnNames(it, files.filter { file -> file.extension != "jpg" }); tasks.forEach { task -> it.learn(task.second) } }
                     val photos = files.count { it.extension == "jpg" }
                     files.filter { sanitizer == null || it.extension != "jpg" }.forEach { file ->
                         zip.putNextEntry(ZipEntry(file.relativeTo(directory).invariantSeparatorsPath))
                         copy(file, zip, sanitizer); zip.closeEntry()
                     }
                     // Task records, tracks and typed events (history), filtered like the reports.
-                    TaskExport.entries(context.filesDir).forEach { (name, content) ->
+                    tasks.forEach { (name, content) ->
                         zip.putNextEntry(ZipEntry(name))
                         val text = if (sanitizer != null && name.endsWith(".json")) sanitizer.document(content) else content
                         zip.write(text.toByteArray(Charsets.UTF_8)); zip.closeEntry()
@@ -217,15 +199,28 @@ class EventLog(private val context: Context, private val channel: String = "", p
                     if (sanitizer != null) {
                         zip.putNextEntry(ZipEntry("ANONYMIZED.json")); zip.write(sanitizer.report(photos).toByteArray(Charsets.UTF_8)); zip.closeEntry()
                     }
-                } else run.listFiles().orEmpty().filter { it.extension == "jsonl" }.sortedBy { it.name }.forEach { file -> copy(file, output, sanitizer) }
+                } else run.listFiles().orEmpty().filter { it.extension == "jsonl" }.sortedBy { it.name }.also { files ->
+                    sanitizer?.let { learnNames(it, files) }
+                }.forEach { file -> copy(file, output, sanitizer) }
             }
             done(when {
-                archive && sanitizer != null -> tr("Anonymized archive exported (reports + kept logs + tasks, without photos)", "Archive anonymisée exportée (rapports + journaux conservés + tâches, sans photos)")
-                archive -> tr("Raw archive exported (reports + kept logs + tasks + photos), not anonymized", "Archive brute exportée (rapports + journaux conservés + tâches + photos), non anonymisée")
+                archive && sanitizer != null -> tr(
+                    "Anonymized archive exported (reports + kept logs + tasks, without photos)",
+                    "Archive anonymisée exportée (rapports + journaux conservés + tâches, sans photos)",
+                )
+                archive -> tr(
+                    "Raw archive exported (reports + kept logs + tasks + photos), not anonymized",
+                    "Archive brute exportée (rapports + journaux conservés + tâches + photos), non anonymisée",
+                )
                 sanitizer != null -> tr("Anonymized JSONL log exported", "Journal JSONL anonymisé exporté")
                 else -> tr("JSONL log exported", "Journal JSONL exporté")
             })
         } catch (error: Exception) { done(tr("Export failed: ${error.javaClass.simpleName}", "Échec export : ${error.javaClass.simpleName}")) }
+    }
+    /** First pass of an anonymized export: robot names of every file, replaced in all of them ([LogSanitizer.learn]). */
+    private fun learnNames(sanitizer: LogSanitizer, files: List<File>) = files.forEach { file ->
+        if (file.extension == "jsonl") file.bufferedReader(Charsets.UTF_8).useLines { lines -> lines.forEach(sanitizer::learn) }
+        else sanitizer.learn(file.readText(Charsets.UTF_8))
     }
     private fun copy(file: File, output: OutputStream, sanitizer: LogSanitizer?) {
         when {
@@ -235,6 +230,12 @@ class EventLog(private val context: Context, private val channel: String = "", p
             }
             else -> output.write(sanitizer.document(file.readText(Charsets.UTF_8)).toByteArray(Charsets.UTF_8))
         }
+    }
+    /** Raw copies left by an older version on Android 8 to 10, readable by other apps. */
+    private fun removeExternalCopies() {
+        try {
+            context.getExternalFilesDir("diagnostics")?.deleteRecursively()
+        } catch (_: Exception) { /* no external storage: nothing was copied there */ }
     }
     private fun atomicWrite(file: File, content: String) {
         val temp = File(file.parentFile, file.name + ".tmp")
@@ -256,8 +257,6 @@ class EventLog(private val context: Context, private val channel: String = "", p
         private const val PART_MAX_BYTES = 8L * 1024 * 1024
         private const val SPACE_CHECK_BYTES = 256L * 1024
         private val SYNCED_KINDS = setOf("failure", "campaign_result", "case_result", "stop_request")
-        // "failure" is counted with the link losses in its own branch; the others only add a link loss.
-        private val LINK_LOSS_KINDS = setOf("gateway_outage", "gateway_keepalive_lost", "nav_motion_starved")
         fun json(map: Map<String, Any?>): JSONObject = JSONObject().also { result ->
             map.forEach { (key, value) -> result.put(key, when (value) {
                 null -> JSONObject.NULL

@@ -119,26 +119,62 @@ class RainMonitor(private val th: RainThresholds = RainThresholds()) {
 
         val raining = local != null && (local >= th.heavyDbz || local >= th.rainDbz &&
             ((previousLocal ?: 0) >= RadarAnalysis.RAIN_DBZ || input.sensor == RainSensor.WET))
-        if (raining && fresh != null) lastRainMs = fresh.timeSec * 1000
+        if (raining) lastRainMs = fresh.timeSec * 1000
         val dryingForMs = lastRainMs?.let { input.nowMs - it }?.takeIf { it < th.dryingMin * 60_000L }
 
         val result = when {
-            !radarOk && forecast == null -> RainAssessment(RainLevel.UNKNOWN,
-                if (latest == null) tr("Radar and forecast unavailable", "Radar et prévision indisponibles") else tr("Radar out of date (frame from $ageMin min ago), forecast unavailable", "Radar périmé (image de il y a $ageMin min), prévision indisponible"))
-            raining && local != null -> RainAssessment(RainLevel.RAIN, tr("${Reflectivity.label(local).replaceFirstChar { it.uppercase() }} on the garden (≈ ${mmh(local)})", "${Reflectivity.label(local).replaceFirstChar { it.uppercase() }} sur le jardin (≈ ${mmh(local)})"), local)
-            local != null -> RainAssessment(RainLevel.WATCH, tr("Weak radar echo on the garden (≈ ${mmh(local)}), to be confirmed", "Écho radar faible sur le jardin (≈ ${mmh(local)}), à confirmer"), local)
+            !radarOk && forecast == null -> RainAssessment(
+                RainLevel.UNKNOWN,
+                if (latest == null) {
+                    tr("Radar and forecast unavailable", "Radar et prévision indisponibles")
+                } else {
+                    tr(
+                        "Radar out of date (frame from $ageMin min ago), forecast unavailable",
+                        "Radar périmé (image de il y a $ageMin min), prévision indisponible",
+                    )
+                },
+            )
+            raining -> {
+                val label = Reflectivity.label(local).replaceFirstChar { it.uppercase() }
+                RainAssessment(RainLevel.RAIN, tr("$label on the garden (≈ ${mmh(local)})", "$label sur le jardin (≈ ${mmh(local)})"), local)
+            }
+            local != null -> RainAssessment(
+                RainLevel.WATCH,
+                tr("Weak radar echo on the garden (≈ ${mmh(local)}), to be confirmed", "Écho radar faible sur le jardin (≈ ${mmh(local)}), à confirmer"),
+                local,
+            )
             approach != null && approach.approaching && approach.etaMin != null && approach.etaMin <= th.imminentMin ->
-                RainAssessment(RainLevel.IMMINENT, tr("Rain %.0f km away, approaching at %.0f km/h: ≈ %d min (radar estimate)", "Pluie à %.0f km, se rapproche à %.0f km/h : ≈ %d min (estimation radar)")
-                    .format(I18n.locale, approach.distanceKm, approach.speedKmH, approach.etaMin), etaMin = approach.etaMin)
+                RainAssessment(
+                    RainLevel.IMMINENT,
+                    tr(
+                        "Rain %.0f km away, approaching at %.0f km/h: ≈ %d min (radar estimate)",
+                        "Pluie à %.0f km, se rapproche à %.0f km/h : ≈ %d min (estimation radar)",
+                    )
+                        .format(I18n.locale, approach.distanceKm, approach.speedKmH, approach.etaMin),
+                    etaMin = approach.etaMin,
+                )
             fresh != null && next30 >= th.forecastImminentMm && (fresh.nearestKm ?: Double.MAX_VALUE) <= th.watchKm ->
                 RainAssessment(RainLevel.IMMINENT, tr("Forecast %.1f mm over 30 min and rain %.0f km away", "Prévision %.1f mm sur 30 min et pluie à %.0f km")
                     .format(I18n.locale, next30, fresh.nearestKm), etaMin = forecast?.firstRainMin(nowSec))
             dryingForMs != null ->
-                RainAssessment(RainLevel.DRYING, tr("Rain ended ${dryingForMs / 60_000} min ago, resume advised after ${th.dryingMin} min", "Pluie terminée depuis ${dryingForMs / 60_000} min, reprise conseillée après ${th.dryingMin} min"))
+                RainAssessment(
+                    RainLevel.DRYING,
+                    tr(
+                        "Rain ended ${dryingForMs / 60_000} min ago, resume advised after ${th.dryingMin} min",
+                        "Pluie terminée depuis ${dryingForMs / 60_000} min, reprise conseillée après ${th.dryingMin} min",
+                    ),
+                )
             input.sensor == RainSensor.WET -> RainAssessment(RainLevel.WATCH, tr("Sensor wet but radar dry: monitoring", "Capteur humide mais radar sec : surveillance"))
-            approach != null && approach.distanceKm <= th.watchKm -> RainAssessment(RainLevel.WATCH,
-                if (approach.approaching && approach.etaMin != null) tr("Rain %.0f km away, may arrive in ≈ %d min", "Pluie à %.0f km, arrivée possible dans ≈ %d min").format(I18n.locale, approach.distanceKm, approach.etaMin)
-                else tr("Rain %.0f km from the garden", "Pluie à %.0f km du jardin").format(I18n.locale, approach.distanceKm), etaMin = approach.etaMin)
+            approach != null && approach.distanceKm <= th.watchKm -> RainAssessment(
+                RainLevel.WATCH,
+                if (approach.approaching && approach.etaMin != null) {
+                    tr("Rain %.0f km away, may arrive in ≈ %d min", "Pluie à %.0f km, arrivée possible dans ≈ %d min")
+                        .format(I18n.locale, approach.distanceKm, approach.etaMin)
+                } else {
+                    tr("Rain %.0f km from the garden", "Pluie à %.0f km du jardin").format(I18n.locale, approach.distanceKm)
+                },
+                etaMin = approach.etaMin,
+            )
             next60 >= th.forecastWatchMm -> RainAssessment(RainLevel.WATCH,
                 tr("Forecast %.1f mm within the hour", "Prévision %.1f mm dans l'heure").format(I18n.locale, next60), etaMin = forecast?.firstRainMin(nowSec))
             !radarOk -> RainAssessment(RainLevel.WATCH, tr("Radar unavailable; dry forecast only", "Radar indisponible ; prévision sèche seulement"))
@@ -169,10 +205,14 @@ object MowingRainCheck {
         val nowSec = nowMs / 1000
         val span = (durationMin ?: 60).coerceAtLeast(15)
         val spanLabel = if (durationMin == null) tr("within the hour", "dans l'heure") else tr("during the mowing (≈ ${duration(span)})", "pendant la tonte (≈ ${duration(span)})")
+        val reasonLower = assessment.reason.replaceFirstChar { it.lowercase() }
         when (assessment.level) {
-            RainLevel.RAIN -> return MowingRainOutlook(true, tr("It is raining on the garden: ${assessment.reason.replaceFirstChar { it.lowercase() }}", "Il pleut sur le jardin : ${assessment.reason.replaceFirstChar { it.lowercase() }}"), 0)
-            RainLevel.IMMINENT -> return MowingRainOutlook(true, tr("Rain imminent: ${assessment.reason.replaceFirstChar { it.lowercase() }}", "Pluie imminente : ${assessment.reason.replaceFirstChar { it.lowercase() }}"), assessment.etaMin)
-            RainLevel.DRYING -> return MowingRainOutlook(true, tr("Recent rain: the grass is probably wet (${assessment.reason.replaceFirstChar { it.lowercase() }})", "Pluie récente : l'herbe est probablement mouillée (${assessment.reason.replaceFirstChar { it.lowercase() }})"))
+            RainLevel.RAIN -> return MowingRainOutlook(true, tr("It is raining on the garden: $reasonLower", "Il pleut sur le jardin : $reasonLower"), 0)
+            RainLevel.IMMINENT -> return MowingRainOutlook(true, tr("Rain imminent: $reasonLower", "Pluie imminente : $reasonLower"), assessment.etaMin)
+            RainLevel.DRYING -> return MowingRainOutlook(
+                true,
+                tr("Recent rain: the grass is probably wet ($reasonLower)", "Pluie récente : l'herbe est probablement mouillée ($reasonLower)"),
+            )
             else -> {}
         }
         val f = forecast?.takeIf { (nowMs - it.fetchedAtMs) / 60_000 <= FORECAST_STALE_MIN }
@@ -183,7 +223,14 @@ object MowingRainCheck {
         val partial = if (horizonEnd < nowSec + span * 60) tr(" (forecast available until ${hhmm(horizonEnd)})", " (prévision disponible jusqu'à ${hhmm(horizonEnd)})") else ""
         if (total >= TOTAL_MM || first != null) {
             val inMin = first?.let { (((it.endSec - 15 * 60) - nowSec) / 60).toInt().coerceAtLeast(0) }
-            val start = when { inMin == null -> tr("Rain forecast", "Pluie prévue"); inMin <= 0 -> tr("Rain forecast from now", "Pluie prévue dès maintenant"); else -> tr("Rain forecast in ≈ ${duration(inMin)} (around ${hhmm(nowSec + inMin * 60)})", "Pluie prévue dans ≈ ${duration(inMin)} (vers ${hhmm(nowSec + inMin * 60)})") }
+            val start = when {
+                inMin == null -> tr("Rain forecast", "Pluie prévue")
+                inMin <= 0 -> tr("Rain forecast from now", "Pluie prévue dès maintenant")
+                else -> {
+                    val etaClock = hhmm(nowSec + inMin * 60)
+                    tr("Rain forecast in ≈ ${duration(inMin)} (around $etaClock)", "Pluie prévue dans ≈ ${duration(inMin)} (vers $etaClock)")
+                }
+            }
             return MowingRainOutlook(true, tr("$start: %.1f mm $spanLabel$partial", "$start : %.1f mm $spanLabel$partial").format(I18n.locale, total), inMin)
         }
         val radarNote = if (assessment.level == RainLevel.WATCH) " · ${assessment.reason}" else ""

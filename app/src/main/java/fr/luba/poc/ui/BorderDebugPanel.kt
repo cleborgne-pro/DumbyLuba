@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import fr.luba.poc.Clock
@@ -103,7 +104,7 @@ internal fun BorderDebugPage(robot: RobotBle, state: RobotUi, back: () -> Unit, 
     // the two prepares again: the robot moving does not.
     val fromBase = t.x == null || t.y == null || t.chargeState in setOf(1, 2)
     val preparing: Preparing<BorderMission>? = if (base == null || selected == null) null else { checkpoint, progress ->
-        val start = if (!fromBase && t.x != null && t.y != null) Point(t.x, t.y) else base.point
+        val start = if (!fromBase) Point(t.x, t.y) else base.point
         BorderFollow.prepare(map, selected.shape.id, offset.toDouble(), start, base, accesses, state.obstacles, 0.3, checkpoint, progress)
     }
     // Prepared on arrival and again on every change of the border, the offset, the map, the obstacles or the start.
@@ -123,7 +124,7 @@ internal fun BorderDebugPage(robot: RobotBle, state: RobotUi, back: () -> Unit, 
         if (toPlanned <= 0.35) BorderDraft.samples.add(BorderSample(BorderFollow.clearance(followed.choice, p), toPlanned))
     }
 
-    val idle = state.ready && !route.running && !state.manualActive && !state.mowing.active && !state.navTest.running &&
+    val idle = state.ready && !route.running && !state.manualActive && !state.navTest.running &&
         !state.teach.running && !state.campaign.running && !state.bladeTestActive && !state.mapLoading && !state.bladeHeightPending &&
         !state.heightSequence.running
 
@@ -141,10 +142,19 @@ internal fun BorderDebugPage(robot: RobotBle, state: RobotUi, back: () -> Unit, 
             onStart = { BorderDraft.followed = mission; BorderDraft.samples.clear() }, blades = BorderDraft.blades)
     }) {
         header()
-        SafetyNotice(if (BorderDraft.blades) tr("Real mowing, blades running, along the chosen border. Clear area (toys, cables, stones), no person or animal, physical stop within reach.",
-                "Vraie tonte, lames en marche, le long de la bordure choisie. Zone dégagée (jouets, câbles, cailloux), personne ni animal, arrêt physique accessible.")
-            else tr("The robot follows the chosen border, blades stopped. Clear area, no person or animal, physical stop within reach.",
-                "Le robot suit la bordure choisie, lames arrêtées. Zone dégagée, personne ni animal, arrêt physique accessible."))
+        SafetyNotice(
+            if (BorderDraft.blades) {
+                tr(
+                    "Real mowing, blades running, along the chosen border. Clear area (toys, cables, stones), no person or animal, physical stop within reach.",
+                    "Vraie tonte, lames en marche, le long de la bordure choisie. Zone dégagée (jouets, câbles, cailloux), personne ni animal, arrêt physique accessible.",
+                )
+            } else {
+                tr(
+                    "The robot follows the chosen border, blades stopped. Clear area, no person or animal, physical stop within reach.",
+                    "Le robot suit la bordure choisie, lames arrêtées. Zone dégagée, personne ni animal, arrêt physique accessible.",
+                )
+            },
+        )
         BorderDebugMap(state, choices, validations, selected, mission, BorderDraft.followed.takeIf { route.started }, picker.takeIf { !locked })
         BorderChoiceGroup(choices, validations, selected, locked, latestAction1(::select),
             onReuse = { BorderDraft.offsetM = it.offsetM.toFloat() },
@@ -159,12 +169,41 @@ internal fun BorderDebugPage(robot: RobotBle, state: RobotUi, back: () -> Unit, 
                 val current = choices.firstOrNull { it.shape.id == followed.choice.shape.id }
                 val entry = current?.let { BorderValidation.validFor(it.shape, validations) }
                 val already = entry != null && abs(entry.offsetM - followed.requestedOffsetM) < 0.005
-                if (current == null) StatusNote(tr("Border missing from the current map: validation impossible.", "Bordure absente de la carte actuelle : validation impossible."), tone = NoteTone.WARNING)
-                else if (BorderValidation.fingerprint(current.shape) != BorderValidation.fingerprint(followed.choice.shape))
-                    StatusNote(tr("Outline changed since this loop: run the loop again before validating it.", "Contour modifié depuis ce tour : refaites le tour avant de le valider."), tone = NoteTone.WARNING)
-                else if (already) StatusNote(tr("Border validated at ${cm(followed.requestedOffsetM)}.", "Bordure validée à ${cm(followed.requestedOffsetM)}."), tone = NoteTone.SUCCESS)
-                else SecondaryPillButton(tr("Validate this border at ${cm(followed.requestedOffsetM)}", "Valider cette bordure à ${cm(followed.requestedOffsetM)}"), { validate(followed) },
-                    Modifier.fillMaxWidth(), icon = Icons.Rounded.Verified)
+                if (current == null) {
+                    StatusNote(
+                        tr(
+                            "Border missing from the current map: validation impossible.",
+                            "Bordure absente de la carte actuelle : validation impossible.",
+                        ),
+                        tone = NoteTone.WARNING,
+                    )
+                } else if (BorderValidation.fingerprint(current.shape) != BorderValidation.fingerprint(followed.choice.shape)) {
+                    StatusNote(
+                        tr(
+                            "Outline changed since this loop: run the loop again before validating it.",
+                            "Contour modifié depuis ce tour : refaites le tour avant de le valider.",
+                        ),
+                        tone = NoteTone.WARNING,
+                    )
+                } else if (already) {
+                    StatusNote(
+                        tr(
+                            "Border validated at ${cm(followed.requestedOffsetM)}.",
+                            "Bordure validée à ${cm(followed.requestedOffsetM)}.",
+                        ),
+                        tone = NoteTone.SUCCESS,
+                    )
+                } else {
+                    SecondaryPillButton(
+                        tr(
+                            "Validate this border at ${cm(followed.requestedOffsetM)}",
+                            "Valider cette bordure à ${cm(followed.requestedOffsetM)}",
+                        ),
+                        { validate(followed) },
+                        Modifier.fillMaxWidth(),
+                        icon = Icons.Rounded.Verified,
+                    )
+                }
             }
             MowDebugRouteStatus(state)
         }
@@ -190,7 +229,11 @@ private fun BorderDebugMap(state: RobotUi, choices: List<BorderChoice>, validati
         Box(Modifier.fillMaxWidth().height(420.dp).clip(MaterialTheme.shapes.medium).background(MammotionColors.MapBackground)) {
             MapLive(map = state.robotMap, x = t.x, y = t.y, heading = t.heading,
                 trail = if (route.started) route.trail else emptyList(),
-                planned = if (route.started) route.planned else mission?.engine?.edges?.filterNot { it.cutting }?.let { e -> e.map { it.a } + listOfNotNull(e.lastOrNull()?.b) }.orEmpty(),
+                planned = if (route.started) {
+                    route.planned
+                } else {
+                    mission?.engine?.edges?.filterNot { it.cutting }?.let { e -> e.map { it.a } + listOfNotNull(e.lastOrNull()?.b) }.orEmpty()
+                },
                 cuttingPasses = shown?.preview?.cuttingPaths.orEmpty(),
                 obstacles = state.obstacles, interactive = true, cameraReset = cameraReset,
                 onPaint = picker,
@@ -199,11 +242,30 @@ private fun BorderDebugMap(state: RobotUi, choices: List<BorderChoice>, validati
             MapSideButton(Icons.Rounded.CenterFocusStrong, tr("Recenter", "Recentrer"), { cameraReset++ }, Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         BorderLegend()
-        InfoNote(tr("Tap a zone boundary or a no-go zone to choose it; two fingers pan and zoom.", "Touchez une limite de zone ou un no-go pour le choisir ; deux doigts déplacent et zooment."))
-        if (t.x == null || t.y == null) InfoNote(tr("Robot position unavailable: the route will start from the base.", "Position du robot indisponible : le trajet partira de la base."))
+        InfoNote(
+            tr(
+                "Tap a zone boundary or a no-go zone to choose it; two fingers pan and zoom.",
+                "Touchez une limite de zone ou un no-go pour le choisir ; deux doigts déplacent et zooment.",
+            ),
+        )
+        if (t.x == null || t.y == null) {
+            InfoNote(
+                tr(
+                    "Robot position unavailable: the route will start from the base.",
+                    "Position du robot indisponible : le trajet partira de la base.",
+                ),
+            )
+        }
         else if (t.chargeState in setOf(1, 2)) InfoNote(tr("Robot charging: straight exit from the base, then a link; recharges first if the battery is too low.",
             "Robot en charge : sortie de base en ligne droite, puis raccord ; recharge d'abord si la batterie est trop basse."))
-        if (!state.robotMap.complete) InfoNote(tr("Incomplete map: read the robot map before choosing a border.", "Carte incomplète : lisez la carte du robot avant de choisir une bordure."))
+        if (!state.robotMap.complete) {
+            InfoNote(
+                tr(
+                    "Incomplete map: read the robot map before choosing a border.",
+                    "Carte incomplète : lisez la carte du robot avant de choisir une bordure.",
+                ),
+            )
+        }
     }
 }
 
@@ -211,7 +273,7 @@ private fun BorderDebugMap(state: RobotUi, choices: List<BorderChoice>, validati
 private fun BorderLegend() {
     val colors = MammotionColors
     @Composable
-    fun item(color: androidx.compose.ui.graphics.Color, label: String) = Row(verticalAlignment = Alignment.CenterVertically,
+    fun item(color: Color, label: String) = Row(verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(width = 16.dp, height = 4.dp).clip(MaterialTheme.shapes.extraSmall).background(color))
         Text(label, style = MaterialTheme.typography.bodySmall, color = colors.TextSecondary)
@@ -252,14 +314,20 @@ private fun BorderChoiceGroup(choices: List<BorderChoice>, validations: Map<Long
                 if (entry.measuredMinM != null && entry.measuredMedianM != null)
                     KeyValueRow(tr("Measured offset · min · median", "Écart mesuré · min · médian"), "${cm(entry.measuredMinM)} · ${cm(entry.measuredMedianM)}")
                 if (status == BorderValidationStatus.VALIDATED && abs(BorderDraft.offsetM - entry.offsetM) > 0.005)
-                    SecondaryPillButton(tr("Reuse the validated offset (${cm(entry.offsetM)})", "Reprendre l'écart validé (${cm(entry.offsetM)})"), { onReuse(entry) }, Modifier.fillMaxWidth(),
+                    SecondaryPillButton(
+                        tr("Reuse the validated offset (${cm(entry.offsetM)})", "Reprendre l'écart validé (${cm(entry.offsetM)})"),
+                        { onReuse(entry) },
+                        Modifier.fillMaxWidth(),
                         enabled = !locked, icon = Icons.Rounded.Restore)
                 SecondaryPillButton(tr("Remove the validation", "Retirer la validation"), { onForget(choice.shape.id) }, Modifier.fillMaxWidth(),
                     enabled = !locked, icon = Icons.Rounded.Close)
             }
         }
         Box {
-            SecondaryPillButton(if (selected == null) tr("Choose from the list", "Choisir dans la liste") else tr("Change border", "Changer de bordure"), { open = true }, Modifier.fillMaxWidth(),
+            SecondaryPillButton(
+                if (selected == null) tr("Choose from the list", "Choisir dans la liste") else tr("Change border", "Changer de bordure"),
+                { open = true },
+                Modifier.fillMaxWidth(),
                 enabled = !locked && choices.isNotEmpty(), icon = Icons.Rounded.Route)
             DropdownMenu(open, { open = false }) {
                 choices.forEach { choice ->
@@ -282,8 +350,15 @@ private fun BorderChoiceGroup(choices: List<BorderChoice>, validations: Map<Long
         }
         InfoNote(tr("Zone: inner loop at the chosen offset. No-go zone: outer loop. Other no-go zones, learned obstacles and the base surroundings are bypassed.",
             "Zone : tour intérieur au retrait choisi. No-go : tour extérieur. Autres no-go, obstacles appris et abords de la base contournés."))
-        InfoNote(tr("After a conclusive loop, \"Validate\" keeps the border and its offset (kept between two launches); choosing a validated border restores that offset. A redrawn outline must be validated again.",
-            "Après un tour concluant, « Valider » retient la bordure et son écart (conservés entre deux lancements) ; choisir une bordure validée reprend cet écart. Un contour retracé est à revalider."))
+        InfoNote(
+            tr(
+                "After a conclusive loop, \"Validate\" keeps the border and its offset (kept between two launches); ",
+                "Après un tour concluant, « Valider » retient la bordure et son écart (conservés entre deux lancements) ; ",
+            ) + tr(
+                "choosing a validated border restores that offset. A redrawn outline must be validated again.",
+                "choisir une bordure validée reprend cet écart. Un contour retracé est à revalider.",
+            ),
+        )
     }
 }
 
@@ -299,7 +374,9 @@ private fun BorderDebugSettings(robot: RobotBle, state: RobotUi, selected: Borde
         if (offset < BorderFollow.MIN_APPLIED_M) InfoNote(tr("0 cm: the side of the robot passes ${cm(BorderFollow.MIN_APPLIED_M)} from the outline to stay inside the zone.",
             "0 cm : le côté du robot passe à ${cm(BorderFollow.MIN_APPLIED_M)} du contour pour rester dans la zone."))
         ToggleRow(tr("Blades running", "Lames en marche"), BorderDraft.blades, { BorderDraft.blades = it }, enabled = !locked,
-            subtitle = if (BorderDraft.blades) tr("The loop mows the border; links and return with the blades stopped", "Le tour tond la bordure ; raccords et retour lames arrêtées")
+            subtitle = if (BorderDraft.blades) {
+                tr("The loop mows the border; links and return with the blades stopped", "Le tour tond la bordure ; raccords et retour lames arrêtées")
+            }
                 else tr("Following only, blades stopped along the whole route", "Suivi seul, lames arrêtées sur tout le trajet"))
         if (BorderDraft.blades) SliderRow(tr("Cutting height", "Hauteur de coupe"), height.toFloat(), { onHeight(it.toInt()) }, state.cutHeights.floatRange(),
             valueLabel = "$height mm", steps = state.cutHeights.sliderSteps, enabled = !locked)
@@ -328,7 +405,10 @@ private fun BorderMissionSummary(m: BorderMission) {
     KeyValueRow(tr("Requested · applied offset", "Retrait demandé · appliqué"), "${cm(m.requestedOffsetM)} · ${cm(m.appliedOffsetM)}",
         valueColor = if (m.appliedOffsetM > m.requestedOffsetM.coerceAtLeast(BorderFollow.MIN_APPLIED_M) + 0.005) MammotionColors.Warning else MammotionColors.TextPrimary)
     if (m.roundingM > 0) KeyValueRow(tr("Rounded corners", "Coins arrondis"), tr("radius ${cm(m.roundingM)}", "rayon ${cm(m.roundingM)}"))
-    KeyValueRow(tr("Planned offset from the outline", "Écart prévu au contour"), tr("min ${cm(m.minDistanceM)} · median ${cm(m.medianDistanceM)}", "min ${cm(m.minDistanceM)} · médian ${cm(m.medianDistanceM)}"))
+    KeyValueRow(
+        tr("Planned offset from the outline", "Écart prévu au contour"),
+        tr("min ${cm(m.minDistanceM)} · median ${cm(m.medianDistanceM)}", "min ${cm(m.minDistanceM)} · médian ${cm(m.medianDistanceM)}"),
+    )
     KeyValueRow(tr("Loop · links", "Tour · liaisons"), "${Format.num(m.meters, 0)} m · ${Format.num(m.engine.edges.filterNot { it.cutting }.sumOf { it.meters }, 0)} m" +
         if (m.loops.size > 1) tr(" · ${m.loops.size} loops", " · ${m.loops.size} boucles") else "")
 }
@@ -337,9 +417,21 @@ private fun BorderMissionSummary(m: BorderMission) {
 @Composable
 private fun BorderMeasure(followed: BorderMission?, samples: List<BorderSample>, running: Boolean) {
     if (followed == null) return
-    Text(tr("Field measurement · ${followed.choice.label} · planned ${cm(followed.appliedOffsetM)}", "Mesure terrain · ${followed.choice.label} · prévu ${cm(followed.appliedOffsetM)}"), style = MaterialTheme.typography.titleSmall)
+    Text(
+        tr(
+            "Field measurement · ${followed.choice.label} · planned ${cm(followed.appliedOffsetM)}",
+            "Mesure terrain · ${followed.choice.label} · prévu ${cm(followed.appliedOffsetM)}",
+        ),
+        style = MaterialTheme.typography.titleSmall,
+    )
     if (samples.isEmpty()) {
-        InfoNote(if (running) tr("Waiting for the robot on the loop…", "En attente du robot sur le tour…") else tr("No position measured on the loop.", "Aucune position mesurée sur le tour."))
+        InfoNote(
+            if (running) {
+                tr("Waiting for the robot on the loop…", "En attente du robot sur le tour…")
+            } else {
+                tr("No position measured on the loop.", "Aucune position mesurée sur le tour.")
+            },
+        )
         return
     }
     val border = samples.map { it.toBorderM }.sorted()

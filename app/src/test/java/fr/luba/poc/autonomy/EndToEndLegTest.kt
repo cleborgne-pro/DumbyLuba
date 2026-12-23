@@ -35,8 +35,8 @@ class EndToEndLegTest {
         }
         /** Gateway → pilot: lost if the Wi-Fi is down. */
         val sink = PilotSink { type, payload -> frames += type; if (wifi) client.onFrame(type, payload) }
-        fun open(orphanLimitMs: Long = 20 * 60_000L, wall: () -> Long = System::currentTimeMillis) {
-            gateway = GatewayAutonomy(host, {}, orphanLimitMs, wall)
+        fun open(orphanLimitMs: Long = 20 * 60_000L, elapsed: () -> Long = { System.nanoTime() / 1_000_000 }) {
+            gateway = GatewayAutonomy(host, {}, orphanLimitMs, elapsed)
             client = RemoteLegs(LegTransport { type, payload -> if (wifi) { gateway.onFrame(type, payload); true } else false })
             gateway.pilotAttached(sink)
         }
@@ -172,7 +172,7 @@ class EndToEndLegTest {
     @Test(timeout = 120_000) fun pilotAbsentTooLongStopsTheLeg() = runBlocking {
         var clock = 1_000_000L
         val path = stripes()
-        val pipe = Pipe(SimulatedRobotEnv(path.first().a, PathFollower.headingOf(path.first()))).also { pipes += it; it.open(orphanLimitMs = 60_000, wall = { clock }) }
+        val pipe = Pipe(SimulatedRobotEnv(path.first().a, PathFollower.headingOf(path.first()))).also { pipes += it; it.open(orphanLimitMs = 60_000, elapsed = { clock }) }
         val routeId = pipe.client.ensureRoute(path); val guardId = pipe.client.ensureGuard(wideSurface())
         var cut = false
         pipe.robot.onTick = { robot ->

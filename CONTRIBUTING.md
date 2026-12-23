@@ -41,7 +41,10 @@ never by weakening the read-only barrier.
    (web page). Shortcuts: `tools/check.sh quick` (without the planner sweeps on the reference map), `tools/check.sh planner`
    (those sweeps only, task `testFoldPlannerSweeps`), `tools/check.sh full` (build, tests, lint; after a quick check only the sweeps
    run), `tools/check.sh auto` (what `tools/deploy.sh` and `.agentdeck/session-check.sh` run: full when the branch touches the
-   planner), on the Fold variant deployed by `tools/deploy.sh`. Before integrating a session branch: rebase it on `main` first,
+   planner), `tools/check.sh bench` (planner benchmarks: quality of the routes measured on the reference map against the values
+   of 2026-10-27, run by the publication and after a change of a mowing pattern, never by the other checks), on the Fold variant
+   deployed by `tools/deploy.sh`. A test does not bound a wall-clock time: it compares with a run measured in the same JVM or
+   checks a deterministic count, a loaded machine stretching any fixed duration. Before integrating a session branch: rebase it on `main` first,
    then deploy once; the check of `session.sh finish` then finds every task up to date. Every planner change is checked on the
    reference map (`ReferenceMapPlannerTest` and `ReferenceMapPlannerZamboniSpiralTest`, run by `tools/check.sh planner`). Compose screenshots (opt-in, English UI):
    `./gradlew :app:testDebugUnitTest --tests '*UiShots*' --tests '*UiScreenshotTest*' -PuiShots=<folder>`, then

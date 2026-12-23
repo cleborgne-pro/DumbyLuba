@@ -151,8 +151,13 @@ fun DrivenRecordPage(robot: RobotBle, state: RobotUi, back: () -> Unit, modifier
             Column(Modifier.align(Alignment.TopEnd), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MapSideButton(Icons.Rounded.MyLocation, if (view.follow) tr("Following the robot", "Suivi du robot") else tr("Follow the robot", "Suivre le robot"),
                     { view.recenter() }, tint = if (view.follow) colors.Green else colors.TextPrimary)
-                MapSideButton(if (view.headingUp) Icons.Rounded.Navigation else Icons.Rounded.Explore,
-                    if (view.headingUp) tr("Heading up: show north up", "Cap en haut : afficher le nord en haut") else tr("North up: show heading up", "Nord en haut : afficher le cap en haut"),
+                MapSideButton(
+                    if (view.headingUp) Icons.Rounded.Navigation else Icons.Rounded.Explore,
+                    if (view.headingUp) {
+                        tr("Heading up: show north up", "Cap en haut : afficher le nord en haut")
+                    } else {
+                        tr("North up: show heading up", "Nord en haut : afficher le cap en haut")
+                    },
                     { view.headingUp = !view.headingUp }, tint = if (view.headingUp) colors.Green else colors.TextPrimary)
                 ZoomPill(view)
             }
@@ -216,7 +221,7 @@ fun DrivenRecordPage(robot: RobotBle, state: RobotUi, back: () -> Unit, modifier
 private fun startRefusal(state: RobotUi): String? = when {
     !state.ready -> tr("Connect the robot first.", "Connectez d'abord le robot.")
     !state.mammotionMap.complete -> tr("Read the robot map first: the new shape is placed on it.", "Lisez d'abord la carte du robot : la nouvelle forme s'y place.")
-    state.robotRoute.running || state.mowing.active -> tr("Stop the current route first.", "Arrêtez d'abord le trajet en cours.")
+    state.robotRoute.running -> tr("Stop the current route first.", "Arrêtez d'abord le trajet en cours.")
     else -> null
 }
 
@@ -391,14 +396,33 @@ private fun ReviewPanel(robot: RobotBle, state: RobotUi, reviewed: DrivenOutcome
                     LubaTextField(choices.name, { choices.name = it.take(40) }, tr("Zone name", "Nom de la zone"), placeholder = DrivenRecording.defaultZoneName(state.robotMap))
                     KeyValueRow(tr("Area", "Surface"), MapCorrections.squareMeters(reviewed.separateAreaM2))
                     reviewed.separateRefusal?.let { StatusNote(it) }
-                    if (!reviewed.connected) StatusNote(tr("This zone is not connected to the others: record a passage from an existing zone, otherwise the robot cannot reach it.",
-                        "Cette zone n'est reliée à aucune autre : enregistrez un passage depuis une zone existante, sinon le robot ne pourra pas l'atteindre."), tone = NoteTone.WARNING)
+                    if (!reviewed.connected) StatusNote(
+                        tr(
+                            "This zone is not connected to the others: record a passage from an existing zone, ",
+                            "Cette zone n'est reliée à aucune autre : enregistrez un passage depuis une zone existante, ",
+                        ) + tr(
+                            "otherwise the robot cannot reach it.",
+                            "sinon le robot ne pourra pas l'atteindre.",
+                        ),
+                        tone = NoteTone.WARNING,
+                    )
                 } else reviewed.enlargement?.let { e ->
                     KeyValueRow(tr("Area added", "Surface ajoutée"), MapCorrections.squareMeters(e.addedM2))
                     reviewed.separateRefusal?.let { StatusNote(it) }
                 }
-                if (reviewed.beyondM2 >= 0.05) StatusNote(tr("${MapCorrections.squareMeters(reviewed.beyondM2)} beyond the Mammotion boundaries: this surface only exists on this phone (hatched on the map), the robot and the Mammotion app do not know it. Mowed under your responsibility.",
-                    "${MapCorrections.squareMeters(reviewed.beyondM2)} hors des contours Mammotion : cette surface n'existe que sur ce téléphone (hachurée sur la carte), le robot et l'app Mammotion ne la connaissent pas. Tondue sous votre responsabilité."), tone = NoteTone.WARNING)
+                if (reviewed.beyondM2 >= 0.05) {
+                    val beyondArea = MapCorrections.squareMeters(reviewed.beyondM2)
+                    StatusNote(
+                        tr(
+                            "$beyondArea beyond the Mammotion boundaries: this surface only exists on this phone (hatched on the map), ",
+                            "$beyondArea hors des contours Mammotion : cette surface n'existe que sur ce téléphone (hachurée sur la carte), ",
+                        ) + tr(
+                            "the robot and the Mammotion app do not know it. Mowed under your responsibility.",
+                            "le robot et l'app Mammotion ne la connaissent pas. Tondue sous votre responsabilité.",
+                        ),
+                        tone = NoteTone.WARNING,
+                    )
+                }
             }
             is DrivenOutcome.Passage -> {
                 KeyValueRow(tr("Length", "Longueur"), "${MapCorrections.meters(reviewed.lengthM)} m")

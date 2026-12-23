@@ -8,9 +8,9 @@ import org.locationtech.jts.geom.GeometryFactory
 /**
  * Boundaries recorded by the robot (zones, no-go): they describe the **outer side of the chassis**, not its center.
  * All center paths (border loops, passes, links) therefore stay at least half a width away from the boundary
- * ([centerInsetM]); the blades, narrower than the chassis, cannot reach the [bladeReachInsetM] band along that
- * boundary. During a manoeuvre (pivot at the end of a pass, tracking deviation), the chassis may overflow the boundary
- * by at most [PHYSICAL_TOLERANCE_M]: physical area of the footprint checks.
+ * ([centerInsetM]); the blades, narrower than the chassis, cannot reach a band of half the chassis width minus half
+ * the cut width along that boundary. During a manoeuvre (pivot at the end of a pass, tracking deviation), the
+ * chassis may overflow the boundary by at most [PHYSICAL_TOLERANCE_M]: physical area of the footprint checks.
  *
  * Before 0.40.0, the boundary was read as the center trace: the allowed area overflowed by half a width outside the
  * zones and into the no-go zones, and no-go loops passed 8 cm from the boundary (chassis 18 cm inside).
@@ -27,8 +27,6 @@ object RecordedBoundary {
     }
     /** Minimum distance from the robot center to a recorded boundary: half the chassis width. */
     fun centerInsetM(robot: RobotEnvelope): Double = robot.halfWidthM
-    /** Band along a boundary that the blades cannot reach, chassis against the boundary. */
-    fun bladeReachInsetM(robot: RobotEnvelope, cutWidthM: Double): Double = (robot.halfWidthM - cutWidthM / 2).coerceAtLeast(0.0)
     /**
      * Distance from the center to a no-go boundary for its border loop (pass [pass] counted from 0). Mowing applies the
      * outer loop margin there ([marginM]): same gap between the chassis and a no-go as with the boundary.

@@ -13,7 +13,8 @@ import org.json.JSONObject
  *
  * Removed or replaced:
  * - absolute position: `latitude`, `longitude`, `lat`, `lon` of the decoded messages (RTK base, NavLatLonUp);
- * - identifiers: robot names (model prefix kept, `Luba-VS‹1›`), RTK base number, device names and keys, IMEI/IMSI/ICCID,
+ * - identifiers: robot names (model prefix kept, `Luba-VS‹1›`; a name without a known prefix, learned from the robot
+ *   fields of the whole export by [learn] before writing, becomes `‹robot-1›` everywhere), RTK base number, device names and keys, IMEI/IMSI/ICCID,
  *   user and device ids, MAC addresses, names of the other Bluetooth devices paired with the phone;
  * - network: Wi-Fi names and passwords, IP addresses (local, or of a connection error), mobile network credentials;
  * - account: e-mail addresses, tokens, the Mammotion account number (`subtype` of every protobuf message, which the
@@ -27,6 +28,36 @@ class LogSanitizer {
     /** Number of replacements per category, written in the archive's report. */
     private val tally = sortedMapOf<String, Int>()
     val counts: Map<String, Int> get() = tally
+
+    /** Robot names without a known model prefix, learned by [learn]; longest first, so that no name hides a longer one. */
+    private val learnedNames = sortedSetOf<String>(compareByDescending<String> { it.length }.thenBy { it })
+
+    /**
+     * First pass over a JSONL line or a JSON document of the export: robot names found in the robot fields
+     * ([ROBOT_NAME_KEYS], the name of a robot event) that the model prefixes do not catch are kept, so that [text]
+     * replaces them wherever they appear, in a free text or another file, even before the line that named them.
+     */
+    fun learn(content: String) {
+        if (content.isBlank()) return
+        val parsed = try { JSONObject(content) } catch (_: Exception) { return }
+        if (parsed.optString("event") in ROBOT_EVENTS) parsed.optJSONObject("fields")?.optString("name")?.let(::remember)
+        collect(parsed)
+    }
+
+    private fun collect(value: Any?) {
+        when (value) {
+            is JSONObject -> value.keys().forEach { key ->
+                val child = value.opt(key)
+                if (key in ROBOT_NAME_KEYS && child is String) remember(child) else collect(child)
+            }
+            is JSONArray -> for (i in 0 until value.length()) collect(value.opt(i))
+        }
+    }
+
+    private fun remember(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.length >= MIN_LEARNED_NAME && !ROBOT_NAME.matches(trimmed)) learnedNames += trimmed
+    }
 
     /** One JSONL line; a line that is not JSON is filtered as text. */
     fun line(line: String): String {
@@ -52,7 +83,8 @@ class LogSanitizer {
         if (kind == "sensor_probe_zmq_msg") { line.put("detail", "‹ZMQ message removed›"); count("zmq message") }
         if (kind in OTHER_DEVICE_EVENTS) line.optJSONObject("fields")?.let { fields ->
             val name = fields.optString("name", "")
-            if (name.isNotEmpty() && !ROBOT_NAME.containsMatchIn(name)) { fields.put("name", "‹other device›"); count("device name") }
+            val robot = ROBOT_NAME.containsMatchIn(name) || name.trim() in learnedNames
+            if (name.isNotEmpty() && !robot) { fields.put("name", "‹other device›"); count("device name") }
         }
         return walk(line, null) as JSONObject
     }
@@ -80,7 +112,10 @@ class LogSanitizer {
     /** Patterns looked for in every text: robot names, MAC and IP addresses, e-mails, tokens. */
     fun text(value: String): String {
         if (value.isEmpty()) return value
-        var out = ROBOT_NAME.replace(value) { m -> count("robot name"); "${m.groupValues[1]}-${m.groupValues[2]}‹${pseudonym("robot", m.value.lowercase())}›" }
+        var out = learnedNames.fold(value) { text, name ->
+            if (!text.contains(name)) text else Regex.fromLiteral(name).replace(text) { count("robot name"); "‹robot-${pseudonym("robot", name.lowercase())}›" }
+        }
+        out = ROBOT_NAME.replace(out) { m -> count("robot name"); "${m.groupValues[1]}-${m.groupValues[2]}‹${pseudonym("robot", m.value.lowercase())}›" }
         out = MAC.replace(out) { m -> count("mac"); "‹mac-${pseudonym("mac", m.value.lowercase())}›" }
         out = IP.replace(out) { m -> count("ip"); "‹ip-${pseudonym("ip", m.value)}›" }
         out = EMAIL.replace(out) { count("email"); "‹email›" }
@@ -107,12 +142,26 @@ class LogSanitizer {
         .toString(2)
 
     companion object {
-        /** Mammotion robot or RTK base names (`Luba-VSxxxx`, `Yuka-MNxxxx`…): the model prefix is kept. */
-        private val ROBOT_NAME = Regex("""\b(Luba|Yuka|Ezy|Spino|Kumar|RTK)-([A-Za-z0-9]{2})[A-Za-z0-9]{3,}\b""")
+        /**
+         * Mammotion robot, pool cleaner or RTK base names (`Luba-VSxxxx`, `Yuka-MNxxxx`, `Maston-…`, `RBS-…`): every prefix
+         * of [fr.luba.poc.protocol.ModelSupport.MOWER_PREFIXES] and of the account's other devices; the model prefix is kept.
+         */
+        private val ROBOT_NAME = Regex("""\b(Luba\w*|Yuka\w*|Ezy|Spino|Kumar|Maston|RTK|RBS)-([A-Za-z0-9]{2})[A-Za-z0-9]{3,}\b""")
+        /** Keys of the log fields holding the name of the robot in use. */
+        private val ROBOT_NAME_KEYS = setOf("robotName", "robot")
+        /** Events naming a robot in their `name` field. */
+        private val ROBOT_EVENTS = setOf("scan_result", "auto_connect", "gateway_robot")
+        /** Shorter learned names are left alone: they would replace parts of ordinary words. */
+        private const val MIN_LEARNED_NAME = 4
         private val MAC = Regex("""(?i)(?<![0-9a-f:])[0-9a-f]{2}(?::[0-9a-f]{2}){5}(?![0-9a-f:])""")
         // Private, link-local and carrier-grade ranges, or any address after "/" or before ":port" (socket errors);
         // firmware versions ("1.12.5.3") are left alone.
-        private val IP = Regex("""(?<![\w.])(?:(?:10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})(?![\w.]*\d)|(?<=/)\d{1,3}(?:\.\d{1,3}){3}(?![\w.])|\d{1,3}(?:\.\d{1,3}){3}(?=:\d{1,5}\b))""")
+        private val IP = Regex(
+            """(?<![\w.])(?:(?:10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|""" +
+                """192\.168(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2}|""" +
+                """100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})(?![\w.]*\d)|""" +
+                """(?<=/)\d{1,3}(?:\.\d{1,3}){3}(?![\w.])|\d{1,3}(?:\.\d{1,3}){3}(?=:\d{1,5}\b))""",
+        )
         private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}""")
         private val JWT = Regex("""eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}""")
 
@@ -125,7 +174,10 @@ class LogSanitizer {
         private val ACCOUNT_FIELDS = setOf("subtype", "user_account", "userAccount", "preemptAccount")
         /** JSON keys of the account number, at any depth of a log line or report. */
         private val ACCOUNT_KEYS = ACCOUNT_FIELDS + setOf("user_account_id", "userAccountId", "accountId", "accountID", "account_id")
-        /** Account number written in a free text: `userAccount=12345678`, `subtype: 12345678`, `"user_account":"12345678"`, negative values included (the sign is removed with the digits). */
+        /**
+         * Account number written in a free text: `userAccount=12345678`, `subtype: 12345678`,
+         * `"user_account":"12345678"`, negative values included (the sign is removed with the digits).
+         */
         private val ACCOUNT_TEXT = Regex("""(?i)(\b(?:subtype|user_?account(?:_?id)?|preempt_?account)"?\s*[:=]\s*"?)-?\d+""")
         /** Fields of the Mammotion protos (app/src/main/proto) whose value identifies the user, the robot or the garden. */
         private val SENSITIVE_FIELDS = POSITION_FIELDS + ACCOUNT_FIELDS + setOf(

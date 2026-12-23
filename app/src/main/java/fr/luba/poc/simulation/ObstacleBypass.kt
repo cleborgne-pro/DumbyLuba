@@ -507,19 +507,23 @@ object ObstacleBypass {
         /**
          * Link from [from] to [to]: tight detour on the cheapest side that keeps the tracking tolerance, otherwise
          * [fallback] (mission navigation). Blades stopped, the 50 cm rule to the drawn borders applies first; a closer
-         * detour (border or tolerance) is only chosen when there is no other link.
+         * detour (border or tolerance) is only chosen when there is no other link. The blade state judged is the one
+         * the detour gets, not the requested one: a detour leaving the zones runs blades OFF (audit of 2026-11-05, item 10).
          */
         fun link(from: Point, fromHeading: Double, to: Point, toHeading: Double, bladesOn: Boolean,
                  fallback: () -> List<SimEdge>): List<SimEdge> {
             val candidates = hugs(base, routes, from, fromHeading, to, toHeading, discovered, difficulty)
+            // Pass near the outline joined along its axis, not nose first ([TrajectoryPlanner.alignedArrival]).
+            fun aligned(hug: Hug) = routes.alignedArrival(hug.points, fromHeading, toHeading)
             fun take(hug: Hug): List<SimEdge> {
-                // Pass near the outline joined along its axis, not nose first ([TrajectoryPlanner.alignedArrival]).
-                val points = routes.alignedArrival(hug.points, fromHeading, toHeading)
+                val points = aligned(hug)
                 val on = bladesOn && insideOneZone(points, zones)
                 if (hug.detour.side != 0 || hug.points.size > 2) detours += hug.detour.copy(bladesOn = on)
                 return edges(points, on)
             }
-            val preferred = candidates.firstOrNull { it.tolerant && (bladesOn || it.detour.borderClearanceM >= BORDER_CLEARANCE_M) }
+            val preferred = candidates.firstOrNull {
+                it.tolerant && (it.detour.borderClearanceM >= BORDER_CLEARANCE_M || bladesOn && insideOneZone(aligned(it), zones))
+            }
             preferred?.let { return take(it) }
             return try { fallback() } catch (e: IllegalArgumentException) {
                 candidates.firstOrNull()?.let { take(it) } ?: throw e

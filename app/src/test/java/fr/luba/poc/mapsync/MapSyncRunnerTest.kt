@@ -33,6 +33,11 @@ class MapSyncRunnerTest {
         var nextId = 900L
         /** Elements the robot removes together with a deleted one (parent zone). */
         var dropWith: Map<Long, List<Long>> = emptyMap()
+        /** Time the robot takes to reach the start of an outline, and to drive it (the link may stop it meanwhile). */
+        var driveHoldMs = 0L
+        var traceHoldMs = 0L
+        /** [MapSyncPort.syncRunning] notifications. */
+        val running = mutableListOf<Boolean>()
         private var recordingType: Int? = null
         private var position = Point(10.0, 6.0)
 
@@ -41,7 +46,7 @@ class MapSyncRunnerTest {
         override suspend fun differences(): List<SyncItem> =
             MapSyncPlanner.differences(map, MapCorrections.apply(map, corrections), corrections)
         override fun recreate(shape: MapShape) = MapSyncPlanner.recreate(shape)
-        override suspend fun driveTo(targets: List<Point>): String? { calls += "drive"; position = targets.first(); return null }
+        override suspend fun driveTo(targets: List<Point>): String? { calls += "drive"; delay(driveHoldMs); position = targets.first(); return null }
         override fun firstDrivable(paths: List<List<Point>>): Int? = if (paths.isEmpty()) null else 0
         override suspend fun driveExact(path: List<Point>): String? { calls += "join"; position = path.last(); return null }
         override suspend fun startRecording(kind: SyncKind): String? { calls += "start:${kind.type}"; recordingType = kind.type; return null }
@@ -49,6 +54,7 @@ class MapSyncRunnerTest {
         override suspend fun driveTrace(trace: List<Point>, kind: SyncKind, progress: (Double) -> Unit): String? {
             calls += "trace"
             progress(0.5)
+            delay(traceHoldMs)
             failTrace?.let { return it }
             lastTrace = trace
             position = trace.last()
@@ -87,6 +93,7 @@ class MapSyncRunnerTest {
         override fun saveCorrections(corrections: List<MapCorrection>): Boolean { calls += "save:${corrections.size}"; this.corrections = corrections; return true }
         override fun stopMotion(reason: String) { calls += "stop" }
         override fun log(kind: String, text: String, fields: Map<String, Any?>) {}
+        override fun syncRunning(active: Boolean) { running += active }
     }
 
     private fun runToEnd(robot: FakeRobot, keys: Set<String>? = null): MapSyncRun = runBlocking {
@@ -157,6 +164,43 @@ class MapSyncRunnerTest {
         assertTrue(robot.calls.contains("save-map"))
         assertFalse(robot.calls.any { it.startsWith("delete") || it.startsWith("save:") })
         assertTrue(robot.map.shapes.any { it.id == 101L })
+    }
+
+    /** Stopped by the link (global STOP, protection) while the robot records: the link writes the cancel, not the run. */
+    @Test fun anAbortFromTheLinkEndsTheSyncWithoutCommandsAndReportsTheRecording() {
+        val zone = AddedZone(1, 0L, "DL zone", "Shed", rect(2.0, 2.0, 8.0, 6.0))
+        val robot = FakeRobot(RobotMap(listOf(lawn), true, "BLE"), listOf(zone))
+        robot.traceHoldMs = 60_000
+        runBlocking {
+            val runner = MapSyncRunner(robot, this)
+            assertTrue(runner.start(robot.differences().map { it.key }.toSet()))
+            withTimeout(5000) { while ("trace" !in robot.calls) delay(5) }
+            assertTrue(runner.abort("Robot lifted", failure = true))
+            assertEquals(SyncPhase.FAILED, runner.state.value.phase)
+            assertEquals("Robot lifted", runner.state.value.message)
+            assertEquals(ItemStatus.FAILED, runner.state.value.items.single().status)
+            assertFalse(runner.abort("Robot lifted", failure = true))
+        }
+        assertEquals(listOf("read", "drive", "join", "start:0", "trace"), robot.calls)
+        assertEquals(listOf(true, false), robot.running)
+        assertEquals(listOf(zone), robot.corrections)
+    }
+
+    /** A user STOP during the move to the outline: the run ends, nothing is recorded, no cancel is needed. */
+    @Test fun anAbortBeforeTheRecordingEndsTheSyncAsStopped() {
+        val zone = AddedZone(1, 0L, "DL zone", "Shed", rect(2.0, 2.0, 8.0, 6.0))
+        val robot = FakeRobot(RobotMap(listOf(lawn), true, "BLE"), listOf(zone))
+        robot.driveHoldMs = 60_000
+        runBlocking {
+            val runner = MapSyncRunner(robot, this)
+            assertTrue(runner.start(robot.differences().map { it.key }.toSet()))
+            withTimeout(5000) { while ("drive" !in robot.calls) delay(5) }
+            assertFalse(runner.abort("Manual STOP", failure = false))
+            assertEquals(SyncPhase.STOPPED, runner.state.value.phase)
+            assertEquals(ItemStatus.SKIPPED, runner.state.value.items.single().status)
+        }
+        assertEquals(listOf("read", "drive"), robot.calls)
+        assertEquals(listOf(true, false), robot.running)
     }
 
     @Test fun aRefusedStartTouchesNothing() {

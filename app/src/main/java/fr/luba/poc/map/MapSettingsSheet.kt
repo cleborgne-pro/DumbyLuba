@@ -194,33 +194,57 @@ fun MapSettingsContent(
                 subtitle = tr("Drawings of the Mammotion app, in purple; dotted outline only when switched off. Display only: the mowing computed here ignores them",
                     "Dessins de l'appli Mammotion, en violet ; contour pointillé seul s'ils sont désactivés. Affichage seulement : la tonte calculée ici les ignore"),
                 icon = Icons.Rounded.Brush)
-            ToggleRow(tr("Encountered obstacles", "Obstacles rencontrés"), MapExtraLayer.ENCOUNTERS in extras, { MapExtraLayers.toggle(MapExtraLayer.ENCOUNTERS) },
-                subtitle = tr("Bumper contacts and presumed obstacles; a tap opens their sheet", "Contacts du pare-chocs et obstacles présumés ; un toucher ouvre leur fiche"), icon = Icons.Rounded.WarningAmber)
+            ToggleRow(
+                tr("Encountered obstacles", "Obstacles rencontrés"), MapExtraLayer.ENCOUNTERS in extras, { MapExtraLayers.toggle(MapExtraLayer.ENCOUNTERS) },
+                subtitle = tr("Bumper contacts and presumed obstacles; a tap opens their sheet", "Contacts du pare-chocs et obstacles présumés ; un toucher ouvre leur fiche"),
+                icon = Icons.Rounded.WarningAmber,
+            )
             ToggleRow(tr("Difficulties", "Difficultés"), MapExtraLayer.DIFFICULTIES in extras, { MapExtraLayers.toggle(MapExtraLayer.DIFFICULTIES) },
                 subtitle = tr("Blockages, slipping, lifts and route deviations", "Blocages, patinages, soulèvements et écarts de trajectoire"), icon = Icons.Rounded.Whatshot)
-            ToggleRow(tr("Real coverage", "Couverture réelle"), MapExtraLayer.COVERAGE in extras, { MapExtraLayers.toggle(MapExtraLayer.COVERAGE) },
-                subtitle = tr("Area actually mowed by the current or last mowing; gaps in orange once it ends", "Surface réellement tondue par la tonte en cours ou la dernière ; manques en orange une fois terminée"), icon = Icons.Rounded.Grass)
+            ToggleRow(
+                tr("Real coverage", "Couverture réelle"), MapExtraLayer.COVERAGE in extras, { MapExtraLayers.toggle(MapExtraLayer.COVERAGE) },
+                subtitle = tr(
+                    "Area actually mowed by the current or last mowing; gaps in orange once it ends",
+                    "Surface réellement tondue par la tonte en cours ou la dernière ; manques en orange une fois terminée",
+                ),
+                icon = Icons.Rounded.Grass,
+            )
         }
 
         SettingsGroup(title = tr("Signal heatmap", "Heatmap des signaux")) {
-            if (heat.layers.isEmpty()) InfoNote(tr("No signal survey on this map: open the history to show one.", "Aucun relevé de signaux sur cette carte : ouvrez l'historique pour en afficher un."))
+            if (heat.layers.isEmpty()) InfoNote(
+                tr("No signal survey on this map: open the history to show one.", "Aucun relevé de signaux sur cette carte : ouvrez l'historique pour en afficher un."),
+            )
             else {
-                ToggleRow(if (heat.simulated) tr("Show the simulated heatmap", "Afficher la heatmap simulée") else tr("Show the heatmap", "Afficher la heatmap"), heat.visible, onHeatVisible,
-                    icon = Icons.Rounded.WifiTethering)
+                ToggleRow(
+                    if (heat.simulated) tr("Show the simulated heatmap", "Afficher la heatmap simulée") else tr("Show the heatmap", "Afficher la heatmap"),
+                    heat.visible, onHeatVisible, icon = Icons.Rounded.WifiTethering,
+                )
                 SignalChips(heat, onSignal)
             }
-            ToggleRow(tr("Layer bar", "Barre des calques"), heat.barOpen, onLayerBar,
-                subtitle = tr("Obstacles, Difficulties and signal shortcuts above the actions", "Raccourcis Obstacles, Difficultés et signaux au-dessus des actions"), icon = Icons.Rounded.Layers)
+            ToggleRow(
+                tr("Layer bar", "Barre des calques"), heat.barOpen, onLayerBar,
+                subtitle = tr("Obstacles, Difficulties and signal shortcuts above the actions", "Raccourcis Obstacles, Difficultés et signaux au-dessus des actions"),
+                icon = Icons.Rounded.Layers,
+            )
             NavRow(tr("Heatmap history", "Historique des heatmaps"), icon = Icons.Rounded.WifiTethering, onClick = onHistory)
-            NavRow(tr("Flat-ground reference", "Référence sur sol plat"), icon = Icons.Rounded.Landscape,
-                subtitle = tr("Tilt and orientation of the gateway phone, for the terrain", "Inclinaison et orientation du téléphone passerelle, pour le relief"), onClick = onCalibration)
+            NavRow(
+                tr("Flat-ground reference", "Référence sur sol plat"), icon = Icons.Rounded.Landscape,
+                subtitle = tr("Tilt and orientation of the gateway phone, for the terrain", "Inclinaison et orientation du téléphone passerelle, pour le relief"),
+                onClick = onCalibration,
+            )
         }
 
         SettingsGroup(title = tr("Local corrections", "Corrections locales")) {
-            NavRow(tr("Correct the map", "Corriger la carte"), icon = Icons.Rounded.Edit,
-                subtitle = tr("Zones, no-go zones and obstacles corrected on the phone, without touching the Mammotion map", "Zones, no-go et obstacles corrigés sur le téléphone, sans toucher à la carte Mammotion"),
+            NavRow(
+                tr("Correct the map", "Corriger la carte"), icon = Icons.Rounded.Edit,
+                subtitle = tr(
+                    "Zones, no-go zones and obstacles corrected on the phone, without touching the Mammotion map",
+                    "Zones, no-go et obstacles corrigés sur le téléphone, sans toucher à la carte Mammotion",
+                ),
                 value = if (corrections > 0) tr("$corrections active", "$corrections active${if (corrections > 1) "s" else ""}") else null,
-                enabled = correctionsEnabled, onClick = onCorrections)
+                enabled = correctionsEnabled, onClick = onCorrections,
+            )
             val borderCount = BorderTypeRepository.annotations.size
             NavRow(tr("Border types", "Types de bordure"), icon = Icons.Rounded.BorderStyle,
                 subtitle = tr("Open lawn, curb, wall or danger, portion by portion of the boundaries; kept on this phone",
@@ -236,6 +260,8 @@ fun MapSettingsContent(
                     "Écrit les corrections dans la carte enregistrée dans le robot : le robot parcourt seul chaque contour en l'enregistrant"),
                 value = if (corrections > 0) tr("$corrections to review", "$corrections à examiner") else null,
                 enabled = correctionsEnabled && corrections > 0, onClick = onSync)
+            if (!correctionsEnabled) InfoNote(tr("Available on the robot's complete map, outside a mowing or a simulation.",
+                "Disponibles sur la carte complète du robot, hors tonte et hors simulation."))
         }
 
         SettingsGroup(title = tr("Map source", "Source de la carte")) {
@@ -247,21 +273,26 @@ fun MapSettingsContent(
                 value = tr("Shown", "Affichée").takeIf { source == MapSource.ROBOT && !failed },
                 enabled = fetchEnabled, onClick = onFetch)
             // Local mode: no account map entry.
-            if (!AccountMode.observe()) NavRow(tr("Mammotion account map", "Carte du compte Mammotion"), icon = Icons.Rounded.Cloud, subtitle = tr("Viewing and simulation, no mowing", "Consultation et simulation, sans tonte"),
-                value = tr("Shown", "Affichée").takeIf { source == MapSource.ACCOUNT }, enabled = accountEnabled, onClick = onAccount)
-            NavRow(if (source == MapSource.DEMO) tr("Back to the real map", "Revenir à la carte réelle") else tr("Try the demo", "Essayer la démonstration"), icon = Icons.Rounded.Map,
-                subtitle = tr("Built-in fictional map", "Carte fictive embarquée"), enabled = demoEnabled, onClick = onToggleDemo)
+            if (!AccountMode.observe()) NavRow(
+                tr("Mammotion account map", "Carte du compte Mammotion"), icon = Icons.Rounded.Cloud,
+                subtitle = tr("Viewing and simulation, no mowing", "Consultation et simulation, sans tonte"),
+                value = tr("Shown", "Affichée").takeIf { source == MapSource.ACCOUNT }, enabled = accountEnabled, onClick = onAccount,
+            )
+            NavRow(
+                if (source == MapSource.DEMO) tr("Back to the real map", "Revenir à la carte réelle") else tr("Try the demo", "Essayer la démonstration"),
+                icon = Icons.Rounded.Map, subtitle = tr("Built-in fictional map", "Carte fictive embarquée"), enabled = demoEnabled, onClick = onToggleDemo,
+            )
         }
 
         MapLegend()
     }
 }
 
-/** Spaced capital eyebrow followed by its content (no white card: the tiles have their own). */
+/** Sentence-case eyebrow followed by its content (no white card: the tiles have their own). */
 @Composable
 private fun SheetSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title.uppercase(), style = EyebrowStyle, color = MammotionColors.TextSecondary, modifier = Modifier.padding(start = 6.dp))
+        Text(title, style = EyebrowStyle, color = MammotionColors.TextSecondary, modifier = Modifier.padding(start = 6.dp))
         content()
     }
 }
@@ -348,29 +379,60 @@ private class LegendEntry(val title: String, val detail: String? = null, val sym
 fun MapLegend() {
     val groups = listOf(
         tr("Garden", "Terrain") to listOf(
-            LegendEntry(tr("Mowing zone", "Zone de tonte"), tr("Brighter when chosen, number = mowing order", "Plus vive quand elle est choisie, numéro = ordre de tonte")) { c -> legendZone(c, true) },
+            LegendEntry(
+                tr("Mowing zone", "Zone de tonte"),
+                tr("Brighter when chosen, number = mowing order", "Plus vive quand elle est choisie, numéro = ordre de tonte"),
+            ) { c -> legendZone(c, true) },
             LegendEntry(tr("No-go zone", "Zone interdite"), tr("Never mowed or crossed", "Jamais tondue ni traversée")) { c -> legendNoGo(c) },
             LegendEntry(tr("Map obstacle", "Obstacle de la carte")) { c -> legendMapObstacle(c) },
             LegendEntry(tr("Passage", "Passage"), tr("Links two zones, never mowed", "Relie deux zones, jamais tondu")) { c -> legendPassage(c) },
-            LegendEntry(tr("Charging station", "Station de charge"), tr("Lightning badge when the station is small on screen", "Pastille éclair quand la station est petite à l'écran")) { c -> legendStation(c) },
-            LegendEntry(tr("Base safety zone", "Zone de sécurité de la base"), tr("No route goes through it; entry and exit through the front corridor", "Aucun trajet n'y passe ; entrée et sortie par le couloir avant")) { c -> legendBaseSafety(c) },
-            LegendEntry(tr("DumbyLuba zone · DL", "Zone DumbyLuba · DL"), tr("Dashed outline: recorded by driving, exists only on this phone (not in the Mammotion app); mowed like the others",
-                "Contour en tirets : enregistrée en pilotant, n'existe que sur ce téléphone (pas dans l'app Mammotion) ; tondue comme les autres")) { c -> legendDumbyLubaZone(c) },
+            LegendEntry(
+                tr("Charging station", "Station de charge"),
+                tr("Lightning badge when the station is small on screen", "Pastille éclair quand la station est petite à l'écran"),
+            ) { c -> legendStation(c) },
+            LegendEntry(
+                tr("Base safety zone", "Zone de sécurité de la base"),
+                tr("No route goes through it; entry and exit through the front corridor", "Aucun trajet n'y passe ; entrée et sortie par le couloir avant"),
+            ) { c -> legendBaseSafety(c) },
+            LegendEntry(
+                tr("DumbyLuba zone · DL", "Zone DumbyLuba · DL"),
+                tr(
+                    "Dashed outline: recorded by driving, exists only on this phone (not in the Mammotion app); mowed like the others",
+                    "Contour en tirets : enregistrée en pilotant, n'existe que sur ce téléphone (pas dans l'app Mammotion) ; tondue comme les autres",
+                ),
+            ) { c -> legendDumbyLubaZone(c) },
             LegendEntry(tr("DumbyLuba passage", "Passage DumbyLuba"), tr("Green band: recorded by driving, links zones like a Mammotion passage",
                 "Bande verte : enregistré en pilotant, relie les zones comme un passage Mammotion")) { c -> legendPassage(c, dumbyLuba = true) },
-            LegendEntry(tr("Beyond the Mammotion boundaries", "Hors des contours Mammotion"), tr("Orange hatching: surface added on the phone (DumbyLuba zones, enlargements), mowed under your responsibility",
-                "Hachures orange : surface ajoutée sur le téléphone (zones DumbyLuba, agrandissements), tondue sous votre responsabilité")) { c -> legendBeyond(c) },
-            LegendEntry(tr("Corrected locally ✎", "Corrigé localement ✎"), tr("Boundary edited on the phone; the Mammotion map stays unchanged", "Contour retouché sur le téléphone ; la carte Mammotion reste inchangée")) { c -> legendCorrected(c) },
+            LegendEntry(
+                tr("Beyond the Mammotion boundaries", "Hors des contours Mammotion"),
+                tr(
+                    "Orange hatching: surface added on the phone (DumbyLuba zones, enlargements), mowed under your responsibility",
+                    "Hachures orange : surface ajoutée sur le téléphone (zones DumbyLuba, agrandissements), tondue sous votre responsabilité",
+                ),
+            ) { c -> legendBeyond(c) },
+            LegendEntry(
+                tr("Corrected locally ✎", "Corrigé localement ✎"),
+                tr("Boundary edited on the phone; the Mammotion map stays unchanged", "Contour retouché sur le téléphone ; la carte Mammotion reste inchangée"),
+            ) { c -> legendCorrected(c) },
         ),
         tr("Routes", "Trajets") to listOf(
             LegendEntry(tr("Passes to mow", "Passes à tondre"), tr("Planned route, band = cutting width", "Trajet prévu, bande = largeur de coupe")) { c -> legendPasses(c) },
-            LegendEntry(tr("Borders to mow", "Bordures à tondre"), tr("Loops along the boundaries and no-go zones, on a light edging", "Tours des limites et des zones interdites, sur un liseré clair")) { c -> legendBorder(c) },
+            LegendEntry(
+                tr("Borders to mow", "Bordures à tondre"),
+                tr("Loops along the boundaries and no-go zones, on a light edging", "Tours des limites et des zones interdites, sur un liseré clair"),
+            ) { c -> legendBorder(c) },
             LegendEntry(tr("Already mowed", "Déjà tondu"), tr("Dark green stripes and robot trace", "Bandes vert foncé et trace du robot")) { c -> legendMowed(c) },
-            LegendEntry(tr("Travel with blades stopped", "Déplacement lames arrêtées"), tr("Returns, links, accesses, move to a point", "Retours, raccords, accès, déplacement au point")) { c -> legendTransit(c) },
+            LegendEntry(
+                tr("Travel with blades stopped", "Déplacement lames arrêtées"),
+                tr("Returns, links, accesses, move to a point", "Retours, raccords, accès, déplacement au point"),
+            ) { c -> legendTransit(c) },
             LegendEntry(tr("Start and resume", "Départ et reprise")) { c -> legendStart(c) },
         ),
         tr("Obstacles", "Obstacles") to listOf(
-            LegendEntry(tr("Saved obstacle", "Obstacle enregistré"), tr("Object, safety margin, turning envelope", "Objet, marge de sécurité, enveloppe de virage")) { c -> legendLocalObstacle(c) },
+            LegendEntry(
+                tr("Saved obstacle", "Obstacle enregistré"),
+                tr("Object, safety margin, turning envelope", "Objet, marge de sécurité, enveloppe de virage"),
+            ) { c -> legendLocalObstacle(c) },
             LegendEntry(tr("Presumed obstacle", "Obstacle présumé"), tr("Repeated contacts at the same place", "Contacts répétés au même endroit")) { c -> legendPresumed(c) },
             LegendEntry(tr("Bumper contact", "Contact du pare-chocs"), tr("White dot: photo available", "Point blanc : photo disponible")) { c -> legendContact() },
             LegendEntry(tr("Difficulties", "Difficultés"), tr("From yellow (rare) to red (frequent)", "Du jaune (rare) au rouge (fréquent)")) { c -> legendDifficulty() },

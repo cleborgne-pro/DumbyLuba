@@ -12,6 +12,7 @@ import fr.luba.poc.protocol.CollisionLatch
 import fr.luba.poc.protocol.Commands
 import fr.luba.poc.protocol.OffMapLatch
 import fr.luba.poc.protocol.SelfCheck
+import fr.luba.poc.protocol.Telemetry
 import fr.luba.poc.simulation.AdaptiveSpeed
 import fr.luba.poc.simulation.DeadReckoning
 import fr.luba.poc.simulation.DockExit
@@ -102,12 +103,20 @@ class LegRunner(
 
     /** Follows the route from [LegSpec.from] to the end; the outcome of a safety stop is a FAILED [LegResult]. */
     suspend fun run(): LegResult {
-        require(spec.from in path.indices) { tr("Start edge ${spec.from} outside the route of ${path.size} edges", "Arête de départ ${spec.from} hors du trajet de ${path.size} arêtes") }
+        require(spec.from in path.indices) {
+            tr("Start edge ${spec.from} outside the route of ${path.size} edges", "Arête de départ ${spec.from} hors du trajet de ${path.size} arêtes")
+        }
         return try {
             if (spec.dockExit) return exitDock()
             val reached = followAll(spec.from)
             if (reached >= path.size) LegResult(spec.legId, LegOutcome.DONE, path.size, calibration = calibration())
-            else LegResult(spec.legId, LegOutcome.LOW_BATTERY, reached, tr("Low battery threshold ${recharge.low} %", "Seuil bas de batterie ${recharge.low} %"), calibration = calibration())
+            else LegResult(
+                spec.legId,
+                LegOutcome.LOW_BATTERY,
+                reached,
+                tr("Low battery threshold ${recharge.low} %", "Seuil bas de batterie ${recharge.low} %"),
+                calibration = calibration(),
+            )
         } catch (encounter: LegEncounter) {
             if (encounter.contact != null)
                 LegResult(spec.legId, LegOutcome.CONTACT, encounter.index, encounter.message.orEmpty(), encounter.contact, calibration = calibration(), trail = recentTrail())
@@ -148,7 +157,9 @@ class LegRunner(
             val live = view.telemetry
             NavSafety.tickFailure(now - view.devicePrevious, live.battery, live.sensorStatus, false, -1)?.let { error(it) }
             check(SelfCheck.nominal(live.selfCheck)) { tr("Robot protection active (${live.selfCheck})", "Protection robot active (${live.selfCheck})") }
-            check(live.robotState in listOf(11, 15, 20, 39)) { tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})") }
+            check(live.robotState in listOf(11, 15, 20, 39)) {
+                tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})")
+            }
             NavSafety.automaticPositionFailure(now - view.positionPrevious, live.x, live.y)?.let { error(it) }
             val position = Point(requireNotNull(live.x), requireNotNull(live.y))
             val reported = requireNotNull(live.heading).also { check(it.isFinite()) }
@@ -185,7 +196,9 @@ class LegRunner(
         env.purge(); env.send(commands.stop(), "ROUTE_DOCK_EXIT_STOP")
         val deadline = env.now() + 5000
         while (env.view().telemetry.chargeState != 0) {
-            check(env.now() < deadline) { tr("Station exit not confirmed (charging contact still reported)", "Sortie de station non confirmée (contact de charge toujours signalé)") }
+            check(env.now() < deadline) {
+                tr("Station exit not confirmed (charging contact still reported)", "Sortie de station non confirmée (contact de charge toujours signalé)")
+            }
             env.delay(200)
         }
         env.event("route_dock_exit", tr("Slow straight exit to the link point", "Sortie rectiligne lente jusqu'au point de liaison"), mapOf("durationMs" to env.now() - begin,
@@ -195,7 +208,13 @@ class LegRunner(
 
     /** Safety stop: pose, delays and track reported to the pilot (Fold log) for the test analysis. */
     private fun failed(text: String): LegResult {
-        runCatching { env.event("leg_failure", tr("Autonomous route tracking stopped: $text", "Suivi autonome arrêté : $text"), lastDiagnostic + writeSummary() + mapOf("edge" to index + 1, "edges" to path.size)) }
+        runCatching {
+            env.event(
+                "leg_failure",
+                tr("Autonomous route tracking stopped: $text", "Suivi autonome arrêté : $text"),
+                lastDiagnostic + writeSummary() + mapOf("edge" to index + 1, "edges" to path.size),
+            )
+        }
         return LegResult(spec.legId, LegOutcome.FAILED, index, text, calibration = calibration(), trail = recentTrail())
     }
 
@@ -233,10 +252,7 @@ class LegRunner(
         }
         val blades = spec.cutting && path[from].bladesOn
         check((from until to).all { (spec.cutting && path[it].bladesOn) == blades }) { tr("Inconsistent blade range", "Plage de lames incohérente") }
-        fun showIndex(i: Int) {
-            if (spec.shown) env.progress(LegProgress(spec.legId, i + 1, path.size, "${if (blades) tr("Cutting", "Coupe") else tr("Transit, blades OFF", "Transit lames OFF")} · ${i + 1}/${path.size}", blades))
-        }
-        showIndex(from)
+        showIndex(from, blades)
         // Manual mode (state 20) also with blades OFF: the firmware only publishes the bumper contact (-1014) that way.
         // Except when leaving the station.
         val bumperWatch = !spec.departure
@@ -248,7 +264,9 @@ class LegRunner(
             while (env.view().telemetry.robotState != 20) {
                 env.linkProblem()?.let { error(it) }
                 check(env.now() < modeDeadline) {
-                    if (blades) tr("Manual mowing mode not confirmed", "Mode tonte manuelle non confirmé") else tr("Bumper detection inactive: manual mode with blades OFF not confirmed", "Détection bumper inactive : mode manuel lames OFF non confirmé") }
+                    if (blades) tr("Manual mowing mode not confirmed", "Mode tonte manuelle non confirmé")
+                    else tr("Bumper detection inactive: manual mode with blades OFF not confirmed", "Détection bumper inactive : mode manuel lames OFF non confirmé")
+                }
                 env.hostFailure()?.let { error(it) }
                 env.delay(200)
             }
@@ -259,6 +277,22 @@ class LegRunner(
         val bladeGate = RouteBladeGate.unique("ROUTE_BLADES_${from}_${if (blades) "ON" else "OFF"}", blades)
         env.onWritten { label, at -> bladeGate.written(label, at); if (label.startsWith("ROUTE_MOVE")) moveWritten(label, at) }
         env.send(if (blades || !bumperWatch) commands.manualBlades(blades, heightMm) else commands.manualMow(1, 0, heightMm), bladeGate.label)
+        return followRange(LegRange(from, to, finalArrivalM, atBase, heightMm, blades, bumperWatch, bladeGate))
+    }
+
+    private fun showIndex(i: Int, blades: Boolean) {
+        if (spec.shown) {
+            val label = "${if (blades) tr("Cutting", "Coupe") else tr("Transit, blades OFF", "Transit lames OFF")} · ${i + 1}/${path.size}"
+            env.progress(LegProgress(spec.legId, i + 1, path.size, label, blades))
+        }
+    }
+
+    /**
+     * State of one range of [followPath], from its blade command to its end: follower, arrival, progress, blade and
+     * height confirmations, keep-alive timers, link renewals and the protection latch.
+     */
+    private inner class LegRange(val from: Int, val to: Int, finalArrivalM: Double, atBase: Boolean, val heightMm: Int,
+                                 val blades: Boolean, val bumperWatch: Boolean, val bladeGate: RouteBladeGate) {
         val begin = env.now()
         val meters = (from until to).sumOf { path[it].meters }
         // Long range (full border): proportional budget, at least 5 cm/s on average.
@@ -280,6 +314,12 @@ class LegRunner(
         var heightReady = !blades
         /** Protection raised while waiting for the contact code: time and stop reason if no contact follows. */
         var latch: Pair<Long, String>? = null
+    }
+
+    private enum class SettleResult { CONTINUE, ARRIVED }
+
+    /** The loop of [followPath] over [range]: returns `to` at its end, or the edge where the battery stops it. */
+    private suspend fun followRange(range: LegRange): Int = with(range) {
         // Bumper contact on the main edges: bypass rather than stopping the mission.
         env.armBypass(spec.shown)
         try {
@@ -287,7 +327,9 @@ class LegRunner(
                 // Robot view before the time: a report arriving in between (other thread) would have a negative age.
                 val view = env.view()
                 val now = env.now()
-                env.contact()?.let { contact -> throw LegEncounter(follower.index, contact, emptyList(), tr("Bumper contact (${contact.code})", "Contact bumper (${contact.code})")) }
+                env.contact()?.let { contact ->
+                    throw LegEncounter(follower.index, contact, emptyList(), tr("Bumper contact (${contact.code})", "Contact bumper (${contact.code})"))
+                }
                 env.hostFailure()?.let { error(it) }
                 if (blades) env.cuttingFailure()?.let { error(it) }
                 env.linkProblem()?.let { error(it) }
@@ -296,93 +338,22 @@ class LegRunner(
                 val live = view.telemetry
                 NavSafety.automaticPositionFailure(now - view.positionPrevious, live.x, live.y)?.let { error(it) }
                 NavSafety.tickFailure(now - view.devicePrevious, live.battery, live.sensorStatus, true, RouteRecharge.RESERVE_PERCENT)?.let { error(it) }
-                // Move beyond the map: self-check 25 published on its sections is not a contact ([OffMapLatch]).
-                val offMapLatch = spec.offMapSections.isNotEmpty() && !blades && OffMapLatch.ignored(live.selfCheck, live.sensorStatus,
-                    OffMapLatch.onSections(live.x?.let { x -> live.y?.let { y -> Point(x, y) } }, spec.offMapSections))
-                val protectionUp = !(live.robotState in (if (spec.departure) listOf(11, 15, 20, 39) else listOf(11, 20)) && (SelfCheck.nominal(live.selfCheck) || offMapLatch))
-                // Protection waiting for the contact code: cleared, or delay elapsed without contact → stop on the protection.
-                latch?.let { (since, reason) -> if (!protectionUp || now - since >= CollisionLatch.CONTACT_GRACE_MS) error(reason) }
-                // Positioning loss (weak satellite signal) with the robot still driving: ridden through for a few seconds.
-                val riding = protectionUp && latch == null &&
-                    positioningGrace.rides(now, live.robotState, live.selfCheck, live.x?.let { x -> live.y?.let { y -> Point(x, y) } })
-                if (!protectionUp) positioningGrace.reset()
-                if (riding && !ridingPositioning) env.event(PositioningGrace.EVENT,
-                    tr("Positioning lost (self-check ${live.selfCheck}): route continued for a few seconds", "Positionnement perdu (self-check ${live.selfCheck}) : trajet poursuivi quelques secondes"),
-                    mapOf("selfCheck" to live.selfCheck, "edge" to follower.index, "x" to live.x, "y" to live.y,
-                        "maxMs" to PositioningGrace.MAX_MS, "maxM" to PositioningGrace.MAX_M))
-                if (!riding && ridingPositioning && protectionUp) env.event(PositioningGrace.EVENT + "_spent",
-                    tr("Positioning still lost after the grace: robot stopped", "Positionnement toujours perdu après le délai de grâce : robot arrêté"),
-                    mapOf("selfCheck" to live.selfCheck, "elapsedMs" to positioningGrace.elapsedMs(now), "edge" to follower.index))
-                ridingPositioning = riding
-                if (protectionUp && !riding) {
-                    val reason = ProtectionPause.reason(live.robotState, live.selfCheck)
-                    // Collision lock (25) published before the contact code (2026-10-15, 11:00:06): immediate stop, then the
-                    // contact read from the error history gives the back-off and the bypass ([CollisionLatch]).
-                    if (latch == null) {
-                        if (!CollisionLatch.mayAnnounceContact(live.robotState, live.selfCheck)) error(reason)
-                        latch = now to reason
-                        env.purge(); env.send(commands.movement(0, 0), "ROUTE_LATCH_STOP"); reckoning.sent(now, 0, 0)
-                        env.event("route_latch_wait", tr("Robot protection: stopped, waiting for the contact code", "Protection du robot : arrêt, code de contact attendu"), mapOf("selfCheck" to live.selfCheck,
-                            "robotState" to live.robotState, "edge" to follower.index, "graceMs" to CollisionLatch.CONTACT_GRACE_MS))
-                        keepalive = 0L; queryAt = 0L
-                    }
-                    // Blades stopped, manual mode kept alive (the robot only publishes the contact that way), errors queried.
-                    if ((blades || bumperWatch) && now >= keepalive) { env.send(commands.manualMow(1, 0, heightMm), "ROUTE_LATCH_BUMPER_OFF"); keepalive = now + 500 }
-                    if (now >= queryAt) { env.send(commands.errorQuery(), "ROUTE_LATCH_ERRORS"); queryAt = now + 500 }
-                    env.delay(100); continue
-                }
+                if (waitOnProtection(range, now, live)) continue
                 val published = Point(requireNotNull(live.x), requireNotNull(live.y))
                 val reportedHeading = requireNotNull(live.heading).also { check(it.isFinite()) }
                 val bladeBits = (requireNotNull(live.sensorStatus) shr 9) and 7
-                if (blades && bladeGate.confirmed(view.devicePrevious, bladeBits)) bladeObserved = true
-                if (!blades && !(bladeGate.confirmed(view.devicePrevious, bladeBits))) {
-                    check(now - begin < 3000) { tr("Blade stop not confirmed", "Arrêt lames non confirmé") }
-                    env.delay(200); continue
-                }
-                if (!heightReady) {
-                    if (HeightSequence.reached(live, heightMm, heightSince)) {
-                        heightReady = true
-                        env.event("route_height", tr("Height $heightMm mm reported before cutting", "Hauteur $heightMm mm rapportée avant la coupe"), mapOf("waitMs" to now - begin))
-                    } else {
-                        check(now - begin < heightBudgetMs) { tr("Height $heightMm mm not reported (${live.bladeHeightMm ?: "—"} mm)", "Hauteur $heightMm mm non rapportée (${live.bladeHeightMm ?: "—"} mm)") }
-                        if (blades && bladeObserved) check(bladeBits == 1) { tr("Blade rotation interrupted", "Rotation des lames interrompue") }
-                        if (spec.shown) env.progress(LegProgress(spec.legId, from + 1, path.size, tr("Height setting $heightMm mm · ${live.bladeHeightMm ?: "—"} mm reported", "Réglage hauteur $heightMm mm · ${live.bladeHeightMm ?: "—"} mm rapportés"), blades))
-                        progressAt = now
-                        env.delay(200); continue
-                    }
-                }
+                if (waitBladesAndHeight(now, live, view, bladeBits)) continue
                 if (spec.watchBattery && recharge.returnRequired(requireNotNull(live.battery))) {
                     env.purge(); env.send(commands.stop(), "ROUTE_LOW_BATTERY_STOP")
-                    return follower.index
+                    return@with follower.index
                 }
                 if (blades && bladeObserved) check(bladeBits == 1) { tr("Blade rotation interrupted", "Rotation des lames interrompue") }
                 if (blades) check(bladeObserved || now - begin < 5000) { tr("Blade rotation not confirmed", "Rotation lames non confirmée") }
-                // Positions at 1 Hz: command on the predicted pose, checks on the measured pose.
-                // Published heading realigned on the travelled direction (the LUBA 2 may publish a wrong heading when stopped).
-                val fixed = view.positionPrevious != fixAt
-                if (fixed) { fixAt = view.positionPrevious; reckoning.fix(published, reportedHeading, fixAt) }
-                val heading = reckoning.heading(reportedHeading)
-                // Rotation centre: the published point is 8 cm behind it ([DeadReckoning.PUBLISHED_POINT_BEHIND_M]).
-                val position = reckoning.measured ?: reckoning.center(published, heading)
-                if (fixed) slideMeter.update(position, env.wall(), reckoning.rotationSlide)?.let(::reportSlide)
-                val headingTrusted = reckoning.headingConfirmed
-                env.confirmedHeading(heading.takeIf { headingTrusted })
-                val predicted = reckoning.predict(now) ?: RobotPose(position, heading)
-                lastDiagnostic = mapOf("x" to position.x, "y" to position.y, "publishedX" to published.x, "publishedY" to published.y,
-                    "reportedHeading" to reportedHeading, "heading" to heading,
-                    "headingTrusted" to headingTrusted, "predictedX" to predicted.position.x, "predictedY" to predicted.position.y,
-                    "predictedHeading" to predicted.headingDegrees, "positionAgeMs" to now - view.positionPrevious,
-                    "deviationM" to follower.deviation(position), "robotState" to live.robotState)
+                val (position, heading, headingTrusted) = updatePoseAndDiagnostics(now, live, view, published, reportedHeading)
                 val previousIndex = follower.index
-                val speedPercent = spec.speedPercent
-                // Heading not confirmed, or pivot not measured yet: slow advance; adaptive speed on the slowed stretches and degraded RTK.
-                val setLinear = AdaptiveSpeed.setLinear(speedPercent, spec.speedCaps, path, follower.index, predicted.position, live, env.wall(), spec.adaptiveSpeed)
-                val linearLimit = if (!headingTrusted) minOf(setLinear, DeadReckoning.UNCONFIRMED_LINEAR) else reckoning.postPivotLinear(setLinear)
-                val command = follower.command(predicted.position, predicted.headingDegrees, linearLimit,
-                    PathFollower.angularLimit(speedPercent), reckoning.degreesPerUnit, reckoning.metersPerUnit,
-                    RangeArrival.APPROACH_MIN_LINEAR, follower.deviation(position), reckoning.rotationCalibrated)
+                val command = computeCommand(now, live, position, heading, headingTrusted)
                 index = follower.index
-                if (follower.index != previousIndex) showIndex(follower.index)
+                if (follower.index != previousIndex) showIndex(follower.index, blades)
                 val edge = path[follower.index]
                 // Return to base: drift tolerated up to 1 m, chassis inside the safe surface and outside the base zone.
                 // Pivot on a slope: slide tolerated up to 60 cm during the pivot and the reconvergence (2026-10-15).
@@ -398,58 +369,26 @@ class LegRunner(
                 }
                 if (spec.shown && now - lastProgressAt >= 1000) {
                     lastProgressAt = now
-                    env.progress(LegProgress(spec.legId, follower.index + 1, path.size, "${if (blades) tr("Cutting", "Coupe") else tr("Transit, blades OFF", "Transit lames OFF")} · ${follower.index + 1}/${path.size}", blades))
+                    val status = "${if (blades) tr("Cutting", "Coupe") else tr("Transit, blades OFF", "Transit lames OFF")} · ${follower.index + 1}/${path.size}"
+                    env.progress(LegProgress(spec.legId, follower.index + 1, path.size, status, blades))
                 }
                 if (command.done) {
-                    // Very short range: wait for blade confirmation while stopped rather than failing.
-                    if (blades && !bladeObserved) { env.send(commands.movement(0, 0), "ROUTE_WAIT_BLADES"); reckoning.sent(now, 0, 0); env.delay(200); continue }
-                    when (RangeArrival.settle(arrival, now, fixAt, position, follower, path[to - 1].b)) {
-                        null -> {
-                            // Commanded stop: standing still is normal, blades and bumper detection kept alive.
-                            motionProgress.reset(); progressAt = now
-                            if (blades && now >= keepalive) { env.send(commands.manualBlades(true, heightMm), "ROUTE_BLADES_KEEPALIVE"); keepalive = now + 600 }
-                            if (!blades && bumperWatch && now >= keepalive) { env.send(commands.manualMow(1, 0, heightMm), "ROUTE_BUMPER_KEEPALIVE_OFF"); keepalive = now + 500 }
-                            if (now >= queryAt) { env.send(commands.errorQuery(), "ROUTE_ERRORS"); queryAt = now + 500 }
-                            env.send(commands.movement(0, 0), "ROUTE_SETTLE $to"); reckoning.sent(now, 0, 0); env.delay(200); continue
-                        }
-                        false -> {
-                            env.event("route_settle", tr("Stopped before the end point of the range: approach resumed", "Arrêt avant le point de fin de plage : approche reprise"), mapOf("edge" to to, "approach" to arrival?.approaches,
-                                "distanceM" to arrival?.distanceM, "remainingM" to arrival?.remainingM, "x" to position.x, "y" to position.y))
-                            continue
-                        }
-                        true -> break
-                    }
+                    if (settleAtEnd(now, position) == SettleResult.ARRIVED) break
+                    continue
                 }
                 val distance = position.distance(edge.b)
                 if (follower.index > bestIndex || distance < best - 0.03) { bestIndex = follower.index; best = distance; progressAt = now }
                 val (linear, angular) = command.linear to command.angular
                 if (linear == 0) progressAt = now
                 check(now - progressAt < 15000) { tr("No progress for 15 s (edge ${follower.index + 1})", "Absence de progression depuis 15 s (arête ${follower.index + 1})") }
-                check(now - begin < budgetMs) { tr("Range too long: %.0f m not covered in %d s", "Plage trop longue : %.0f m non parcourus en %d s").format(meters, budgetMs / 1000) }
-                check(!motionProgress.blocked(position, view.positionPrevious, now, linear)) { tr("Presumed blockage: no translation for 3 s, bumper contact not confirmed", "Blocage présumé : aucune translation depuis 3 s, contact bumper non confirmé") }
-                val rad = Math.toRadians(heading)
-                // Projection in front of the robot: distance travelled before the next position (1 Hz) and the reaction,
-                // bounded by the next stop (corner or end of range).
-                val reach = minOf(maxOf(0.25, linear * reckoning.metersPerUnit * 1.5), command.stopDistanceM)
-                val next = if (linear == 0) RobotPose(position, heading + if (angular > 0) 6.0 else -6.0)
-                    else RobotPose(Point(position.x + reach * cos(rad), position.y + reach * sin(rad)), heading)
-                // Escape out of an obstacle reserve: same checks, obstacles at their physical radius.
-                val escaping = follower.escaping(position)
-                val intruding = obstacleHits(position, next.position, escaping)
-                // Obstacle added during the mission (absent from the prepared route): bypass.
-                val added = intruding.filter { !it.planned }
-                if (spec.shown && added.isNotEmpty()) throw LegEncounter(follower.index, null, added, tr("Obstacle added on the route", "Obstacle ajouté sur le trajet"))
-                // Obstacle already bypassed by the route: the pilot resumes with a back-off and a link ([DriftRecovery]).
-                check(intruding.isEmpty()) { if (added.isEmpty()) DriftRecovery.OBSTACLE_RESERVE else tr("Local obstacle added inside the robot envelope", "Obstacle local ajouté dans l'enveloppe robot") }
-                val envelopeGuard = if (escaping) physicalGuard ?: guard else guard
-                // Oriented envelope only with a confirmed heading; otherwise slow advance, centre and deviation checked.
-                // Escape in a straight line of a chassis already overlapping an edge: allowed while it only moves away.
-                val leaving = escaping && next.position != position && envelopeGuard?.leavesStraight(position, next.position, heading) == true
-                check(!headingTrusted || envelopeGuard == null || leaving || envelopeGuard.motionCollision(RobotPose(position, heading), next) == null) { tr("Robot envelope outside the safe corridor", "Enveloppe robot hors du couloir sûr") }
-                if (blades && now >= keepalive) { env.send(commands.manualBlades(true, heightMm), "ROUTE_BLADES_KEEPALIVE"); keepalive = now + 600 }
-                if (!blades && bumperWatch && now >= keepalive) { env.send(commands.manualMow(1, 0, heightMm), "ROUTE_BUMPER_KEEPALIVE_OFF"); keepalive = now + 500 }
-                // Bumper contact read from the error history: queried twice per second.
-                if (now >= queryAt) { env.send(commands.errorQuery(), "ROUTE_ERRORS"); queryAt = now + 500 }
+                check(now - begin < budgetMs) {
+                    tr("Range too long: %.0f m not covered in %d s", "Plage trop longue : %.0f m non parcourus en %d s").format(meters, budgetMs / 1000)
+                }
+                check(!motionProgress.blocked(position, view.positionPrevious, now, linear)) {
+                    tr("Presumed blockage: no translation for 3 s, bumper contact not confirmed", "Blocage présumé : aucune translation depuis 3 s, contact bumper non confirmé")
+                }
+                checkForwardGuards(position, heading, headingTrusted, command)
+                sendKeepAliveAndErrors(now)
                 val moveLabel = "ROUTE_MOVE ${follower.index} $linear $angular #${++moveSeq}"
                 synchronized(queuedMoves) { queuedMoves[moveLabel] = now; while (queuedMoves.size > 50) queuedMoves.remove(queuedMoves.keys.first()) }
                 env.send(commands.movement(linear, angular), moveLabel)
@@ -459,7 +398,198 @@ class LegRunner(
         } finally { env.armBypass(false); env.onWritten(null); env.confirmedHeading(null); slideMeter.flush()?.let(::reportSlide) }
         env.purge(); env.send(commands.stop(), "ROUTE_SEGMENT_STOP")
         reckoning.sent(env.now(), 0, 0)
-        return to
+        to
+    }
+
+    private suspend fun LegRange.waitBladesAndHeight(now: Long, live: Telemetry, view: RobotView, bladeBits: Int): Boolean {
+        if (blades && bladeGate.confirmed(view.devicePrevious, bladeBits)) bladeObserved = true
+        if (!blades && !(bladeGate.confirmed(view.devicePrevious, bladeBits))) {
+            check(now - begin < 3000) { tr("Blade stop not confirmed", "Arrêt lames non confirmé") }
+            env.delay(200)
+            return true
+        }
+        if (!heightReady) {
+            if (HeightSequence.reached(live, heightMm, heightSince)) {
+                heightReady = true
+                env.event(
+                    "route_height",
+                    tr("Height $heightMm mm reported before cutting", "Hauteur $heightMm mm rapportée avant la coupe"),
+                    mapOf("waitMs" to now - begin),
+                )
+            } else {
+                check(now - begin < heightBudgetMs) {
+                    val actual = live.bladeHeightMm ?: "—"
+                    tr("Height $heightMm mm not reported ($actual mm)", "Hauteur $heightMm mm non rapportée ($actual mm)")
+                }
+                if (blades && bladeObserved) check(bladeBits == 1) { tr("Blade rotation interrupted", "Rotation des lames interrompue") }
+                if (spec.shown) {
+                    val actual = live.bladeHeightMm ?: "—"
+                    val status = tr("Height setting $heightMm mm · $actual mm reported", "Réglage hauteur $heightMm mm · $actual mm rapportés")
+                    env.progress(LegProgress(spec.legId, from + 1, path.size, status, blades))
+                }
+                progressAt = now
+                env.delay(200)
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun LegRange.updatePoseAndDiagnostics(
+        now: Long,
+        live: Telemetry,
+        view: RobotView,
+        published: Point,
+        reportedHeading: Double,
+    ): Triple<Point, Double, Boolean> {
+        // Positions at 1 Hz: command on the predicted pose, checks on the measured pose.
+        // Published heading realigned on the travelled direction (the LUBA 2 may publish a wrong heading when stopped).
+        val fixed = view.positionPrevious != fixAt
+        if (fixed) { fixAt = view.positionPrevious; reckoning.fix(published, reportedHeading, fixAt) }
+        val heading = reckoning.heading(reportedHeading)
+        // Rotation centre: the published point is 8 cm behind it ([DeadReckoning.PUBLISHED_POINT_BEHIND_M]).
+        val position = reckoning.measured ?: reckoning.center(published, heading)
+        if (fixed) slideMeter.update(position, env.wall(), reckoning.rotationSlide)?.let(::reportSlide)
+        val headingTrusted = reckoning.headingConfirmed
+        env.confirmedHeading(heading.takeIf { headingTrusted })
+        val predicted = reckoning.predict(now) ?: RobotPose(position, heading)
+        lastDiagnostic = mapOf(
+            "x" to position.x, "y" to position.y, "publishedX" to published.x, "publishedY" to published.y,
+            "reportedHeading" to reportedHeading, "heading" to heading,
+            "headingTrusted" to headingTrusted, "predictedX" to predicted.position.x, "predictedY" to predicted.position.y,
+            "predictedHeading" to predicted.headingDegrees, "positionAgeMs" to now - view.positionPrevious,
+            "deviationM" to follower.deviation(position), "robotState" to live.robotState,
+        )
+        return Triple(position, heading, headingTrusted)
+    }
+
+    private fun LegRange.computeCommand(now: Long, live: Telemetry, position: Point, heading: Double, headingTrusted: Boolean): PathFollower.Command {
+        val predicted = reckoning.predict(now) ?: RobotPose(position, heading)
+        val speedPercent = spec.speedPercent
+        // Heading not confirmed, or pivot not measured yet: slow advance; adaptive speed on the slowed stretches and degraded RTK.
+        val setLinear = AdaptiveSpeed.setLinear(speedPercent, spec.speedCaps, path, follower.index, predicted.position, live, env.wall(), spec.adaptiveSpeed)
+        val linearLimit = if (!headingTrusted) minOf(setLinear, DeadReckoning.UNCONFIRMED_LINEAR) else reckoning.postPivotLinear(setLinear)
+        return follower.command(
+            predicted.position, predicted.headingDegrees, linearLimit,
+            PathFollower.angularLimit(speedPercent), reckoning.degreesPerUnit, reckoning.metersPerUnit,
+            RangeArrival.APPROACH_MIN_LINEAR, follower.deviation(position), reckoning.rotationCalibrated,
+        )
+    }
+
+    private fun LegRange.sendKeepAliveAndErrors(now: Long) {
+        if (blades && now >= keepalive) { env.send(commands.manualBlades(true, heightMm), "ROUTE_BLADES_KEEPALIVE"); keepalive = now + 600 }
+        if (!blades && bumperWatch && now >= keepalive) { env.send(commands.manualMow(1, 0, heightMm), "ROUTE_BUMPER_KEEPALIVE_OFF"); keepalive = now + 500 }
+        // Bumper contact read from the error history: queried twice per second.
+        if (now >= queryAt) { env.send(commands.errorQuery(), "ROUTE_ERRORS"); queryAt = now + 500 }
+    }
+
+    private suspend fun LegRange.settleAtEnd(now: Long, position: Point): SettleResult {
+        // Very short range: wait for blade confirmation while stopped rather than failing.
+        if (blades && !bladeObserved) {
+            env.send(commands.movement(0, 0), "ROUTE_WAIT_BLADES"); reckoning.sent(now, 0, 0); env.delay(200); return SettleResult.CONTINUE
+        }
+        return when (RangeArrival.settle(arrival, now, fixAt, position, follower, path[to - 1].b)) {
+            null -> {
+                // Commanded stop: standing still is normal, blades and bumper detection kept alive.
+                motionProgress.reset(); progressAt = now
+                sendKeepAliveAndErrors(now)
+                env.send(commands.movement(0, 0), "ROUTE_SETTLE $to"); reckoning.sent(now, 0, 0); env.delay(200); SettleResult.CONTINUE
+            }
+            false -> {
+                env.event(
+                    "route_settle",
+                    tr("Stopped before the end point of the range: approach resumed", "Arrêt avant le point de fin de plage : approche reprise"),
+                    mapOf(
+                        "edge" to to, "approach" to arrival?.approaches,
+                        "distanceM" to arrival?.distanceM, "remainingM" to arrival?.remainingM, "x" to position.x, "y" to position.y,
+                    ),
+                )
+                SettleResult.CONTINUE
+            }
+            true -> SettleResult.ARRIVED
+        }
+    }
+
+    private fun LegRange.checkForwardGuards(position: Point, heading: Double, headingTrusted: Boolean, command: PathFollower.Command) {
+        val (linear, angular) = command.linear to command.angular
+        val rad = Math.toRadians(heading)
+        // Projection in front of the robot: distance travelled before the next position (1 Hz) and the reaction,
+        // bounded by the next stop (corner or end of range).
+        val reach = minOf(maxOf(0.25, linear * reckoning.metersPerUnit * 1.5), command.stopDistanceM)
+        val next = if (linear == 0) RobotPose(position, heading + if (angular > 0) 6.0 else -6.0)
+        else RobotPose(Point(position.x + reach * cos(rad), position.y + reach * sin(rad)), heading)
+        // Escape out of an obstacle reserve: same checks, obstacles at their physical radius.
+        val escaping = follower.escaping(position)
+        val intruding = obstacleHits(position, next.position, escaping)
+        // Obstacle added during the mission (absent from the prepared route): bypass.
+        val added = intruding.filter { !it.planned }
+        if (spec.shown && added.isNotEmpty()) throw LegEncounter(follower.index, null, added, tr("Obstacle added on the route", "Obstacle ajouté sur le trajet"))
+        // Obstacle already bypassed by the route: the pilot resumes with a back-off and a link ([DriftRecovery]).
+        check(intruding.isEmpty()) {
+            if (added.isEmpty()) DriftRecovery.OBSTACLE_RESERVE
+            else tr("Local obstacle added inside the robot envelope", "Obstacle local ajouté dans l'enveloppe robot")
+        }
+        val envelopeGuard = if (escaping) physicalGuard ?: guard else guard
+        // Oriented envelope only with a confirmed heading; otherwise slow advance, centre and deviation checked.
+        // Escape in a straight line of a chassis already overlapping an edge: allowed while it only moves away.
+        val leaving = escaping && next.position != position && envelopeGuard?.leavesStraight(position, next.position, heading) == true
+        check(!headingTrusted || envelopeGuard == null || leaving || envelopeGuard.motionCollision(RobotPose(position, heading), next) == null) {
+            tr("Robot envelope outside the safe corridor", "Enveloppe robot hors du couloir sûr")
+        }
+    }
+
+    /**
+     * Robot protection during a range: positioning loss ridden through for a few seconds, collision lock held while
+     * the contact code is awaited, otherwise a stop. Returns true while the range waits (robot stopped, blades OFF,
+     * manual mode and error queries kept alive), after a short delay.
+     */
+    private suspend fun waitOnProtection(range: LegRange, now: Long, live: Telemetry): Boolean = with(range) {
+        // Move beyond the map: self-check 25 published on its sections is not a contact ([OffMapLatch]).
+        val offMapLatch = spec.offMapSections.isNotEmpty() && !blades && OffMapLatch.ignored(live.selfCheck, live.sensorStatus,
+            OffMapLatch.onSections(live.x?.let { x -> live.y?.let { y -> Point(x, y) } }, spec.offMapSections))
+        val protectionUp = !(live.robotState in (if (spec.departure) listOf(11, 15, 20, 39) else listOf(11, 20)) && (SelfCheck.nominal(live.selfCheck) || offMapLatch))
+        // Protection waiting for the contact code: cleared, or delay elapsed without contact → stop on the protection.
+        latch?.let { (since, reason) -> if (!protectionUp || now - since >= CollisionLatch.CONTACT_GRACE_MS) error(reason) }
+        // Positioning loss (weak satellite signal) with the robot still driving: ridden through for a few seconds.
+        val riding = protectionUp && latch == null &&
+            positioningGrace.rides(now, live.robotState, live.selfCheck, live.x?.let { x -> live.y?.let { y -> Point(x, y) } })
+        if (!protectionUp) positioningGrace.reset()
+        if (riding && !ridingPositioning) env.event(
+            PositioningGrace.EVENT,
+            tr(
+                "Positioning lost (self-check ${live.selfCheck}): route continued for a few seconds",
+                "Positionnement perdu (self-check ${live.selfCheck}) : trajet poursuivi quelques secondes",
+            ),
+            mapOf(
+                "selfCheck" to live.selfCheck, "edge" to follower.index, "x" to live.x, "y" to live.y,
+                "maxMs" to PositioningGrace.MAX_MS, "maxM" to PositioningGrace.MAX_M,
+            ),
+        )
+        if (!riding && ridingPositioning && protectionUp) env.event(PositioningGrace.EVENT + "_spent",
+            tr("Positioning still lost after the grace: robot stopped", "Positionnement toujours perdu après le délai de grâce : robot arrêté"),
+            mapOf("selfCheck" to live.selfCheck, "elapsedMs" to positioningGrace.elapsedMs(now), "edge" to follower.index))
+        ridingPositioning = riding
+        if (protectionUp && !riding) {
+            val reason = ProtectionPause.reason(live.robotState, live.selfCheck)
+            // Collision lock (25) published before the contact code (2026-10-15, 11:00:06): immediate stop, then the
+            // contact read from the error history gives the back-off and the bypass ([CollisionLatch]).
+            if (latch == null) {
+                if (!CollisionLatch.mayAnnounceContact(live.robotState, live.selfCheck)) error(reason)
+                latch = now to reason
+                env.purge(); env.send(commands.movement(0, 0), "ROUTE_LATCH_STOP"); reckoning.sent(now, 0, 0)
+                env.event(
+                    "route_latch_wait",
+                    tr("Robot protection: stopped, waiting for the contact code", "Protection du robot : arrêt, code de contact attendu"),
+                    mapOf("selfCheck" to live.selfCheck, "robotState" to live.robotState, "edge" to follower.index, "graceMs" to CollisionLatch.CONTACT_GRACE_MS),
+                )
+                keepalive = 0L; queryAt = 0L
+            }
+            // Blades stopped, manual mode kept alive (the robot only publishes the contact that way), errors queried.
+            if ((blades || bumperWatch) && now >= keepalive) { env.send(commands.manualMow(1, 0, heightMm), "ROUTE_LATCH_BUMPER_OFF"); keepalive = now + 500 }
+            if (now >= queryAt) { env.send(commands.errorQuery(), "ROUTE_LATCH_ERRORS"); queryAt = now + 500 }
+            env.delay(100); return@with true
+        }
+        false
     }
 
     companion object {

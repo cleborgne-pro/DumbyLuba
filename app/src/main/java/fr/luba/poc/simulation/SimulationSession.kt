@@ -39,7 +39,9 @@ class SimulationSession:ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             for (survey in signalWrites) {
                 val error=runCatching { signalStore?.save(survey) }.exceptionOrNull()
-                if (error!=null) withContext(Dispatchers.Main) { mutable.value=mutable.value.copy(error=tr("Heatmap save: ${error.message}", "Sauvegarde heatmap : ${error.message}")) }
+                if (error != null) withContext(Dispatchers.Main) {
+                    mutable.value = mutable.value.copy(error = tr("Heatmap save: ${error.message}", "Sauvegarde heatmap : ${error.message}"))
+                }
             }
         }
         viewModelScope.launch {

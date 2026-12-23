@@ -114,12 +114,23 @@ data class TiltCalibration(val reference: PhoneGravity, val angle: Double?, val 
 
         /** Reference from the readings received over a few seconds, or the reason for the refusal. */
         fun capture(readings: List<PhoneGravity>, angle: Double?, at: Long): Pair<TiltCalibration?, String?> {
-            if (readings.size < MIN_READINGS) return null to tr("Not enough readings received from the gateway (${readings.size}/$MIN_READINGS): check that this phone is controlling through the gateway phone mounted on the robot.", "Pas assez de mesures reçues de la passerelle (${readings.size}/$MIN_READINGS) : vérifier que ce téléphone pilote via le téléphone passerelle posé sur le robot.")
+            if (readings.size < MIN_READINGS) return null to tr(
+                "Not enough readings received from the gateway (${readings.size}/$MIN_READINGS): " +
+                    "check that this phone is controlling through the gateway phone mounted on the robot.",
+                "Pas assez de mesures reçues de la passerelle (${readings.size}/$MIN_READINGS) : " +
+                    "vérifier que ce téléphone pilote via le téléphone passerelle posé sur le robot.",
+            )
             val mean = PhoneGravity(readings.sumOf { it.x } / readings.size, readings.sumOf { it.y } / readings.size, readings.sumOf { it.z } / readings.size)
             val spread = readings.maxOf { sqrt((it.x - mean.x).let { d -> d * d } + (it.y - mean.y).let { d -> d * d } + (it.z - mean.z).let { d -> d * d }) }
-            if (spread > MAX_SPREAD) return null to tr("Unstable readings (%.2f m/s²): robot or phone moving. Try again with the robot stopped.", "Mesures instables (%.2f m/s²) : robot ou téléphone en mouvement. Recommencer robot arrêté.").format(spread)
+            if (spread > MAX_SPREAD) return null to tr(
+                "Unstable readings (%.2f m/s²): robot or phone moving. Try again with the robot stopped.",
+                "Mesures instables (%.2f m/s²) : robot ou téléphone en mouvement. Recommencer robot arrêté.",
+            ).format(spread)
             if (mean.norm !in 8.8..10.8) return null to tr("Inconsistent reading (%.1f m/s²): try again.", "Mesure incohérente (%.1f m/s²) : recommencer.").format(mean.norm)
-            if (mean.z / mean.norm < 0.866) return null to tr("Phone tilted by more than 30°: lay it flat, screen facing the sky.", "Téléphone incliné de plus de 30° : le poser à plat, écran vers le ciel.")
+            if (mean.z / mean.norm < 0.866) return null to tr(
+                "Phone tilted by more than 30°: lay it flat, screen facing the sky.",
+                "Téléphone incliné de plus de 30° : le poser à plat, écran vers le ciel.",
+            )
             return TiltCalibration(mean, angle?.let(PhoneTilt::normalize), at) to null
         }
     }

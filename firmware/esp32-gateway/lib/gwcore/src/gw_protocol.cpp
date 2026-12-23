@@ -161,18 +161,42 @@ bool Parser::next(Frame &out) {
   return true;
 }
 
-void AttemptLimiter::purge(uint32_t now) {
-  while (!failures_.empty() && now - failures_.front() >= window_) failures_.pop_front();
+size_t AttemptLimiter::recent(uint32_t now, uint32_t peer) {
+  for (auto it = peers_.begin(); it != peers_.end(); ++it) {
+    if (it->address != peer) continue;
+    while (!it->failures.empty() && now - it->failures.front() >= window_) it->failures.pop_front();
+    if (!it->failures.empty()) return it->failures.size();
+    peers_.erase(it);
+    return 0;
+  }
+  return 0;
 }
 
-bool AttemptLimiter::blocked(uint32_t now) {
-  purge(now);
-  return failures_.size() >= max_;
+bool AttemptLimiter::blocked(uint32_t now, uint32_t peer) { return recent(now, peer) >= max_; }
+
+void AttemptLimiter::failed(uint32_t now, uint32_t peer) {
+  recent(now, peer);
+  for (auto &p : peers_) {
+    if (p.address != peer) continue;
+    p.failures.push_back(now);
+    return;
+  }
+  peers_.push_back(Peer{peer, {now}});
+  if (peers_.size() <= maxPeers_) return;
+  auto oldest = peers_.begin();
+  for (auto it = peers_.begin(); it != peers_.end(); ++it)
+    if (now - it->failures.back() > now - oldest->failures.back()) oldest = it;
+  peers_.erase(oldest);
 }
 
-void AttemptLimiter::failed(uint32_t now) {
-  purge(now);
-  failures_.push_back(now);
+std::string wifiPageRefusal(const WifiPage &page, bool save) {
+  if (page.autonomyRunning) return "Autonomous route tracking in progress: Wi-Fi settings unavailable until it ends";
+  if (page.pilotConnected || page.robotPiloted)
+    return "A pilot phone is connected: Wi-Fi settings unavailable while it holds the gateway";
+  if (save && !page.viaAccessPoint && !page.pairingOpen)
+    return "Saving a network needs the board's access point or its pairing window: restart the board with its "
+           "button (the window stays open 3 min), then save again";
+  return "";
 }
 
 void PairingWindow::open(uint32_t now, uint32_t authenticated, uint32_t durationMs) {

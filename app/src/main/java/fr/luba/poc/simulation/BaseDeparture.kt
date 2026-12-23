@@ -38,12 +38,21 @@ object BaseDeparture {
      */
     fun required(base: MapBase?, position: Point, charging: Boolean): Exit? {
         if (base == null) {
-            require(!charging) { tr("Robot charging but base position unknown: read the map again before moving", "Robot en charge mais position de la base inconnue : relire la carte avant de déplacer") }
+            require(!charging) {
+                tr(
+                    "Robot charging but base position unknown: read the map again before moving",
+                    "Robot en charge mais position de la base inconnue : relire la carte avant de déplacer",
+                )
+            }
             return null
         }
         if (!charging && !inSafetyZone(base, position)) return null
         val approach = requireNotNull(approach(base)) { tr("Unknown base axis: observe the robot while charging", "Axe de base inconnu : observer le robot en charge") }
-        if (charging) require(position.distance(base.point) <= CHARGING_BASE_M) { tr("Charging observed far from the configured base", "Charge observée loin de la base configurée") }
+        if (charging) {
+            require(position.distance(base.point) <= CHARGING_BASE_M) {
+                tr("Charging observed far from the configured base", "Charge observée loin de la base configurée")
+            }
+        }
         val length = base.point.distance(approach)
         val ux = (approach.x - base.point.x) / length; val uy = (approach.y - base.point.y) / length
         val along = (position.x - base.point.x) * ux + (position.y - base.point.y) * uy

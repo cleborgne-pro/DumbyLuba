@@ -1,7 +1,6 @@
 package fr.luba.poc.map
 
 import fr.luba.poc.Clock
-import fr.luba.poc.i18n.tr
 import fr.luba.poc.proto.LubaMsgProto.LubaMsg
 import fr.luba.poc.protocol.TelemetryReducer
 import kotlin.math.abs
@@ -10,7 +9,7 @@ import kotlin.math.abs
  * The NAV field chargePileType.toward stays unused until its unit is verified.
  *
  * The station origins ("Transmise par le robot", "Position et axe observés en recharge") are stored and compared
- * (cache, base store): they stay in French; [originLabel] translates them for display.
+ * (cache, base store): they stay in French; [fr.luba.poc.simulation.baseOriginLabel] translates them for display.
  */
 class StationReader(initial: MapStation? = null) {
     private val reducer = TelemetryReducer()
@@ -58,12 +57,5 @@ class StationReader(initial: MapStation? = null) {
         /** Deviation below which the station observed while charging is the same (RTK noise, charging contacts). */
         const val MOVE_M = 0.05
         const val TURN_DEG = 5.0
-
-        /** Display text of a stored station origin (stored values stay in French). */
-        fun originLabel(origin: String): String = when (origin) {
-            "Transmise par le robot" -> tr("Sent by the robot", "Transmise par le robot")
-            "Position et axe observés en recharge" -> tr("Position and axis observed while charging", "Position et axe observés en recharge")
-            else -> origin
-        }
     }
 }

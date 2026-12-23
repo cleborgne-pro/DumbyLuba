@@ -6,9 +6,10 @@
 > version that removed it is not recorded in the [CHANGELOG](../CHANGELOG.md) (not verified). Mowing is now always
 > driven by the app along its own route ([real mowing](features/real-mowing.md)); Mammotion's native planner is never
 > used. Only the final docking still goes through the official Mammotion return
-> ([station and moves](features/station-and-moves.md)), and a Mammotion task started from another app is still shown
-> ("Mammotion task active") and paused by STOP ([safety](features/safety.md#global-stop)). The text below is kept as
-> a record of the native protocol that was studied.
+> ([station and moves](features/station-and-moves.md)), and a Mammotion task started from another app is still paused
+> by STOP ([safety](features/safety.md#global-stop)). The supervision that observed a native mission (firmware route
+> reading, task acknowledgements, phases) was removed from the code on 2026-11-13, nothing being able to start one any
+> more. The text below is kept as a record of the native protocol that was studied.
 
 This feature uses the route computed by the firmware. It does not follow the optimized route shown by DumbyLuba and does not send local obstacles. Zones, passages and exclusions must exist in the robot's map. Whether the firmware can actually reach the start, turn, align, charge and set off again remains to be validated on site.
 

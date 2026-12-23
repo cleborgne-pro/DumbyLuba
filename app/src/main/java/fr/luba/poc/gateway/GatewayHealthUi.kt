@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.BatteryUnknown
 import androidx.compose.material.icons.rounded.Battery2Bar
 import androidx.compose.material.icons.rounded.Battery4Bar
 import androidx.compose.material.icons.rounded.Battery6Bar
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
-import androidx.compose.material.icons.rounded.BatteryUnknown
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
@@ -135,16 +135,6 @@ fun GatewayHealthDetails(health: GatewayHealth?, title: String = tr("Gateway hea
     }
 }
 
-/** Compact line (Home, Service): summary, shown as a warning if there is a point of attention. */
-@Composable
-fun GatewayHealthLine(health: GatewayHealth?, modifier: Modifier = Modifier) {
-    if (health == null) return
-    val warnings = health.warnings()
-    Text(tr("Gateway: ", "Passerelle : ") + health.summary() + warnings.firstOrNull()?.let { " · ⚠ $it" }.orEmpty(),
-        modifier = modifier, style = MaterialTheme.typography.bodySmall,
-        color = if (warnings.isEmpty()) MammotionColors.TextSecondary else MammotionColors.Warning)
-}
-
 /** Gateway state when no recent health is available. */
 fun gatewayReachText(reach: GatewayReach?): String = when {
     reach == null -> tr("No information received: gateway not contacted yet.", "Aucune information reçue : passerelle pas encore contactée.")
@@ -206,7 +196,7 @@ fun SignalBars(bars: Int, color: Color, modifier: Modifier = Modifier) {
 }
 
 private fun batteryIcon(h: GatewayHealth): ImageVector = when {
-    h.batteryPercent < 0 -> Icons.Rounded.BatteryUnknown
+    h.batteryPercent < 0 -> Icons.AutoMirrored.Rounded.BatteryUnknown
     h.charging -> Icons.Rounded.BatteryChargingFull
     h.batteryPercent >= 90 -> Icons.Rounded.BatteryFull
     h.batteryPercent >= 60 -> Icons.Rounded.Battery6Bar
@@ -280,7 +270,7 @@ fun GatewayHealthStrip(health: GatewayHealth?, modifier: Modifier = Modifier) {
     if (health == null) return
     val quality = SignalQuality.of(health.wifiRssiDbm)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-        Text(tr("GATEWAY ON THE ROBOT", "PASSERELLE SUR LE ROBOT"), style = EyebrowStyle, color = MammotionColors.TextTertiary)
+        Text(tr("Gateway on the robot", "Passerelle sur le robot"), style = EyebrowStyle, color = MammotionColors.TextTertiary)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Measure(GatewayHealthText.battery(health), GatewayHealthText.batteryLabel(health)) {
                 Icon(batteryIcon(health), contentDescription = null, tint = batteryTone(health), modifier = Modifier.size(16.dp))

@@ -86,6 +86,19 @@ class CoveragePlannerTest {
         assertEquals(96.0, CoveragePlanner.selectedArea(map, setOf(1)), 1e-6)
         assertEquals(0.0, CoveragePlanner.selectedArea(map, emptySet()), 1e-6)
     }
+    /** Read by the home screen while it is composed: an outline JTS rejects must not throw (crash at every launch). */
+    @Test fun selectedSurfaceSurvivesDegenerateOutlines() {
+        val square = MapShape(1, 0, listOf(Point(0.0,0.0), Point(10.0,0.0), Point(10.0,10.0), Point(0.0,10.0)))
+        // Bow-tie (rectangle points out of order): crossing itself, repaired by a zero buffer instead of throwing.
+        val bowTie = MapShape(2, 0, listOf(Point(20.0,0.0), Point(30.0,10.0), Point(30.0,0.0), Point(20.0,10.0)))
+        val flat = MapShape(3, 0, listOf(Point(40.0,0.0), Point(45.0,0.0), Point(50.0,0.0)))
+        val twoPoints = MapShape(4, 0, listOf(Point(60.0,0.0), Point(61.0,1.0)))
+        val crossedNoGo = MapShape(5, 1, listOf(Point(1.0,1.0), Point(3.0,3.0), Point(3.0,1.0), Point(1.0,3.0)))
+        val map = RobotMap(listOf(square, bowTie, flat, twoPoints, crossedNoGo), true)
+        val area = CoveragePlanner.selectedArea(map, setOf(1, 2, 3, 4))
+        assertTrue("square kept, bow-tie repaired, unusable outlines counted for nothing: $area", area > 100.0 - 4.0 && area < 150.0)
+        assertEquals(0.0, CoveragePlanner.selectedArea(map, setOf(3, 4)), 1e-9)
+    }
     @Test fun nativeRowSpacingKeepsTheSameBoundaryClearance() {
         val small = listOf(Point(0.0,0.0), Point(5.0,0.0), Point(5.0,4.0), Point(0.0,4.0))
         listOf(0.05, 0.25, 0.35).forEach { spacing ->

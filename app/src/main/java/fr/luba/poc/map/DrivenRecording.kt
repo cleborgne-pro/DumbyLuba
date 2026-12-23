@@ -304,7 +304,12 @@ object DrivenRecording {
     private fun noGo(centre: Polygon, robot: RobotEnvelope, warnings: List<String>): DrivenOutcome {
         val shrunk = buffer(centre, -robot.halfWidthM)
         if (shrunk.isEmpty || shrunk.area < MapCorrections.MIN_NO_GO_AREA_M2) return DrivenOutcome.Refused(
-            tr("Loop too tight for a no-go zone: drive around the obstacle without touching it", "Boucle trop serrée pour une no-go : faites le tour de l'obstacle sans le toucher"), warnings)
+            tr(
+                "Loop too tight for a no-go zone: drive around the obstacle without touching it",
+                "Boucle trop serrée pour une no-go : faites le tour de l'obstacle sans le toucher",
+            ),
+            warnings,
+        )
         return when (val r = MapCorrections.check(points(largest(shrunk) ?: shrunk), ShapeKind.NO_GO)) {
             is ShapeResult.Ok -> DrivenOutcome.NoGo(r.points, MapCorrections.polygonArea(r.points), warnings)
             is ShapeResult.Refused -> DrivenOutcome.Refused(r.reason, warnings)

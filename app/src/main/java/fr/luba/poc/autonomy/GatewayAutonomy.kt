@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -57,7 +58,11 @@ class GatewayAutonomy(
     private val host: LegHost,
     private val report: (String) -> Unit = {},
     private val orphanLimitMs: Long = ORPHAN_LIMIT_MS,
-    private val wall: () -> Long = System::currentTimeMillis,
+    /**
+     * Monotonic time (ms) of the [orphanLimitMs] count: the wall clock of the phone can be set back (network time,
+     * time zone), which made the limit last longer (audit of 2026-11-05, item 10).
+     */
+    private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 },
     /** Maximum wait for an interrupted route tracking to stop. */
     private val stopWaitMs: Long = 6000,
 ) {
@@ -111,7 +116,7 @@ class GatewayAutonomy(
         val continues = synchronized(lock) {
             sink = null
             val a = active
-            if (a != null && !intentional && !a.aborted) { orphanSince = wall(); true } else false
+            if (a != null && !intentional && !a.aborted) { orphanSince = elapsed(); true } else false
         }
         if (continues) report(tr("Pilot absent: autonomous route tracking continues (automatic stop after ${orphanLimitMs / 60_000} min without a pilot)",
             "Pilote absent : suivi autonome poursuivi (arrêt automatique après ${orphanLimitMs / 60_000} min sans pilote)"))
@@ -146,8 +151,9 @@ class GatewayAutonomy(
                     if (finished?.result?.legId == LegFrames.int(payload)) finished = null }
             }
         } catch (error: Exception) {
-            report(tr("Tracking frame $type refused: ${error.message ?: error.javaClass.simpleName}", "Trame de suivi $type refusée : ${error.message ?: error.javaClass.simpleName}"))
-            send(LegFrames.LEG_REFUSED, LegFrames.legRefused(0, tr("Invalid frame: ${error.message ?: error.javaClass.simpleName}", "Trame invalide : ${error.message ?: error.javaClass.simpleName}")))
+            val detail = error.message ?: error.javaClass.simpleName
+            report(tr("Tracking frame $type refused: $detail", "Trame de suivi $type refusée : $detail"))
+            send(LegFrames.LEG_REFUSED, LegFrames.legRefused(0, tr("Invalid frame: $detail", "Trame invalide : $detail")))
         }
         return true
     }
@@ -159,8 +165,14 @@ class GatewayAutonomy(
     private fun beginBlob(begin: LegFrames.BlobBegin) {
         // Abandoned uploads (pilot gone between BEGIN and END): at most a few uploads in progress, the oldest are dropped.
         synchronized(lock) { while (uploads.size >= MAX_UPLOADS) uploads.remove(uploads.keys.first()) }
-        if (begin.size !in 1..LegFrames.MAX_BLOB_BYTES) { send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(begin.id, tr("Size ${begin.size} refused", "Taille ${begin.size} refusée"))); return }
-        if (begin.kind != LegBlobs.KIND_ROUTE && begin.kind != LegBlobs.KIND_GUARD) { send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(begin.id, tr("Unknown type ${begin.kind}", "Type ${begin.kind} inconnu"))); return }
+        if (begin.size !in 1..LegFrames.MAX_BLOB_BYTES) {
+            send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(begin.id, tr("Size ${begin.size} refused", "Taille ${begin.size} refusée")))
+            return
+        }
+        if (begin.kind != LegBlobs.KIND_ROUTE && begin.kind != LegBlobs.KIND_GUARD) {
+            send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(begin.id, tr("Unknown type ${begin.kind}", "Type ${begin.kind} inconnu")))
+            return
+        }
         synchronized(lock) { uploads[begin.id] = Upload(begin.kind, ByteArray(begin.size)) }
     }
 
@@ -168,14 +180,23 @@ class GatewayAutonomy(
         val upload = synchronized(lock) { uploads[chunk.id] } ?: return
         if (chunk.offset != upload.received || chunk.offset + chunk.data.size > upload.data.size) {
             synchronized(lock) { uploads.remove(chunk.id) }
-            send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(chunk.id, tr("Chunk out of sequence (received ${upload.received}, announced ${chunk.offset})", "Morceau hors séquence (reçu ${upload.received}, annoncé ${chunk.offset})"))); return
+            val reason = tr(
+                "Chunk out of sequence (received ${upload.received}, announced ${chunk.offset})",
+                "Morceau hors séquence (reçu ${upload.received}, annoncé ${chunk.offset})",
+            )
+            send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(chunk.id, reason))
+            return
         }
         chunk.data.copyInto(upload.data, chunk.offset); upload.received += chunk.data.size
     }
 
     private fun endBlob(id: Int, crc: Int) {
-        val upload = synchronized(lock) { uploads.remove(id) } ?: run { send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(id, tr("Unknown upload", "Envoi inconnu"))); return }
-        if (upload.received != upload.data.size || LegFrames.crc(upload.data) != crc) { send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(id, tr("Upload incomplete or corrupted", "Envoi incomplet ou altéré"))); return }
+        val upload = synchronized(lock) { uploads.remove(id) }
+            ?: run { send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(id, tr("Unknown upload", "Envoi inconnu"))); return }
+        if (upload.received != upload.data.size || LegFrames.crc(upload.data) != crc) {
+            send(LegFrames.BLOB_REJECTED, LegFrames.blobRejected(id, tr("Upload incomplete or corrupted", "Envoi incomplet ou altéré")))
+            return
+        }
         // Decoding (WKB, surface index) off the session thread: it must not delay frame reading.
         prepare.execute {
             try {
@@ -197,6 +218,7 @@ class GatewayAutonomy(
 
     // --- Route tracking ---
 
+    @OptIn(ExperimentalCoroutinesApi::class) // CoroutineStart.ATOMIC, needed below
     private fun start(spec: LegSpec) {
         // The host (robot link lock) is queried outside our lock: never nested locks in both directions.
         val hostRefusal = host.refusal()
@@ -221,7 +243,12 @@ class GatewayAutonomy(
         }
         refusal?.let { send(LegFrames.LEG_REFUSED, LegFrames.legRefused(spec.legId, it)); return }
         val (path, guard, physical) = requireNotNull(plan)
-        report(tr("Autonomous route tracking ${spec.legId}: ${path.size - spec.from} edge(s) from ${spec.from}", "Suivi autonome ${spec.legId} : ${path.size - spec.from} arête(s) depuis ${spec.from}"))
+        report(
+            tr(
+                "Autonomous route tracking ${spec.legId}: ${path.size - spec.from} edge(s) from ${spec.from}",
+                "Suivi autonome ${spec.legId} : ${path.size - spec.from} arête(s) depuis ${spec.from}",
+            ),
+        )
         // ATOMIC: a stop requested before the tracking thread takes over does not cancel the body, whose end frees the slot.
         leg.job = scope.launch(start = CoroutineStart.ATOMIC) {
             var result: LegResult
@@ -230,28 +257,42 @@ class GatewayAutonomy(
                 val env = environment(leg)
                 result = LegRunner(env, spec, path, guard, physical).run()
             } catch (cancel: CancellationException) {
-                result = LegResult(spec.legId, LegOutcome.ABORTED, leg.progress?.index?.minus(1)?.coerceAtLeast(0) ?: spec.from, cancel.message ?: tr("Stop requested", "Arrêt demandé"))
+                val atEdge = leg.progress?.index?.minus(1)?.coerceAtLeast(0) ?: spec.from
+                result = LegResult(spec.legId, LegOutcome.ABORTED, atEdge, cancel.message ?: tr("Stop requested", "Arrêt demandé"))
             } catch (error: Throwable) {
+                val detail = error.message ?: error.javaClass.simpleName
                 result = LegResult(spec.legId, LegOutcome.FAILED, leg.progress?.index?.minus(1)?.coerceAtLeast(0) ?: spec.from,
-                    tr("Internal tracking error: ${error.message ?: error.javaClass.simpleName}", "Erreur interne du suivi : ${error.message ?: error.javaClass.simpleName}"))
+                    tr("Internal tracking error: $detail", "Erreur interne du suivi : $detail"))
             }
             // Interrupted at the pilot's request: the outcome is "aborted", whichever guard saw the stop first.
             if (leg.aborted && result.outcome != LegOutcome.DONE) result = LegResult(spec.legId, LegOutcome.ABORTED, result.index, leg.abortReason,
                 calibration = result.calibration)
             // In every case, robot stopped and blades OFF before handing back the outcome (even if the tracking was just cancelled).
-            val stop = withContext(NonCancellable) { runCatching { host.emergencyStop() }.getOrElse { tr("stop not transmitted (${it.javaClass.simpleName})", "arrêt non transmis (${it.javaClass.simpleName})") } }
+            val stop = withContext(NonCancellable) {
+                runCatching { host.emergencyStop() }
+                    .getOrElse { tr("stop not transmitted (${it.javaClass.simpleName})", "arrêt non transmis (${it.javaClass.simpleName})") }
+            }
             val confirmed = stop.startsWith("STOP écrit")
             result = result.copy(stopConfirmed = confirmed, text = if (confirmed) result.text else "${result.text} · $stop".trim(' ', '·').take(LegResult.MAX_TEXT))
             // Return to base finished with no reachable pilot: the gateway docks by itself (tests of 2026-10-14).
             val approach = spec.baseApproach
             if (approach != null && OrphanDock.wanted(spec, path, result.outcome, confirmed, synchronized(lock) { sink != null })) {
-                val dock = withContext(NonCancellable) { runCatching { host.nativeDock(approach) }.getOrElse { tr("docking not requested (${it.javaClass.simpleName})", "accostage non demandé (${it.javaClass.simpleName})") } }
+                val dock = withContext(NonCancellable) {
+                    runCatching { host.nativeDock(approach) }
+                        .getOrElse { tr("docking not requested (${it.javaClass.simpleName})", "accostage non demandé (${it.javaClass.simpleName})") }
+                }
                 report(tr("Pilot absent at the end of the return: $dock", "Pilote absent en fin de retour : $dock"))
                 if (dock.startsWith(OrphanDock.RESULT_PREFIX)) result = result.copy(text = dock.take(LegResult.MAX_TEXT))
             }
             try {
-                report(tr("Autonomous route tracking ${spec.legId} finished: ${result.outcome} (edge ${result.index + 1})${if (result.text.isNotBlank()) " \"${result.text}\"" else ""} — $stop",
-                    "Suivi autonome ${spec.legId} terminé : ${result.outcome} (arête ${result.index + 1})${if (result.text.isNotBlank()) " « ${result.text} »" else ""} — $stop"))
+                val textPart = if (result.text.isNotBlank()) " \"${result.text}\"" else ""
+                val textPartFr = if (result.text.isNotBlank()) " « ${result.text} »" else ""
+                report(
+                    tr(
+                        "Autonomous route tracking ${spec.legId} finished: ${result.outcome} (edge ${result.index + 1})$textPart — $stop",
+                        "Suivi autonome ${spec.legId} terminé : ${result.outcome} (arête ${result.index + 1})$textPartFr — $stop",
+                    ),
+                )
             } finally {
                 // The slot is always freed, even if the report fails: never a ghost tracking that would refuse the next ones.
                 synchronized(lock) {
@@ -301,8 +342,10 @@ class GatewayAutonomy(
         return object : LegEnv by inner {
             override fun hostFailure(): String? = inner.hostFailure() ?: host.hostFailure() ?: synchronized(lock) {
                 if (leg.aborted) tr("Stop requested", "Arrêt demandé")
-                else if (orphanSince != 0L && wall() - orphanSince > orphanLimitMs) tr("Pilot absent for more than ${orphanLimitMs / 60_000} min: safety stop", "Pilote absent depuis plus de ${orphanLimitMs / 60_000} min : arrêt de sécurité")
-                else null
+                else if (orphanSince != 0L && elapsed() - orphanSince > orphanLimitMs) {
+                    val mins = orphanLimitMs / 60_000
+                    tr("Pilot absent for more than $mins min: safety stop", "Pilote absent depuis plus de $mins min : arrêt de sécurité")
+                } else null
             }
             override fun cuttingFailure(): String? = inner.cuttingFailure() ?: host.cuttingFailure()
         }

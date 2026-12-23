@@ -200,9 +200,13 @@ data class MowingCalibration(
             val factors = recent.mapNotNull { r -> timeFactor(r)?.let { it to r.totals.activeSeconds } }
             val factor = factors.takeIf { it.isNotEmpty() }?.let { f -> f.sumOf { it.first * it.second } / f.sumOf { it.second } }
             val drained = recent.filter { autonomy(it.totals) != null }.map { it.totals }
-            val autonomy = drained.takeIf { it.isNotEmpty() }?.let { autonomy(MowingTotals(activeSeconds = it.sumOf { t -> t.activeSeconds }, batteryUsed = it.sumOf { t -> t.batteryUsed })) }
+            val autonomy = drained.takeIf { it.isNotEmpty() }?.let {
+                autonomy(MowingTotals(activeSeconds = it.sumOf { t -> t.activeSeconds }, batteryUsed = it.sumOf { t -> t.batteryUsed }))
+            }
             val charged = recent.filter { charge(it.totals) != null }.map { it.totals }
-            val charge = charged.takeIf { it.isNotEmpty() }?.let { charge(MowingTotals(chargingSeconds = it.sumOf { t -> t.chargingSeconds }, batteryCharged = it.sumOf { t -> t.batteryCharged })) }
+            val charge = charged.takeIf { it.isNotEmpty() }?.let {
+                charge(MowingTotals(chargingSeconds = it.sumOf { t -> t.chargingSeconds }, batteryCharged = it.sumOf { t -> t.batteryCharged }))
+            }
             val used = recent.count { timeFactor(it) != null || autonomy(it.totals) != null || charge(it.totals) != null }
             return MowingCalibration(factor, autonomy, charge, used)
         }

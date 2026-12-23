@@ -96,8 +96,9 @@ internal class PreferredArea(val area: Geometry, private val comfort: Geometry? 
 
         /**
          * Comfort: safe surface at [BORDER_CLEARANCE_M] from the drawn outline. Crossing: comfort plus the
-         * bottlenecks (parts of the safe surface far from any comfort surface) and their surroundings,
-         * to get through a narrow passage without allowing travel along the edges of large surfaces.
+         * bottlenecks (parts of the safe surface far from any comfort surface) and their surroundings, and the
+         * openings between two comfort components ([openings]), to get through a narrow passage without allowing
+         * travel along the edges of large surfaces.
          */
         fun build(drawn: Geometry, free: Geometry): Pair<PreferredArea, PreferredArea?>? = try {
             val inner = drawn.buffer(-BORDER_CLEARANCE_M, 4).intersection(free)
@@ -105,13 +106,35 @@ internal class PreferredArea(val area: Geometry, private val comfort: Geometry? 
                 .filter { it is Polygon && it.area >= MIN_COMPONENT_M2 })
             if (comfort == null || comfort.isEmpty) null else {
                 val narrow = free.difference(comfort.buffer(NARROW_M, 4))
-                val crossing = if (narrow.isEmpty) null
-                    else comfort.union(narrow.buffer(NARROW_M + 0.05, 4).intersection(free))
+                val passages = listOfNotNull(
+                    if (narrow.isEmpty) null else narrow.buffer(NARROW_M + 0.05, 4).intersection(free),
+                    openings(comfort, free))
+                val crossing = if (passages.isEmpty()) null else UnaryUnionOp.union(passages + comfort)
                 PreferredArea(comfort) to crossing?.let { PreferredArea(it, comfort) }
             }
         } catch (_: RuntimeException) {
             // Degenerate geometry (TopologyException…): no preference, shortest safe path.
             null
+        }
+
+        /**
+         * Safe surface near two different comfort components: a short opening between them (under 1 m wide and less
+         * than about 1.1 m long), whose points are all within [NARROW_M] of the comfort and so never "narrow". Without
+         * it the comfort did not connect the two sides and the whole transit lost its 50 cm (audit of 2026-11-05,
+         * item 4). Only where two components come close: the band along the edges of one surface is not added.
+         */
+        private fun openings(comfort: Geometry, free: Geometry): Geometry? {
+            if (comfort.numGeometries < 2) return null
+            val reach = NARROW_M + 0.05
+            val around = (0 until comfort.numGeometries).map { comfort.getGeometryN(it).buffer(reach, 4) }
+            val between = around.indices.flatMap { i ->
+                (i + 1 until around.size).mapNotNull { j ->
+                    if (!around[i].envelopeInternal.intersects(around[j].envelopeInternal)) return@mapNotNull null
+                    around[i].intersection(around[j]).intersection(free).takeUnless { it.isEmpty }
+                }
+            }
+            // Widened as the bottlenecks are, so that the opening joins the comfort on both sides.
+            return if (between.isEmpty()) null else UnaryUnionOp.union(between).buffer(reach, 4).intersection(free)
         }
     }
 }

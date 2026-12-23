@@ -77,8 +77,8 @@ class RelayServicesTest {
     }
 
     @Test fun `link, notification STOP stops the robot and the service`() {
-        startLink()
-        val service = link!!.withIntent(Intent(context, RobotLinkService::class.java).setAction("STOP_ROBOT")).startCommand(0, 2).get()
+        val service = startLink()
+        service.onStartCommand(Intent(context, RobotLinkService::class.java).setAction("STOP_ROBOT"), 0, 2)
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 
@@ -183,8 +183,8 @@ class RelayServicesTest {
     }
 
     @Test fun `relay, notification Stop button`() {
-        startRelay(server())
-        val service = relay!!.withIntent(Intent(context, RelayService::class.java).setAction("STOP")).startCommand(0, 2).get()
+        val service = startRelay(server())
+        service.onStartCommand(Intent(context, RelayService::class.java).setAction("STOP"), 0, 2)
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 }

@@ -56,7 +56,7 @@ class GatewayLinkAutonomyTest {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
                 accepted += socket
                 val session = GatewaySession(socket, code, limiter, robot, { _, onResult -> onResult("Luba-VS123", address, -58) }, { reports += it },
-                    scanMs = 50, silenceMs = 1500)
+                    scanMs = 50, silenceMs = 1500, admission = admission)
                 Thread { if (admission.admit(session, socket)) try { session.run() } finally { admission.release(session) } }.start()
             }
         }.apply { isDaemon = true }.start()
@@ -72,7 +72,8 @@ class GatewayLinkAutonomyTest {
         override fun onReady(link: RobotLink, mtu: Int) { ready.offer(mtu) }
         override fun onLost(link: RobotLink, code: Int, reason: String) { lost.offer(reason) }
         override fun onFailure(link: RobotLink, reason: String) { lost.offer(reason) }
-        override fun onWritten(link: RobotLink, code: Int) { }
+        val written = java.util.concurrent.atomic.AtomicInteger()
+        override fun onWritten(link: RobotLink, code: Int) { written.incrementAndGet() }
         override fun onRssi(link: RobotLink, rssi: Int, code: Int) { }
         override fun onNotification(link: RobotLink, bytes: ByteArray) { notifications.incrementAndGet() }
         override fun onEvent(link: RobotLink, kind: String, text: String, fields: Map<String, Any?>) { events += kind }
@@ -162,6 +163,58 @@ class GatewayLinkAutonomyTest {
         assertTrue("robot stopped", waitFor { robotLink.lastLinear == 0 })
         assertFalse(robot.autonomy.running)
         assertTrue("link never declared lost", listener.lost.isEmpty())
+    }
+
+    /** Confirmations received after the link resumed, for a write queued during the outage (dropped or not). */
+    private fun confirmationsAfterResume(drop: Boolean): Int {
+        startGateway()
+        lateinit var client: RemoteLegs
+        val listener = Listener { client }
+        val opened = GatewayLink.open("127.0.0.1", server.localPort, code, address, listener, "Luba-VS123")!!
+        link = opened
+        client = RemoteLegs(opened.legTransport)
+        assertTrue(listener.ready.poll(8, TimeUnit.SECONDS) != null)
+        opened.holdUntil = Long.MAX_VALUE
+        accepted.last().let { it.setSoLinger(true, 0); it.close() }
+        assertTrue("outage reported", waitFor { listener.events.contains("gateway_outage") })
+        // The pilot gives up a keep-alive written into the outage (RobotBle, KeepaliveLoss.dropped).
+        assertTrue(opened.write(fr.luba.poc.protocol.Blufi().encode(fr.luba.poc.protocol.Commands().stop(), 247).first()))
+        assertTrue(opened.readRssi())
+        if (drop) opened.dropUnsent()
+        assertTrue("link resumed", waitFor(20_000) { listener.events.contains("gateway_resumed") })
+        Thread.sleep(1500)
+        return listener.written.get()
+    }
+
+    @Test(timeout = 120_000) fun aWriteQueuedDuringTheOutageIsConfirmedOnResume() {
+        assertEquals("without the drop, the stale write leaves on the resumed link", 1, confirmationsAfterResume(drop = false))
+    }
+
+    @Test(timeout = 120_000) fun aGivenUpWriteLeavesNoLateConfirmationForTheNextOne() {
+        assertEquals("no confirmation credited to the next write", 0, confirmationsAfterResume(drop = true))
+    }
+
+    @Test(timeout = 120_000) fun aLateAnswerOfAGivenUpWriteIsNotCreditedToTheNextOne() {
+        startGateway()
+        lateinit var client: RemoteLegs
+        val listener = Listener { client }
+        val opened = GatewayLink.open("127.0.0.1", server.localPort, code, address, listener, "Luba-VS123")!!
+        link = opened
+        client = RemoteLegs(opened.legTransport)
+        assertTrue(listener.ready.poll(8, TimeUnit.SECONDS) != null)
+        val robotLink = robotLinks.take()
+        val frame = fr.luba.poc.protocol.Blufi().encode(fr.luba.poc.protocol.Commands().stop(), 247).first()
+        robotLink.writtenDelayMs = 1000
+        assertTrue(opened.write(frame))
+        assertTrue("sent to the robot", waitFor { robotLink.writes.isNotEmpty() })
+        // Given up before its answer: the next write must get its own confirmation, not this one.
+        opened.dropUnsent()
+        robotLink.writtenDelayMs = 5
+        assertTrue(opened.write(frame))
+        assertTrue("late answer ignored", waitFor(10_000) { listener.events.contains("gateway_late_answer") })
+        assertTrue(waitFor(10_000) { listener.written.get() == 1 })
+        Thread.sleep(500)
+        assertEquals(1, listener.written.get())
     }
 
     @Test(timeout = 120_000) fun withoutHoldAWifiLossIsALostLink() {

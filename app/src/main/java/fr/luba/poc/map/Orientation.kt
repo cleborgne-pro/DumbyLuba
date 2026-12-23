@@ -17,8 +17,13 @@ enum class OrientationMode(private val en: String, private val fr: String, priva
         "At least 45° away from the last mowing of each zone when it costs at most 5 % more; otherwise the same direction with the rows shifted by a few centimetres.",
         "Au moins 45° d'écart avec la dernière tonte de chaque zone si cela coûte au plus 5 % de plus ; sinon la même direction avec les passes décalées de quelques centimètres."),
     /** The same angle on every zone of the task, never replaced. */
-    MANUAL("Manual", "Manuelle", "The same direction on every zone, counter-clockwise from the map's x axis. Never replaced: if a zone cannot be mowed at this angle, the route is not validated.",
-        "La même direction sur toutes les zones, dans le sens antihoraire depuis l'axe x de la carte. Jamais remplacée : si une zone ne peut pas être tondue à cet angle, le trajet n'est pas validé.");
+    MANUAL(
+        "Manual", "Manuelle",
+        "The same direction on every zone, counter-clockwise from the map's x axis. " +
+            "Never replaced: if a zone cannot be mowed at this angle, the route is not validated.",
+        "La même direction sur toutes les zones, dans le sens antihoraire depuis l'axe x de la carte. " +
+            "Jamais remplacée : si une zone ne peut pas être tondue à cet angle, le trajet n'est pas validé.",
+    );
     val label: String get() = tr(en, fr)
     val hint: String get() = tr(enHint, frHint)
     /** Short label of the three-way choice. */

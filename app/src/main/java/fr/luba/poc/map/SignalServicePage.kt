@@ -72,14 +72,28 @@ fun SignalSurveyPage(state: RobotUi, onBack: () -> Unit, onShowOnMap: () -> Unit
             "avec le téléphone passerelle posé sur le robot, son inclinaison pour le relief. Une mesure par seconde au plus et " +
             "tous les 30 cm, sans aucune commande envoyée au robot."))
         SettingsGroup(title = tr("Continuous map", "Carte continue")) {
-            if (live == null) InfoNote(tr("No readings yet: they are added as soon as the robot moves on a complete map.", "Aucune mesure pour l'instant : elles s'ajoutent dès que le robot se déplace sur une carte complète."))
-            else {
+            if (live == null) InfoNote(
+                tr(
+                    "No readings yet: they are added as soon as the robot moves on a complete map.",
+                    "Aucune mesure pour l'instant : elles s'ajoutent dès que le robot se déplace sur une carte complète.",
+                ),
+            ) else {
                 KeyValueRow("Version", surveyDate(live.startedAt))
                 val cells = remember(samples) { samples.map { floor(it.point.x) to floor(it.point.y) }.distinct().size }
-                KeyValueRow(tr("Readings", "Mesures"), tr("${Format.plural(samples.size, "reading", "readings")} · 1 m ${Format.plural(cells, "cell", "cells")}", "${Format.plural(samples.size, "mesure", "mesures")} · ${Format.plural(cells, "cellule", "cellules")} de 1 m"))
+                KeyValueRow(
+                    tr("Readings", "Mesures"),
+                    tr(
+                        "${Format.plural(samples.size, "reading", "readings")} · 1 m ${Format.plural(cells, "cell", "cells")}",
+                        "${Format.plural(samples.size, "mesure", "mesures")} · ${Format.plural(cells, "cellule", "cellules")} de 1 m",
+                    ),
+                )
                 KeyValueRow(tr("Layers", "Calques"), layers.joinToString(" · ") { it.shortLabel() })
                 samples.maxOfOrNull { it.at }?.let { KeyValueRow(tr("Last reading", "Dernière mesure"), surveyDate(it)) }
-                KeyValueRow(tr("Map", "Carte"), if (sameMap) tr("current robot map", "carte actuelle du robot") else tr("other map (preview on its original map)", "autre carte (aperçu sur sa carte d'origine)"))
+                KeyValueRow(
+                    tr("Map", "Carte"),
+                    if (sameMap) tr("current robot map", "carte actuelle du robot")
+                    else tr("other map (preview on its original map)", "autre carte (aperçu sur sa carte d'origine)"),
+                )
             }
             if (state.surveySaveError) StatusNote(tr("Could not save the survey", "Sauvegarde du relevé impossible"), tone = NoteTone.DANGER)
         }
@@ -89,17 +103,22 @@ fun SignalSurveyPage(state: RobotUi, onBack: () -> Unit, onShowOnMap: () -> Unit
             SignalReliefControls(view, samples, onSignal = { signal = it }, onShading = {}, mount = null, onMount = {}, on3d = null)
         }
         SettingsGroup(title = tr("Browse", "Consulter")) {
-            NavRow(tr("Heatmap history", "Historique des heatmaps"), icon = Icons.Rounded.History,
-                subtitle = tr("Continuous map versions and dedicated routes, to show on the map", "Versions de la carte continue et parcours dédiés, à afficher sur la carte")) { historyOpen = true }
+            NavRow(
+                tr("Heatmap history", "Historique des heatmaps"), icon = Icons.Rounded.History,
+                subtitle = tr("Continuous map versions and dedicated routes, to show on the map", "Versions de la carte continue et parcours dédiés, à afficher sur la carte"),
+            ) { historyOpen = true }
         }
         SettingsGroup(title = tr("Dedicated route (optional)", "Parcours dédié (facultatif)")) {
             InfoNote(tr("To measure the whole garden at once: full loop of the boundary or crossed grid (better terrain), " +
                 "blades stopped. Its readings also feed the continuous map.",
                 "Pour mesurer tout le jardin en une fois : grand tour du contour ou quadrillage croisé (meilleur relief), " +
                 "lames arrêtées. Ses mesures alimentent aussi la carte continue."))
-            NavRow(tr("Prepare a survey route", "Préparer un parcours de relevé"), icon = Icons.Rounded.Route, enabled = state.robotMap.complete,
-                subtitle = if (state.robotMap.complete) tr("Zone choice on the map, preview, simulation", "Choix des zones sur la carte, aperçu, simulation") else tr("Load the robot map first", "Chargez d'abord la carte du robot"),
-                onClick = onDedicatedRoute)
+            NavRow(
+                tr("Prepare a survey route", "Préparer un parcours de relevé"), icon = Icons.Rounded.Route, enabled = state.robotMap.complete,
+                subtitle = if (state.robotMap.complete) tr("Zone choice on the map, preview, simulation", "Choix des zones sur la carte, aperçu, simulation")
+                else tr("Load the robot map first", "Chargez d'abord la carte du robot"),
+                onClick = onDedicatedRoute,
+            )
         }
     }
     if (historyOpen) SignalHistoryDialog(store, state.robotMap, mount, calibration,

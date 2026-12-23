@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -30,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,35 +69,6 @@ fun LubaCard(
     }
 }
 
-/**
- * Settings section: [LubaCard] with its title, optional subtitle and the standard spacing between
- * the header and the content. Every screen section goes through here.
- */
-@Composable
-fun LubaSection(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    padding: Dp = Dimens.Lg,
-    containerColor: Color = MammotionColors.Surface,
-    content: @Composable ColumnScope.() -> Unit = {},
-) {
-    LubaCard(modifier = modifier, padding = padding, containerColor = containerColor) {
-        SectionHeader(title, subtitle = subtitle)
-        Spacer(Modifier.height(Dimens.Sm))
-        content()
-    }
-}
-
-/** Section title, with an optional subtitle. */
-@Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
-    }
-}
-
 /** Small coloured status chip (connected, computing, alert…). */
 @Composable
 fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
@@ -120,27 +91,6 @@ fun StatTile(icon: ImageVector, value: String, label: String, modifier: Modifier
             Text(value, style = NumericStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(label, style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary, maxLines = 1)
         }
-    }
-}
-
-/** Mammotion-style setting row: icon, title, subtitle and trailing content. */
-@Composable
-fun SettingRow(
-    icon: ImageVector,
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(38.dp).background(MammotionColors.GreenSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = MammotionColors.GreenDeep, modifier = Modifier.size(20.dp))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
-        }
-        trailing?.invoke()
     }
 }
 
@@ -216,6 +166,7 @@ fun LubaDialog(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         content = content,
                     )
+                    LocalRobotStop.current?.let { stop -> EmergencyButton(stop, Modifier.fillMaxWidth(), label = "STOP") }
                     footer()
                 }
             }
@@ -262,11 +213,7 @@ fun LubaCheckRow(
     Surface(
         modifier = modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
         shape = MaterialTheme.shapes.small,
-        color = when {
-            !enabled -> MammotionColors.SurfaceMuted
-            checked -> MammotionColors.GreenSoft
-            else -> MammotionColors.SurfaceMuted
-        },
+        color = MammotionColors.SurfaceMuted,
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -347,8 +294,8 @@ fun SliderRow(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.Xs)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, modifier = Modifier.weight(1f).padding(end = Dimens.Sm), style = MaterialTheme.typography.bodyMedium, color = MammotionColors.TextSecondary)
-            // Value in blue, green slider: codes of the Mammotion "Task assignment" page.
-            Text(valueLabel, style = MaterialTheme.typography.titleSmall, color = MammotionColors.Value)
+            // Value in primary text: green is the only accent of the page (slider, selection).
+            Text(valueLabel, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"), color = MammotionColors.TextPrimary)
         }
         LubaSlider(value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, enabled = enabled)
     }
@@ -377,6 +324,12 @@ fun LubaProgress(progress: Float, modifier: Modifier = Modifier) =
         color = MammotionColors.Green, trackColor = MammotionColors.Outline,
         strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {})
 
+/**
+ * Global STOP offered by the dialogs while the robot may move (provided by the app shell, null at rest): a modal
+ * dialog covers the global STOP bar, and the charging station dialog stayed open while its route drove the robot.
+ */
+val LocalRobotStop = compositionLocalOf<(() -> Unit)?> { null }
+
 /** Emergency stop button: red background, explicit label, immediate action. */
 @Composable
 fun EmergencyButton(
@@ -392,15 +345,6 @@ fun EmergencyButton(
         Icon(Icons.Rounded.StopCircle, contentDescription = null, tint = Color.White)
         Spacer(Modifier.width(Dimens.Sm))
         Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White)
-    }
-}
-
-/** Legend entry: colour swatch followed by its label. */
-@Composable
-fun LegendSwatch(color: Color, label: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-        Box(Modifier.size(14.dp).background(color, RoundedCornerShape(4.dp)).border(1.dp, MammotionColors.TextTertiary, RoundedCornerShape(4.dp)))
-        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 

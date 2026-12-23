@@ -63,14 +63,25 @@ fun RelayPanel() {
         status.lastSentAt?.let { KeyValueRow(tr("Last sent", "Dernier envoi"), DateFormat.getTimeInstance().format(Date(it))) }
         if (status.running) {
             KeyValueRow(tr("Battery exemption", "Exemption batterie"), if (exempt) tr("active", "active") else tr("missing", "absente"))
-            if (!exempt) StatusNote(tr("Battery exemption missing: set it up before a test with the screen off.", "Exemption batterie absente : à configurer avant un essai écran éteint."), tone = NoteTone.WARNING)
+            if (!exempt) StatusNote(
+                tr(
+                    "Battery exemption missing: set it up before a test with the screen off.",
+                    "Exemption batterie absente : à configurer avant un essai écran éteint.",
+                ),
+                tone = NoteTone.WARNING,
+            )
         }
     }
     SettingsGroup(title = tr("Relay settings", "Réglages du relais")) {
         LubaTextField(url, { url = it }, tr("Home server", "Serveur maison"), enabled = !status.running, placeholder = "http://192.168.1.10:8765")
         LubaTextField(code, { code = it.filter { c -> c in '0'..'9' }.take(6) }, tr("Six-digit code", "Code à six chiffres"), enabled = !status.running,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-        InfoNote(tr("Same code on the server and its web page; address and code are saved automatically.", "Même code sur le serveur et sa page web ; adresse et code sont mémorisés automatiquement."))
+        InfoNote(
+            tr(
+                "Same code on the server and its web page; address and code are saved automatically.",
+                "Même code sur le serveur et sa page web ; adresse et code sont mémorisés automatiquement.",
+            ),
+        )
         InfoNote(tr("Connect the robot (Service → Bluetooth connection) and read its map. Bluetooth stays active with the screen off; local tests stop in the background.",
             "Connectez le robot (Service → Connexion Bluetooth) et lisez sa carte. Le Bluetooth reste actif écran éteint ; les essais locaux s’arrêtent en arrière-plan."))
         if (error.isNotBlank()) StatusNote(error, tone = NoteTone.DANGER)
@@ -85,8 +96,16 @@ fun RelayPanel() {
         if (status.running) SecondaryPillButton(tr("Stop the relay and Bluetooth", "Arrêter le relais et le Bluetooth"), toggle, Modifier.fillMaxWidth())
         else PrimaryPillButton(tr("Start the relay", "Démarrer le relais"), toggle, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-            TextAction(tr("Battery optimization", "Optimisation batterie"), { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }, Modifier.weight(1f))
-            TextAction(tr("Android settings", "Réglages Android"), { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }, Modifier.weight(1f))
+            TextAction(
+                tr("Battery optimization", "Optimisation batterie"),
+                { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
+                Modifier.weight(1f),
+            )
+            TextAction(
+                tr("Android settings", "Réglages Android"),
+                { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) },
+                Modifier.weight(1f),
+            )
         }
     }
 }

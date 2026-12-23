@@ -73,10 +73,21 @@ object CloudOwnedDevices {
         if (found.robots.isNotEmpty() || missing.isEmpty()) return found.status
         val reason = aliyunFailure?.let { tr("could not be reached ($it)", "n'a pas pu être joint ($it)") }
             ?: tr("does not list it", "ne le liste pas")
-        return if (missing.size == 1) tr("Your LUBA is on Mammotion's older cloud (Aliyun), which $reason; Bluetooth control still works. Export the diagnostics (Service → Logs → Export all) to report it.",
-            "Votre LUBA est sur l'ancien cloud Mammotion (Aliyun), qui $reason ; le contrôle Bluetooth fonctionne toujours. Exportez les diagnostics (Service → Journaux → Tout exporter) pour le signaler.")
-        else tr("${missing.size} robots of your account are on Mammotion's older cloud (Aliyun), which $reason; Bluetooth control still works. Export the diagnostics (Service → Logs → Export all) to report it.",
-            "${missing.size} robots de votre compte sont sur l'ancien cloud Mammotion (Aliyun), qui $reason ; le contrôle Bluetooth fonctionne toujours. Exportez les diagnostics (Service → Journaux → Tout exporter) pour le signaler.")
+        return if (missing.size == 1) {
+            tr(
+                "Your LUBA is on Mammotion's older cloud (Aliyun), which $reason; Bluetooth control still works. " +
+                    "Export the diagnostics (Service → Logs → Export all) to report it.",
+                "Votre LUBA est sur l'ancien cloud Mammotion (Aliyun), qui $reason ; le contrôle Bluetooth fonctionne toujours. " +
+                    "Exportez les diagnostics (Service → Journaux → Tout exporter) pour le signaler.",
+            )
+        } else {
+            tr(
+                "${missing.size} robots of your account are on Mammotion's older cloud (Aliyun), which $reason; Bluetooth control still works. " +
+                    "Export the diagnostics (Service → Logs → Export all) to report it.",
+                "${missing.size} robots de votre compte sont sur l'ancien cloud Mammotion (Aliyun), qui $reason ; le contrôle Bluetooth fonctionne toujours. " +
+                    "Exportez les diagnostics (Service → Journaux → Tout exporter) pour le signaler.",
+            )
+        }
     }
 
     /** Robots read on the older Aliyun cloud. */

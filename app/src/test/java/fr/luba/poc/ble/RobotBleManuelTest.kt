@@ -29,6 +29,21 @@ class RobotBleManuelTest {
 
     // ───── Joystick ─────
 
+    /** Audit of 2026-11-05: the joystick was accepted while a back-off drove the robot, their setpoints interleaved. */
+    @Test fun `joystick refused while a back-off drives the robot`() {
+        bench.connect()
+        listOf<(RobotUi) -> RobotUi>({ it.copy(backOffPending = true) }, { it.copy(unlockPending = true) }).forEach { backing ->
+            bench.ble.update(backing)
+            bench.ble.beginManualGesture()
+            val since = bench.now
+            assertFalse(bench.ble.manualInput(300, 0))
+            assertTrue(bench.state.manualStatus, bench.state.manualStatus.contains("Terminer la mission ou l'essai en cours"))
+            bench.advance(500)
+            assertTrue(bench.labelsSince(since).none { it.startsWith("move") })
+            bench.ble.update { it.copy(backOffPending = false, unlockPending = false) }
+        }
+    }
+
     @Test fun `joystick, forward motion capped at 5 Hz then stop on release`() {
         bench.connect()
         assertFalse("New press required", bench.ble.manualInput(300, 0))

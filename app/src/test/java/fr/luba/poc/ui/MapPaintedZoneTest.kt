@@ -77,7 +77,7 @@ class MapPaintedZoneTest {
         compose.waitUntil(30_000) { compose.onAllNodesWithText("1 zone peinte", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Suivant").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("1. Zone peinte 1", substring = true).assertExists()
+        compose.onNodeWithText("1.\u00A0Zone peinte 1", substring = true).assertExists()
         compose.onNodeWithText("Aperçu du trajet").performClick()
         compose.awaitCurrentRoute { preview }
         val planned = requireNotNull(preview) { "no preview" }

@@ -66,7 +66,7 @@ class SweepBarProbeTest {
                 }
             }
         }
-        file.parentFile.mkdirs(); file.writeText(out.append("</svg>").toString())
+        file.parentFile?.mkdirs(); file.writeText(out.append("</svg>").toString())
     }
 }
 /** Order measurements of a prepared route: cells started while a cell of the same orientation remained entirely

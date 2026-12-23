@@ -24,9 +24,11 @@ SHOTS = {
     "01_overview.png": "ui=0",
     "02_enclosure_docked.png": "detail=5&ui=0",
     "03_exploded_view.png": "mode=boitier&explode=1&notes=1&ui=0",
-    "04_side_docked.png": "detail=1&ui=0",
+    "04_wireless_charging.png": "detail=2&ui=0",
     "05_side_approach.png": "pos=300&ghost=1&view=side&ui=0",
-    "06_sealing_detail.png": "detail=0&ui=0",
+    "06_seal_detail.png": "detail=0&ui=0",
+    "07_snap_arm.png": "detail=1&ui=0",
+    "08_wiring.png": "detail=3&ui=0",
 }
 
 CANDIDATES = [

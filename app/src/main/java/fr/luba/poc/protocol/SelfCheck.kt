@@ -79,12 +79,18 @@ object SelfCheck {
 
     /** Displayed refusal reason, with the raw value and what to do when known. */
     fun refusal(value: Long?): String = when (value) {
-        LOCKED -> tr("Robot locked after STOP (self-check 11): tap \"Unlock\" on the map, or Grass then Start on the robot", "Robot verrouillé après STOP (self-check 11) : toucher « Déverrouiller » sur la carte, ou sur le robot Grass puis Start")
+        LOCKED -> tr(
+            "Robot locked after STOP (self-check 11): tap \"Unlock\" on the map, or Grass then Start on the robot",
+            "Robot verrouillé après STOP (self-check 11) : toucher « Déverrouiller » sur la carte, ou sur le robot Grass puis Start",
+        )
         FORBIDDEN_TIME -> tr("Outside the time slot set in the Mammotion app (self-check 23): the robot refuses to work " +
             "until the end of that slot; turn it off in the Mammotion app and use the DumbyLuba working hours",
             "Hors de la plage horaire réglée dans l'app Mammotion (self-check 23) : le robot refuse de travailler " +
             "jusqu'à la fin de cette plage ; la désactiver dans l'app Mammotion et utiliser celle de DumbyLuba")
-        CollisionLatch.VALUE -> tr("Collision lock after a contact (self-check 25): tap \"Unlock\" on the map (30 cm back-off, blades OFF), or free the robot then STOP and Start", "Verrou de collision après un contact (self-check 25) : toucher « Déverrouiller » sur la carte (recul de 30 cm, lames OFF), ou dégager le robot puis STOP et Start")
+        CollisionLatch.VALUE -> tr(
+            "Collision lock after a contact (self-check 25): tap \"Unlock\" on the map (30 cm back-off, blades OFF), ",
+            "Verrou de collision après un contact (self-check 25) : toucher « Déverrouiller » sur la carte (recul de 30 cm, lames OFF), ",
+        ) + tr("or free the robot then STOP and Start", "ou dégager le robot puis STOP et Start")
         null -> tr("Protection / self-check unknown (no telemetry)", "Protection / self-check inconnu (télémétrie absente)")
         in POSITIONING -> tr("Positioning not available: ${name(value)} (self-check $value). Nothing to unlock: the robot " +
             "refuses to work until its positioning comes back; wait, or drive it under open sky with the joystick (blades OFF)",

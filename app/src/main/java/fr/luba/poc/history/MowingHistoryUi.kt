@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,27 +43,32 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Report and history labels, in the interface language (dates and numbers formatted in that language too). */
+/**
+ * Report and history labels, in the interface language (dates and numbers formatted in that language too). A no-break
+ * space ties each figure to its unit ("1 h 05", "43 %"): a wrapped line never starts with a lone "%" or "min".
+ */
 object MowingText {
     /** Locale of dates: French on a French device, English otherwise. */
     internal val locale: Locale get() = if (I18n.french) Locale.FRANCE else Locale.ENGLISH
     fun duration(seconds: Double): String {
         val minutes = Math.round(seconds / 60).toInt()
-        return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(minutes % 60)}"
+        return if (minutes < 60) "$minutes\u00A0min" else "${minutes / 60}\u00A0h\u00A0${"%02d".format(minutes % 60)}"
     }
     fun date(epochMs: Long): String = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", locale)
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMs))
     fun hour(epochMs: Long): String = DateTimeFormatter.ofPattern("HH:mm", locale)
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMs))
-    fun percent(value: Double) = "${Math.round(value)} %"
-    fun minutes(value: Double) = "${Math.round(value)} min"
+    fun percent(value: Double) = "${Math.round(value)}\u00A0%"
+    fun minutes(value: Double) = "${Math.round(value)}\u00A0min"
     fun factor(value: Double) = "×" + MowingForecaster.num(value, 2)
     fun zones(record: MowingRecord) = record.zoneNames.joinToString(", ").ifBlank { tr("Unnamed zones", "Zones sans nom") }
     /** Summary line of the history: actual duration, deviation from the estimate, recharges. */
     fun summary(record: MowingRecord): String {
         val c = MowingComparison.of(record)
-        val delta = c.durationDelta?.let { d -> " (%s%d %%)".format(if (d >= 0) "+" else "−", Math.round(Math.abs(d) * 100)) } ?: ""
-        val progress = if (record.outcome == MowingOutcome.INTERRUPTED) " · ${percent(record.progress * 100)} ${if (record.kind == TaskKind.MOW) tr("mowed", "tondus") else tr("covered", "parcourus")}" else ""
+        val delta = c.durationDelta?.let { d -> " (%s%d\u00A0%%)".format(if (d >= 0) "+" else "−", Math.round(Math.abs(d) * 100)) } ?: ""
+        val pct = percent(record.progress * 100)
+        val unitLabel = if (record.kind == TaskKind.MOW) tr("mowed", "tondus") else tr("covered", "parcourus")
+        val progress = if (record.outcome == MowingOutcome.INTERRUPTED) " · $pct $unitLabel" else ""
         return tr("${duration(c.actualSeconds)}$delta · ${record.recharges} recharge${if (record.recharges != 1) "s" else ""}$progress",
             "${duration(c.actualSeconds)}$delta · ${record.recharges} recharge${if (record.recharges > 1) "s" else ""}$progress")
     }
@@ -106,33 +111,76 @@ internal fun MowingReportContent(record: MowingRecord, c: MowingComparison, cali
         KeyValueRow("Zones", MowingText.zones(record))
         KeyValueRow(tr("Start", "Début"), MowingText.date(record.startedAt))
         record.endedAt?.let { KeyValueRow(tr("End", "Fin"), MowingText.date(it)) }
-        KeyValueRow(tr("Area", "Surface"), "${MowingForecaster.num(record.areaM2, 0)} m²${if (partial) tr(" · ${MowingText.percent(record.progress * 100)} mowed", " · ${MowingText.percent(record.progress * 100)} tondus") else ""}")
+        val partialSuffix = if (partial) {
+            val pct = MowingText.percent(record.progress * 100)
+            tr(" · $pct mowed", " · $pct tondus")
+        } else {
+            ""
+        }
+        KeyValueRow(tr("Area", "Surface"), "${MowingForecaster.num(record.areaM2, 0)} m²$partialSuffix")
         KeyValueRow(tr("Cutting covered", "Coupe parcourue"), "${MowingForecaster.num(record.doneMeters, 0)} / ${MowingForecaster.num(record.cuttingMeters, 0)} m")
         KeyValueRow(tr("Settings", "Réglages"), "${record.mode} · ${record.heightMm} mm · ${MowingForecaster.num(record.speedMps, 2)} m/s")
-        if (record.obstacles > 0 || record.resumes > 0) KeyValueRow("Incidents",
-            listOfNotNull(record.obstacles.takeIf { it > 0 }?.let { tr("$it obstacle${if (it > 1) "s" else ""} bypassed", "$it obstacle${if (it > 1) "s" else ""} contourné${if (it > 1) "s" else ""}") },
-                record.resumes.takeIf { it > 0 }?.let { tr("$it resume${if (it > 1) "s" else ""}", "$it reprise${if (it > 1) "s" else ""}") }).joinToString(" · "))
+        if (record.obstacles > 0 || record.resumes > 0) {
+            val obstaclesText = record.obstacles.takeIf { it > 0 }?.let {
+                val s = if (it > 1) "s" else ""
+                tr("$it obstacle$s bypassed", "$it obstacle$s contourné$s")
+            }
+            val resumesText = record.resumes.takeIf { it > 0 }?.let {
+                val s = if (it > 1) "s" else ""
+                tr("$it resume$s", "$it reprise$s")
+            }
+            KeyValueRow("Incidents", listOfNotNull(obstaclesText, resumesText).joinToString(" · "))
+        }
     }
     SettingsGroup(title = if (partial) tr("Duration (part mowed)", "Durée (part tondue)") else tr("Duration", "Durée")) {
-        KeyValueRow(tr("Estimated", "Estimée"), "≈ ${MowingText.duration(c.expectedSeconds)}${if (partial) tr(" of ≈ ${MowingText.duration(record.forecast.totalSeconds)}", " sur ≈ ${MowingText.duration(record.forecast.totalSeconds)}") else ""}")
+        val totalPlan = MowingText.duration(record.forecast.totalSeconds)
+        val estSuffix = if (partial) tr(" of ≈ $totalPlan", " sur ≈ $totalPlan") else ""
+        KeyValueRow(tr("Estimated", "Estimée"), "≈ ${MowingText.duration(c.expectedSeconds)}$estSuffix")
         KeyValueRow(tr("Actual", "Réelle"), MowingText.duration(c.actualSeconds), valueColor = verdictColor(c.durationDelta))
         KeyValueRow(tr("of which mowing and travel", "dont tonte et trajets"), MowingText.duration(record.totals.activeSeconds))
         KeyValueRow(tr("of which recharging", "dont recharge"), MowingText.duration(record.totals.chargingSeconds))
         Text(c.durationVerdict, style = MaterialTheme.typography.labelLarge, color = verdictColor(c.durationDelta))
     }
     SettingsGroup(title = "Recharges") {
-        KeyValueRow(tr("Estimated", "Estimées"), "≈ ${c.expectedRecharges}${if (partial && record.forecast.recharges != c.expectedRecharges) tr(" of ≈ ${record.forecast.recharges}", " sur ≈ ${record.forecast.recharges}") else ""}")
+        val rechSuffix = if (partial && record.forecast.recharges != c.expectedRecharges) {
+            tr(" of ≈ ${record.forecast.recharges}", " sur ≈ ${record.forecast.recharges}")
+        } else {
+            ""
+        }
+        KeyValueRow(tr("Estimated", "Estimées"), "≈ ${c.expectedRecharges}$rechSuffix")
         KeyValueRow(tr("Actual", "Réelles"), "${c.actualRecharges}", valueColor = verdictColor(if (c.rechargeDelta == 0) 0.0 else 1.0))
         Text(c.rechargeVerdict, style = MaterialTheme.typography.labelLarge, color = verdictColor(if (c.rechargeDelta == 0) 0.0 else 1.0))
     }
     SettingsGroup(title = tr("Battery and pace", "Batterie et rythme")) {
         KeyValueRow(tr("Battery", "Batterie"), "${record.batteryStart?.let { "$it %" } ?: "—"} → ${record.batteryEnd?.let { "$it %" } ?: "—"}")
         KeyValueRow(tr("Consumed · recharged", "Consommée · rechargée"), "${MowingText.percent(record.totals.batteryUsed)} · ${MowingText.percent(record.totals.batteryCharged)}")
-        KeyValueRow(tr("Duration / theoretical run", "Durée / parcours théorique"), c.observedTimeFactor?.let { tr("${MowingText.factor(it)} (planned ${MowingText.factor(record.forecast.timeFactor)})", "${MowingText.factor(it)} (prévu ${MowingText.factor(record.forecast.timeFactor)})") } ?: tr("not enough data", "mesure insuffisante"))
-        KeyValueRow(tr("Observed runtime", "Autonomie observée"), c.observedAutonomyMinutes?.let { tr("${MowingText.minutes(it)} (planned ${MowingText.minutes(record.forecast.autonomyMinutes)})", "${MowingText.minutes(it)} (prévu ${MowingText.minutes(record.forecast.autonomyMinutes)})") } ?: tr("not enough data", "mesure insuffisante"))
-        KeyValueRow("Recharge 0 → 100 %", c.observedChargeMinutes?.let { tr("${MowingText.minutes(it)} (planned ${MowingText.minutes(record.forecast.chargeMinutes)})", "${MowingText.minutes(it)} (prévu ${MowingText.minutes(record.forecast.chargeMinutes)})") } ?: tr("not enough data", "mesure insuffisante"))
-        InfoNote(tr("Duration / theoretical run: time off charge divided by the route distance at the set speed. It includes pivots, links, returns to base and slowdowns.",
-            "Durée / parcours théorique : temps hors charge divisé par la distance du trajet à la vitesse réglée. Il inclut pivots, raccords, retours à la base et ralentissements."))
+        val factorText = c.observedTimeFactor?.let {
+            val obs = MowingText.factor(it)
+            val plan = MowingText.factor(record.forecast.timeFactor)
+            tr("$obs (planned $plan)", "$obs (prévu $plan)")
+        } ?: tr("not enough data", "mesure insuffisante")
+        KeyValueRow(tr("Duration / theoretical run", "Durée / parcours théorique"), factorText)
+        val autonomyText = c.observedAutonomyMinutes?.let {
+            val obs = MowingText.minutes(it)
+            val plan = MowingText.minutes(record.forecast.autonomyMinutes)
+            tr("$obs (planned $plan)", "$obs (prévu $plan)")
+        } ?: tr("not enough data", "mesure insuffisante")
+        KeyValueRow(tr("Observed runtime", "Autonomie observée"), autonomyText)
+        val chargeText = c.observedChargeMinutes?.let {
+            val obs = MowingText.minutes(it)
+            val plan = MowingText.minutes(record.forecast.chargeMinutes)
+            tr("$obs (planned $plan)", "$obs (prévu $plan)")
+        } ?: tr("not enough data", "mesure insuffisante")
+        KeyValueRow("Recharge 0 → 100 %", chargeText)
+        InfoNote(
+            tr(
+                "Duration / theoretical run: time off charge divided by the route distance at the set speed. ",
+                "Durée / parcours théorique : temps hors charge divisé par la distance du trajet à la vitesse réglée. ",
+            ) + tr(
+                "It includes pivots, links, returns to base and slowdowns.",
+                "Il inclut pivots, raccords, retours à la base et ralentissements.",
+            ),
+        )
     }
     CalibrationGroup(calibration, if (record.excluded) tr("This mowing is excluded from estimates.", "Cette tonte est écartée des estimations.") else null)
 }
@@ -209,8 +257,15 @@ internal fun FinishingOfferGroup(offer: FinishingOffer, onFinishing: ((Finishing
     SettingsGroup(title = tr("Finishing", "Finition")) {
         KeyValueRow(tr("Left unmowed", "Reste à tondre"), tr("${CoverageText.area(offer.areaM2)} in ${offer.count} gap${if (offer.count > 1) "s" else ""}",
             "${CoverageText.area(offer.areaM2)} en ${offer.count} manque${if (offer.count > 1) "s" else ""}"))
-        InfoNote(tr("A short route mows only these gaps, with a lap on their edges, instead of mowing the zones again. Prepared and started from Service → Finishing the gaps, with the same checks as a mowing.",
-            "Un trajet court ne tond que ces manques, avec un tour sur leurs bords, au lieu de retondre les zones. Préparé et lancé depuis Service → Finition des manques, avec les mêmes contrôles qu'une tonte."))
+        InfoNote(
+            tr(
+                "A short route mows only these gaps, with a lap on their edges, instead of mowing the zones again. ",
+                "Un trajet court ne tond que ces manques, avec un tour sur leurs bords, au lieu de retondre les zones. ",
+            ) + tr(
+                "Prepared and started from Service → Finishing the gaps, with the same checks as a mowing.",
+                "Préparé et lancé depuis Service → Finition des manques, avec les mêmes contrôles qu'une tonte.",
+            ),
+        )
         if (onFinishing != null) PrimaryPillButton(tr("Prepare the finishing", "Préparer la finition"), { onFinishing(offer) }, Modifier.fillMaxWidth())
         else InfoNote(tr("Connect the robot of this mowing with its complete map to prepare the finishing.",
             "Connectez le robot de cette tonte avec sa carte complète pour préparer la finition."))
@@ -313,7 +368,7 @@ fun MowingHistoryPage(history: List<MowingRecord>, current: MowingRecord?, robot
         }
         CalibrationGroup(calibration)
         if (loadTrack != null && mowings.size >= 2) SettingsGroup {
-            if (!picking) NavRow(tr("Compare two mowings", "Comparer deux tontes"), icon = Icons.Rounded.CompareArrows,
+            if (!picking) NavRow(tr("Compare two mowings", "Comparer deux tontes"), icon = Icons.AutoMirrored.Rounded.CompareArrows,
                 subtitle = tr("Score, coverage, duration and recharges side by side", "Score, couverture, durée et recharges côte à côte")) { picking = true; picked = emptyList() }
             else {
                 StatusNote(if (picked.isEmpty()) tr("Choose the first mowing", "Choisir la première tonte") else tr("Choose the second mowing", "Choisir la deuxième tonte"))
@@ -338,7 +393,15 @@ fun MowingHistoryPage(history: List<MowingRecord>, current: MowingRecord?, robot
 @Composable
 fun MowingHistoryRow(history: List<MowingRecord>, onClick: () -> Unit) {
     val last = history.firstOrNull { it.finished }
-    NavRow(tr("Task history", "Historique des tâches"), icon = Icons.Rounded.History,
-        subtitle = last?.let { tr("Last: ${it.kind.label.lowercase()} · ${MowingText.date(it.startedAt)}", "Dernière : ${it.kind.label.lowercase()} · ${MowingText.date(it.startedAt)}") }
-            ?: tr("Reports and actual routes", "Rapports et trajets réels"), onClick = onClick)
+    NavRow(
+        tr("Task history", "Historique des tâches"),
+        icon = Icons.Rounded.History,
+        subtitle = last?.let {
+            tr(
+                "Last: ${it.kind.label.lowercase()} · ${MowingText.date(it.startedAt)}",
+                "Dernière : ${it.kind.label.lowercase()} · ${MowingText.date(it.startedAt)}",
+            )
+        } ?: tr("Reports and actual routes", "Rapports et trajets réels"),
+        onClick = onClick,
+    )
 }

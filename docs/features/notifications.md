@@ -87,6 +87,7 @@ The ⚙ button opens **Settings** (back arrow to the list):
 
 - **Permission**: status ("Local alerts enabled", "Notifications allowed, some levels turned off" or "Notifications
   blocked"), **Allow notifications** button (Android 13+ permission request) or **Android settings** once allowed.
+  After two refusals Android no longer shows the request: the button then opens the app's notification settings.
 - **Alert levels**: Critical, Warning and Info, each marked On or Off, with a hint (Critical: "Robot stuck, lifted,
   link lost · sound and banner"; Warning: "Battery, obstacle, rain · sound"; Info: "Mowing finished, link restored ·
   silent"); a row opens the matching Android channel directly (sound, banner, lock screen). The status is read again

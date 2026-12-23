@@ -42,7 +42,9 @@ fun AccountScreen(model: CloudViewModel, state: CloudUi, onOpenMap: () -> Unit =
                 Icon(if (state.connected) Icons.Rounded.CloudQueue else Icons.Rounded.CloudOff, contentDescription = null,
                     tint = if (state.connected) MammotionColors.Green else MammotionColors.TextTertiary, modifier = Modifier.size(28.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (state.connected) state.accountEmail.ifBlank { tr("Account connected", "Compte connecté") } else tr("Not connected", "Non connecté"), style = MaterialTheme.typography.titleMedium)
+                    val title = if (state.connected) state.accountEmail.ifBlank { tr("Account connected", "Compte connecté") }
+                    else tr("Not connected", "Non connecté")
+                    Text(title, style = MaterialTheme.typography.titleMedium)
                     if (!state.status.equals(tr("Account not connected", "Compte non connecté"), ignoreCase = true))
                         Text(state.status, style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
                 }
@@ -71,7 +73,7 @@ fun AccountScreen(model: CloudViewModel, state: CloudUi, onOpenMap: () -> Unit =
                 SecondaryPillButton(tr("Refresh the list", "Actualiser la liste"), model::refresh, Modifier.fillMaxWidth(), enabled = !state.busy, icon = Icons.Rounded.Refresh)
             }
             // Full account read on opening (state, maintenance, history, firmware).
-            LaunchedEffect(Unit) { model.refreshAccount() }
+            LaunchedEffect(Unit) { model.openAccount() }
             if (state.selected != null) AccountRobotPanel(state, model::refreshAccount, onStartFirmwareUpdate = model::startFirmwareUpdate,
                 onFollowFirmwareUpdate = model::followFirmwareUpdate, onStopFirmwareFollow = model::stopFirmwareFollow,
                 onFirmwareOffersChange = model::setFirmwareOffers)
@@ -80,7 +82,16 @@ fun AccountScreen(model: CloudViewModel, state: CloudUi, onOpenMap: () -> Unit =
                 if (state.accountSaved) ForgetAction(state.busy) { model.forgetAccount(); email = ""; password = "" }
             }
         }
-        InfoNote(tr("The account is used to read the map, state, maintenance, positioning, versions and mowing history. The only possible actions, on request: the native return to base (Charging station, without Bluetooth) and the firmware update. No mowing, blade activation or setting goes through the cloud.", "Le compte sert à lire la carte, l’état, l’entretien, le positionnement, les versions et l’historique des tontes. Seules actions possibles, sur demande : le retour natif à la base (Station de charge, sans Bluetooth) et la mise à jour du firmware. Aucune tonte, activation des lames ni aucun réglage ne passe par le cloud."))
+        InfoNote(
+            tr(
+                "The account is used to read the map, state, maintenance, positioning, versions and mowing history. " +
+                    "The only possible actions, on request: the native return to base (Charging station, without Bluetooth) " +
+                    "and the firmware update. No mowing, blade activation or setting goes through the cloud.",
+                "Le compte sert à lire la carte, l’état, l’entretien, le positionnement, les versions et l’historique des tontes. " +
+                    "Seules actions possibles, sur demande : le retour natif à la base (Station de charge, sans Bluetooth) " +
+                    "et la mise à jour du firmware. Aucune tonte, activation des lames ni aucun réglage ne passe par le cloud.",
+            ),
+        )
         if (state.events.isNotEmpty()) SettingsGroup(title = tr("Account log", "Journal du compte")) {
             LogLines(state.events.takeLast(15).reversed())
         }

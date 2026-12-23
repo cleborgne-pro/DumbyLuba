@@ -3,7 +3,6 @@ package fr.luba.poc.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -93,7 +92,4 @@ class MapSideBarOverlapTest {
             assertEquals("$label covered by $covering", emptyList<String>(), covering)
         }
     }
-
-    private fun Rect.overlaps(other: Rect) = width > 0 && height > 0 &&
-        left < other.right && other.left < right && top < other.bottom && other.top < bottom
 }

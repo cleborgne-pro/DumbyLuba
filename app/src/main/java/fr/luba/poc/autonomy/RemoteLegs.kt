@@ -7,9 +7,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.locationtech.jts.geom.Geometry
@@ -135,7 +135,14 @@ class RemoteLegs(private val transport: LegTransport, private val uploadTimeoutM
             }
             check(transport.send(LegFrames.BLOB_END, LegFrames.blobEnd(id, data))) { tr("Gateway unreachable", "Passerelle injoignable") }
             val refusal = try { withTimeout(uploadTimeoutMs) { waiter.await() } }
-                catch (_: TimeoutCancellationException) { error(tr("The gateway did not confirm receipt of the route (${data.size / 1024} KB)", "La passerelle n'a pas confirmé la réception du trajet (${data.size / 1024} Ko)")) }
+            catch (_: TimeoutCancellationException) {
+                error(
+                    tr(
+                        "The gateway did not confirm receipt of the route (${data.size / 1024} KB)",
+                        "La passerelle n'a pas confirmé la réception du trajet (${data.size / 1024} Ko)",
+                    ),
+                )
+            }
             check(refusal == null) { tr("Upload refused by the gateway: $refusal", "Envoi refusé par la passerelle : $refusal") }
             return id
         } finally { waiters.remove(id) }
@@ -145,7 +152,12 @@ class RemoteLegs(private val transport: LegTransport, private val uploadTimeoutM
     fun start(spec: LegSpec, callbacks: Callbacks): Leg {
         check(current == null) { tr("A route is already being tracked by the gateway", "Un suivi est déjà confié à la passerelle") }
         val encoded = spec.encode()
-        check(encoded.size <= LegFrames.MAX_PAYLOAD) { tr("Route tracking too large for one frame (${spec.obstacles.size} obstacles)", "Suivi trop volumineux pour une trame (${spec.obstacles.size} obstacles)") }
+        check(encoded.size <= LegFrames.MAX_PAYLOAD) {
+            tr(
+                "Route tracking too large for one frame (${spec.obstacles.size} obstacles)",
+                "Suivi trop volumineux pour une trame (${spec.obstacles.size} obstacles)",
+            )
+        }
         val leg = Leg(spec, callbacks)
         current = leg
         if (!transport.send(LegFrames.LEG_START, encoded)) {
@@ -192,7 +204,10 @@ class RemoteLegs(private val transport: LegTransport, private val uploadTimeoutM
                 LegFrames.LEG_STATE -> state(LegFrames.parseLegState(payload), leg)
             }
         } catch (error: Exception) {
-            current?.result?.completeExceptionally(IllegalStateException(tr("Unreadable tracking frame: ${error.message ?: error.javaClass.simpleName}", "Trame de suivi illisible : ${error.message ?: error.javaClass.simpleName}")))
+            val detail = error.message ?: error.javaClass.simpleName
+            current?.result?.completeExceptionally(
+                IllegalStateException(tr("Unreadable tracking frame: $detail", "Trame de suivi illisible : $detail")),
+            )
         }
         return true
     }
@@ -218,7 +233,12 @@ class RemoteLegs(private val transport: LegTransport, private val uploadTimeoutM
      * (test of 2026-10-15, 16:15:10: return to base never started) or gateway restarted. The robot is stopped by the
      * gateway; the pilot can resume the route from the real pose.
      */
-    class LostLeg(val legId: Int) : IllegalStateException(tr("Route tracking lost: the gateway no longer knows tracking $legId (Wi-Fi cut or restart)", "Suivi perdu : la passerelle n'a plus trace du suivi $legId (coupure Wi-Fi ou redémarrage)"))
+    class LostLeg(val legId: Int) : IllegalStateException(
+        tr(
+            "Route tracking lost: the gateway no longer knows tracking $legId (Wi-Fi cut or restart)",
+            "Suivi perdu : la passerelle n'a plus trace du suivi $legId (coupure Wi-Fi ou redémarrage)",
+        ),
+    )
 
     private companion object { const val KEPT = 4 }
 }

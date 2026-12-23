@@ -32,11 +32,15 @@ you drive the robot remotely while watching what it sees.
 **Moving and resizing the thumbnail** (the map thumbnail and the "Robot camera" thumbnail on other screens):
 dragging the thumbnail moves it; dragging the handle in its corner (bottom left on the map, top right elsewhere) or
 pinching with two fingers enlarges or shrinks it, at a 16:9 ratio. A double tap on the handle restores its original
-position and size. Position and size are saved per thumbnail and stay within the screen (folding, rotation). A
-single tap on the thumbnail keeps its usual effect (restarting a failed stream).
+position and size. The window is measured at its own width and overflows its original margins on the side opposite its
+anchor corner, so it can be dragged and enlarged all the way to every edge of the screen (including the left edge on
+the map). Position and size are saved per thumbnail and stay within the screen (folding, rotation). A single tap on
+the thumbnail keeps its usual effect (restarting a failed stream).
 
-Video goes through the cloud and Agora, never over Bluetooth. Activation commands go over Bluetooth or the gateway
-if the robot is connected, otherwise through the cloud. On 4G, video counts against the Mammotion data quota.
+Video goes through the cloud and Agora, never over Bluetooth. Activation commands (`vi_switch`, `refresh_fpv`) go over
+Bluetooth or the gateway if the robot is connected, otherwise through the cloud. Through the gateway, they move nothing
+and share the 5 s keep-alive timeout (dropped if lost in a Wi-Fi outage), so a Wi-Fi delay never stops a mowing; a
+direct Bluetooth link keeps the strict 1.5 s. On 4G, video counts against the Mammotion data quota.
 
 ## Obstacle photo after a contact
 

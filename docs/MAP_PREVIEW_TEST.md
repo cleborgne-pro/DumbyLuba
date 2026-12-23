@@ -9,7 +9,7 @@
 > | Then (0.3.0 – 0.4.x) | Now |
 > |---|---|
 > | **Account** tab, **Connect my account**, **Read the map of Luba-…** | Me → **Mammotion account** → **Sign in**, then **Read the map** |
-> | **Map & route**, source **Cloud** / **BLE** | the map (Device tab → map thumbnail), **Map** button → *Map source*: **Read the robot map**, **Mammotion account map**, **Try the demo** |
+> | **Map & route**, source **Cloud** / **BLE** | the map (Robot tab → map thumbnail), **Map** button → *Map source*: **Read the robot map**, **Mammotion account map**, **Try the demo** |
 > | **COMPUTE ROUTE**, **Route settings** | **Mow** → zones in mowing order → **Next** → **Task settings** → **Route preview** |
 > | **Lines** mode | **Zigzag** (also **Optimized** and **Checkerboard**) |
 > | **Outer borders and no-go zones** | *Advanced* settings: **Perimeter loops** and **Loops around no-go zones** (0 to 4) |

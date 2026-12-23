@@ -197,8 +197,12 @@ object BorderFollow {
                 obstacles: List<LocalObstacle>, speedMps: Double, checkpoint: () -> Unit = {}, progress: (String) -> Unit = {}): BorderMission {
         require(map.complete && !map.source.contains("DÉMONSTRATION", true)) { tr("A complete real map is required", "Carte réelle complète obligatoire") }
         requireNotNull(base.entryHeadingDegrees) { tr("Base axis unknown: observe the robot while charging", "Axe de la base inconnu : observer le robot en charge") }
-        require(offsetM.isFinite() && offsetM in 0.0..MAX_OFFSET_M) { tr("Offset outside the 0–${(MAX_OFFSET_M * 100).toInt()} cm range", "Retrait hors plage 0–${(MAX_OFFSET_M * 100).toInt()} cm") }
-        val choice = requireNotNull(choices(map).firstOrNull { it.shape.id == shapeId }) { tr("Border not on the map: choose another one", "Bordure absente de la carte : choisissez-en une autre") }
+        require(offsetM.isFinite() && offsetM in 0.0..MAX_OFFSET_M) {
+            tr("Offset outside the 0–${(MAX_OFFSET_M * 100).toInt()} cm range", "Retrait hors plage 0–${(MAX_OFFSET_M * 100).toInt()} cm")
+        }
+        val choice = requireNotNull(choices(map).firstOrNull { it.shape.id == shapeId }) {
+            tr("Border not on the map: choose another one", "Bordure absente de la carte : choisissez-en une autre")
+        }
         // Loop reserves identical to navigation: margin adjusted near the docking corridor.
         val fitted = DockClearance.fit(obstacles, base)
         val routes = RoutePlanning.mission(map, fitted, accesses, base)

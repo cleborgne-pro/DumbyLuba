@@ -123,7 +123,9 @@ object SvgOutline {
 
     /** Bounding box of the control points, when the SVG gives no frame at all. */
     private fun contentBox(shapes: List<RawShape>): ViewBox? {
-        val pts = shapes.flatMap { s -> s.paths.flatMap { p -> listOf(p.start) + p.segments.flatMap { seg -> if (seg is Cubic) listOf(seg.c1, seg.c2, seg.to) else listOf(seg.to) } } }
+        val pts = shapes.flatMap { s ->
+            s.paths.flatMap { p -> listOf(p.start) + p.segments.flatMap { seg -> if (seg is Cubic) listOf(seg.c1, seg.c2, seg.to) else listOf(seg.to) } }
+        }
         if (pts.isEmpty()) return null
         val minX = pts.minOf { it.x }; val maxX = pts.maxOf { it.x }; val minY = pts.minOf { it.y }; val maxY = pts.maxOf { it.y }
         val w = maxX - minX; val h = maxY - minY

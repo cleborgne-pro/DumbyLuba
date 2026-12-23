@@ -57,7 +57,9 @@ class RelayService : Service() {
             val config = RelayConfig.read(this)
             config.validate()
             robot.background(keepConnection = true)
-            wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DumbyLuba:relay").apply { setReferenceCounted(false); acquire(10 * 60 * 1000L) }
+            wake = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DumbyLuba:relay")
+                .apply { setReferenceCounted(false); acquire(10 * 60 * 1000L) }
             @Suppress("DEPRECATION")
             val lock = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "DumbyLuba:relay")
             wifi = lock.apply { acquire() }

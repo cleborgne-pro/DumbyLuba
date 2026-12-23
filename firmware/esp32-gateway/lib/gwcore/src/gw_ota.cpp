@@ -31,6 +31,16 @@ bool NonceBook::consume(const std::string &nonce, uint32_t nowMs) {
   return same && fresh;
 }
 
+ProofCheck ProofGate::check(const std::string &nonce, const std::string &expected, const std::string &auth, uint32_t nowMs) {
+  if (wrong_.blocked(nowMs)) return ProofCheck::TOO_MANY_WRONG;
+  if (!nonces_.consume(nonce, nowMs)) return ProofCheck::BAD_NONCE;
+  if (!sameHex(expected, auth)) {
+    wrong_.failed(nowMs);
+    return ProofCheck::WRONG_CODE;
+  }
+  return ProofCheck::ACCEPTED;
+}
+
 bool sameHex(const std::string &a, const std::string &b) {
   if (a.size() != b.size()) return false;
   unsigned diff = 0;

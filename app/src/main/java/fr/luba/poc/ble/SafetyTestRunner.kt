@@ -1,18 +1,12 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
-import android.annotation.SuppressLint
-import android.bluetooth.*
-import android.bluetooth.le.*
 import android.os.SystemClock
-import androidx.core.content.edit
 import androidx.lifecycle.viewModelScope
 import fr.luba.poc.Clock
 import fr.luba.poc.alerts.*
 import fr.luba.poc.diagnostics.*
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.*
 import fr.luba.poc.obstacles.*
 import fr.luba.poc.protocol.*
 import fr.luba.poc.simulation.*
@@ -31,20 +25,10 @@ import kotlinx.coroutines.launch
  * Extracted from [RobotBle] by delegation: the host keeps the shared link and state, this class owns its own
  * state; the forwarders below list what it still reads from the host.
  */
-@SuppressLint("MissingPermission")
 internal class SafetyTestRunner(private val host: RobotBle) {
     // Host members used here (forwarders keep the moved code unchanged).
     private fun update(block: (RobotUi) -> RobotUi) = host.update(block)
     private fun event(kind: String, text: String, fields: Map<String, Any?> = emptyMap()) = host.event(kind, text, fields)
-    private var bladeMayBeOn
-        get() = host.bladeMayBeOn
-        set(value) { host.bladeMayBeOn = value }
-    private var bladeOffPending
-        get() = host.bladeOffPending
-        set(value) { host.bladeOffPending = value }
-    private var bumperValidatedConnection
-        get() = host.bumperValidatedConnection
-        set(value) { host.bumperValidatedConnection = value }
     private val campaign get() = host.campaign
     private var closing
         get() = host.closing
@@ -64,13 +48,7 @@ internal class SafetyTestRunner(private val host: RobotBle) {
     private var gatt: RobotLink?
         get() = host.gatt
         set(value) { host.gatt = value }
-    private var heightTarget: Int?
-        get() = host.heightTarget
-        set(value) { host.heightTarget = value }
     private val log get() = host.log
-    private var obstacleManualMode
-        get() = host.obstacleManualMode
-        set(value) { host.obstacleManualMode = value }
     private var periodic: Job?
         get() = host.periodic
         set(value) { host.periodic = value }
@@ -81,16 +59,18 @@ internal class SafetyTestRunner(private val host: RobotBle) {
     private var routeBladeGate: RouteBladeGate?
         get() = host.routeBladeGate
         set(value) { host.routeBladeGate = value }
-    private var silenceJob: Job?
-        get() = host.silenceJob
-        set(value) { host.silenceJob = value }
-    private var silenceProbe: CommandSilenceProbe?
-        get() = host.silenceProbe
-        set(value) { host.silenceProbe = value }
+    private val persistence get() = host.persistence
     private val state get() = host.state
-    private val watchdogPreferences get() = host.watchdogPreferences
 
+    private var silenceJob: Job? = null
+    private var silenceProbe: CommandSilenceProbe? = null
+    private var bumperValidatedConnection = -1L
+    private var obstacleManualMode = false
     private var teachJob: Job? = null
+
+    internal val manualMode: Boolean get() = obstacleManualMode
+    internal fun clearBumperValidation() { bumperValidatedConnection = -1L }
+    internal fun validateBumper(id: Long) { bumperValidatedConnection = id }
     private var teachStarted = 0L
     private var teachId = ""
     internal var teachConfig = TeachConfig()
@@ -110,8 +90,9 @@ internal class SafetyTestRunner(private val host: RobotBle) {
             val ui = state.value
             val t = ui.telemetry
             val now = SystemClock.elapsedRealtime()
-            check(!ui.taskStopPending && ui.ready && !closing && log.healthy && !ui.robotRoute.running && !ui.mowing.active && !ui.manualActive &&
-                !ui.navTest.running && !ui.teach.running && heightTarget == null && !bladeMayBeOn && !bladeOffPending) { tr("Finish the mission or test in progress", "Terminer la mission ou l'essai en cours") }
+            check(!ui.taskStopPending && ui.ready && !closing && log.healthy && !ui.robotRoute.running && !ui.manualActive &&
+                !ui.navTest.running && !ui.teach.running && host.blades.heightTarget == null && !host.blades.bladeMayBeOn &&
+                !host.blades.bladeOffPending) { tr("Finish the mission or test in progress", "Terminer la mission ou l'essai en cours") }
             TeachSafety.startFailure(ui.selected?.name, if (devicePrevious == 0L) null else now - devicePrevious, t.battery, t.robotState,
                 host.guardSensors(t.sensorStatus), t.selfCheck, ui.campaign.running, ui.bladeTestActive, ui.navTest.running, ui.mapLoading,
                 modelAllowed = ModelTrial.testAllowed(ui.selected?.name, now))?.let { error(it) }
@@ -128,7 +109,16 @@ internal class SafetyTestRunner(private val host: RobotBle) {
         silenceProbe = probe
         val robotId = requireNotNull(state.value.selected).address
         val firmware = state.value.telemetry.firmware
-        update { it.copy(silenceTest = SilenceTestUi(running = true, phase = tr("Forward", "Avance"), status = tr("Slow straight-line forward drive · blades OFF", "Avance lente en ligne droite · lames OFF"), linearRaw = linearRaw)) }
+        update {
+            it.copy(
+                silenceTest = SilenceTestUi(
+                    running = true,
+                    phase = tr("Forward", "Avance"),
+                    status = tr("Slow straight-line forward drive · blades OFF", "Avance lente en ligne droite · lames OFF"),
+                    linearRaw = linearRaw,
+                ),
+            )
+        }
         event("silence_test_start", tr("Command cutoff test: forward drive, then silence", "Essai coupure des commandes : avance puis silence"), mapOf("linearRaw" to linearRaw,
             "maxSilenceMs" to probe.maxSilenceMs, "maxDriftM" to probe.maxDriftM))
         host.send(host.reportsCommand(false, periodMs = 200), "SILENCE_REPORTS")
@@ -141,7 +131,9 @@ internal class SafetyTestRunner(private val host: RobotBle) {
                     check(state.value.ready && !closing && log.healthy) { tr("BLE link interrupted", "Liaison BLE interrompue") }
                     check(ModelTrial.testAllowed(state.value.selected?.name, now)) { tr("Model trial ended", "Essai du modèle terminé") }
                     TeachSafety.tickFailure(now - devicePrevious, live.battery, live.sensorStatus, 30)?.let { error(it) }
-                    check(SelfCheck.nominal(live.selfCheck) && !TeachSafety.bumperHealthAlert(host.guardSensors(live.sensorStatus))) { tr("Protection or sensor alert", "Protection ou alerte capteur") }
+                    check(SelfCheck.nominal(live.selfCheck) && !TeachSafety.bumperHealthAlert(host.guardSensors(live.sensorStatus))) {
+                        tr("Protection or sensor alert", "Protection ou alerte capteur")
+                    }
                     check(live.robotState in listOf(11, 20)) { tr("Robot state changed (${live.robotState})", "État robot changé (${live.robotState})") }
                     NavSafety.automaticPositionFailure(now - positionPrevious, live.x, live.y)?.let { error(it) }
                 }
@@ -164,7 +156,17 @@ internal class SafetyTestRunner(private val host: RobotBle) {
                 probe.startSilence(lastCommandAt)
                 event("silence_test_silence", tr("No more motion commands: observing the stop", "Plus aucune commande de mouvement : observation de l'arrêt"),
                     mapOf("drivenM" to probe.drivenMeters, "speedMps" to probe.speedMps))
-                update { it.copy(silenceTest = it.silenceTest.copy(phase = "Silence", status = tr("No command sent · the robot must stop on its own", "Aucune commande envoyée · le robot doit s'arrêter seul"))) }
+                update {
+                    it.copy(
+                        silenceTest = it.silenceTest.copy(
+                            phase = "Silence",
+                            status = tr(
+                                "No command sent · the robot must stop on its own",
+                                "Aucune commande envoyée · le robot doit s'arrêter seul",
+                            ),
+                        ),
+                    )
+                }
                 while (verdict == null) {
                     val now = SystemClock.elapsedRealtime()
                     check(state.value.ready && !closing) { tr("BLE link interrupted during the cutoff", "Liaison BLE interrompue pendant la coupure") }
@@ -190,16 +192,26 @@ internal class SafetyTestRunner(private val host: RobotBle) {
         if (state.value.ready && !closing) { host.purgeQueuedCommands(); host.send(commands.stop(), "SILENCE_FINAL_STOP") }
         val result = MotorWatchdogResult.of(robotId, Clock.now(), firmware, linearRaw, verdict)
         val kept = recordWatchdog(result)
-        update { it.copy(motorWatchdog = kept, silenceTest = it.silenceTest.copy(running = false, phase = "", status = "${verdict.title} — ${result.detail}", driftM = result.driftM)) }
+        update {
+            it.copy(
+                motorWatchdog = kept,
+                silenceTest = it.silenceTest.copy(
+                    running = false,
+                    phase = "",
+                    status = "${verdict.title} — ${result.detail}",
+                    driftM = result.driftM,
+                ),
+            )
+        }
         event("silence_test_result", verdict.title, mapOf("outcome" to result.outcome, "boundMs" to result.boundMs, "driftM" to result.driftM,
             "speedMps" to result.speedMps, "linearRaw" to linearRaw, "demonstrated" to result.demonstrated, "detail" to result.detail))
     }
 
     /** An inconclusive test does not erase the last conclusive result of the same robot. */
     internal fun recordWatchdog(result: MotorWatchdogResult): MotorWatchdogResult {
-        val previous = host.watchdogResult(result.robotId)
+        val previous = persistence.watchdogResult(result.robotId)
         if (result.outcome == MotorWatchdogResult.INCONCLUSIVE && previous != null && previous.outcome != MotorWatchdogResult.INCONCLUSIVE) return previous
-        watchdogPreferences.edit { putString(result.robotId, result.toJson()) }
+        persistence.saveWatchdogResult(result)
         return result
     }
 
@@ -214,10 +226,37 @@ internal class SafetyTestRunner(private val host: RobotBle) {
         else { silenceJob = null; silenceProbe = null; update { it.copy(silenceTest = it.silenceTest.copy(running = false, status = reason)) } }
     }
 
+    /** Global stop already in progress: the test is closed without an extra STOP. */
+    internal fun abortSilenceTest(reason: String) {
+        val job = silenceJob ?: return
+        job.cancel()
+        val probe = silenceProbe
+        val id = state.value.selected?.address
+        silenceJob = null; silenceProbe = null
+        if (probe == null || id == null) {
+            update { it.copy(silenceTest = it.silenceTest.copy(running = false, status = reason)) }
+            return
+        }
+        val result = MotorWatchdogResult.of(
+            id, Clock.now(), state.value.telemetry.firmware, state.value.silenceTest.linearRaw,
+            probe.abort(tr("$reason: inconclusive test", "$reason : essai non concluant")),
+        )
+        val kept = recordWatchdog(result)
+        update {
+            it.copy(
+                motorWatchdog = kept,
+                silenceTest = it.silenceTest.copy(
+                    running = false, phase = "",
+                    status = tr("Inconclusive — ${result.detail}", "Non concluant — ${result.detail}"),
+                ),
+            )
+        }
+        event("silence_test_result", tr("Inconclusive", "Non concluant"), mapOf("outcome" to result.outcome, "detail" to result.detail))
+    }
+
     fun startObstacleTest(approach: Boolean, manualMode: Boolean = false) {
         if (state.value.robotRoute.running) { host.status(tr("Finish the BLE route first", "Terminer le trajet BLE")); return }
         if (state.value.manualActive) { host.status(tr("Release the joystick before this action", "Relâcher le joystick avant cette action")); return }
-        if (state.value.mowing.active) { host.status(tr("Finish the mowing mission first", "Terminer la mission de tonte")); return }
         if (state.value.teach.running) return
         if (state.value.borderFrontal.running) { host.status(tr("Finish the frontal border test first", "Terminer l'essai frontal de bordure")); return }
         try {
@@ -227,95 +266,165 @@ internal class SafetyTestRunner(private val host: RobotBle) {
                 t.battery, t.robotState, host.guardSensors(t.sensorStatus), t.selfCheck, state.value.campaign.running,
                 state.value.bladeTestActive, state.value.navTest.running, state.value.mapLoading)
             check(failure == null) { failure ?: tr("Robot unavailable", "Robot indisponible") }
-            check(state.value.ready && gatt != null && !closing && log.healthy && !bladeMayBeOn && !bladeOffPending && heightTarget == null) { tr("BLE / blade stop / height not ready", "BLE / arrêt lames / hauteur non prêt") }
+            check(state.value.ready && gatt != null && !closing && log.healthy && !host.blades.bladeMayBeOn && !host.blades.bladeOffPending &&
+                host.blades.heightTarget == null) { tr("BLE / blade stop / height not ready", "BLE / arrêt lames / hauteur non prêt") }
             check(queue.size <= 4) { tr("BLE queue busy", "File BLE occupée") }
             // Bumper published only in manual mode (state 20): the approach always drives in manual mode, blades OFF.
             val bumperMode = manualMode || approach
-            if (approach) check(TeachSafety.approachFailure(if (positionPrevious == 0L) null else SystemClock.elapsedRealtime() - positionPrevious, t.x, t.y, t.x, t.y) == null) { tr("Fresh position required for the approach", "Position fraîche obligatoire pour l'approche") }
+            if (approach) {
+                val posAge = if (positionPrevious == 0L) null else SystemClock.elapsedRealtime() - positionPrevious
+                check(TeachSafety.approachFailure(posAge, t.x, t.y, t.x, t.y) == null) {
+                    tr("Fresh position required for the approach", "Position fraîche obligatoire pour l'approche")
+                }
+            }
             obstacleApproach = approach
             obstacleManualMode = bumperMode
             obstacleStart = t.x?.let { x -> t.y?.let { NavSample(x, it, t.heading, 0) } }
             teachStarted = SystemClock.elapsedRealtime(); teachId = UUID.randomUUID().toString()
-            update { it.copy(teach = TeachUi(id = teachId, running = true, contactValidated=bumperValidatedConnection==connectionId, outcome = "RUNNING", status = if (approach) tr("Slow approach: stop on contact, 1 m / 30 s max", "Approche lente : arrêt au contact, 1 m / 30 s max") else tr("Stationary: wait for a bumper contact, 30 s max", "Immobile : attendre un contact bumper, 30 s max"))) }
-            event("obstacle_test_start", state.value.teach.status, mapOf("approach" to approach, "manualMode" to manualMode, "speedRaw" to if (approach) teachConfig.linearSpeed else 0))
+            update {
+                it.copy(
+                    teach = TeachUi(
+                        id = teachId,
+                        running = true,
+                        contactValidated = bumperValidatedConnection == connectionId,
+                        outcome = "RUNNING",
+                        status = if (approach) {
+                            tr("Slow approach: stop on contact, 1 m / 30 s max", "Approche lente : arrêt au contact, 1 m / 30 s max")
+                        } else {
+                            tr("Stationary: wait for a bumper contact, 30 s max", "Immobile : attendre un contact bumper, 30 s max")
+                        },
+                    ),
+                )
+            }
+            event(
+                "obstacle_test_start",
+                state.value.teach.status,
+                mapOf(
+                    "approach" to approach,
+                    "manualMode" to manualMode,
+                    "speedRaw" to if (approach) teachConfig.linearSpeed else 0,
+                ),
+            )
             host.send(host.reportsCommand(false, periodMs = 200), "OBSTACLE_RPT_FAST")
             host.send(commands.errorQuery(), "OBSTACLE_ERROR_QUERY")
             teachJob = host.viewModelScope.launch {
                 try {
-                    val progress=MotionProgressGuard()
-                    var nextManualKeepalive = 0L
-                    var nextDiagnosticQuery = 0L
-                    if (bumperMode) {
-                        host.purgeQueuedCommands(); host.send(commands.stop(),"BUMPER_MODE_STOP")
-                        val gate=RouteBladeGate.unique("BUMPER_MANUAL_OFF",false)
-                        routeBladeGate=gate
-                        host.send(commands.manualMow(1,0,host.holdHeightMm()),gate.label)
-                        val deadline=SystemClock.elapsedRealtime()+5000
-                        while (state.value.telemetry.robotState!=20 || !gate.confirmed(devicePrevious,((state.value.telemetry.sensorStatus ?: -1) shr 9) and 7)) {
-                            check(state.value.ready && !closing && log.healthy && SystemClock.elapsedRealtime()<deadline) { tr("Manual mode with blades OFF not confirmed", "Mode manuel avec lames OFF non confirmé") }
-                            TeachSafety.tickFailure(SystemClock.elapsedRealtime()-devicePrevious,state.value.telemetry.battery,state.value.telemetry.sensorStatus,teachConfig.batteryFloor)?.let { error(it) }
-                            delay(200)
-                        }
-                        teachStarted=SystemClock.elapsedRealtime()
-                        update { it.copy(teach=it.teach.copy(status=if (approach) tr("Slow approach in manual mode, blades OFF: stop on contact, 1 m / 30 s max", "Approche lente en mode manuel, lames OFF : arrêt au contact, 1 m / 30 s max")
-                            else tr("Stationary in manual mode, blades OFF confirmed: wait for the contact", "Immobile en mode manuel, lames OFF confirmées : attendre le contact"))) }
-                    }
-                    while (SystemClock.elapsedRealtime() - teachStarted < teachConfig.maxDurationMs) {
-                        val now = SystemClock.elapsedRealtime(); val currentTelemetry = state.value.telemetry
-                        val tickFailure = TeachSafety.tickFailure(if (devicePrevious == 0L) null else now - devicePrevious,
-                            currentTelemetry.battery, currentTelemetry.sensorStatus, teachConfig.batteryFloor)
-                        check(log.healthy && state.value.ready && !closing) { tr("BLE / log unavailable", "BLE / journal indisponible") }
-                        check(tickFailure == null) { tickFailure ?: tr("Sensors unavailable", "Capteurs indisponibles") }
-                        // Slow approach: the collision lock (25) or another protection that may announce the contact is the
-                        // expected outcome, not a failure ([awaitApproachContact]).
-                        val contactProtection = approach && CollisionLatch.mayAnnounceContact(currentTelemetry.robotState, currentTelemetry.selfCheck)
-                        check(contactProtection || SelfCheck.nominal(currentTelemetry.selfCheck)) { tr("Robot protection active", "Protection robot active") }
-                        if (TeachSafety.bumperHealthAlert(host.guardSensors(currentTelemetry.sensorStatus))) {
-                            finishObstacle("ABORTED", tr("Bumper health alert: STOP requested; contact not confirmed", "Alerte de santé bumper : STOP demandé ; contact non confirmé"))
-                            return@launch
-                        }
-                        check(currentTelemetry.robotState in listOf(11, 20)) { tr("Robot state changed", "État robot changé") }
-                        if (approach) {
-                            val approachFailure = TeachSafety.approachFailure(if (positionPrevious == 0L) null else now - positionPrevious,
-                                currentTelemetry.x, currentTelemetry.y, obstacleStart?.x, obstacleStart?.y)
-                            check(approachFailure == null) { approachFailure ?: tr("Approach unavailable", "Approche indisponible") }
-                            val here = Point(requireNotNull(currentTelemetry.x), requireNotNull(currentTelemetry.y))
-                            val stalled = progress.blocked(here, positionPrevious, now, teachConfig.linearSpeed)
-                            if (stalled || contactProtection) {
-                                val start = obstacleStart
-                                awaitApproachContact(stalled, if (start == null) 0.0 else here.distance(Point(start.x, start.y)))
-                                return@launch
-                            }
-                            host.send(commands.movement(teachConfig.linearSpeed, 0), "OBSTACLE_APPROACH")
-                            if (now >= nextManualKeepalive) {
-                                host.send(commands.manualMow(1,0,host.holdHeightMm()), "APPROACH_MANUAL_KEEPALIVE_OFF", periodic = true)
-                                nextManualKeepalive = now + 500
-                            }
-                        } else if (manualMode) {
-                            if (now >= nextManualKeepalive) {
-                                host.send(commands.manualMow(1,0,host.holdHeightMm()), "BUMPER_MANUAL_KEEPALIVE_OFF")
-                                nextManualKeepalive = now + 500
-                            }
-                        } else host.send(commands.stop(), "OBSTACLE_STATIC_ZERO")
-                        if (now >= nextDiagnosticQuery) {
-                            event("bumper_diagnostic", tr("State while waiting for contact", "État pendant attente contact"), mapOf("testId" to teachId,
-                                "manualRequested" to bumperMode, "manualObserved" to (currentTelemetry.robotState == 20),
-                                "robotState" to currentTelemetry.robotState, "sensorStatus" to currentTelemetry.sensorStatus,
-                                "selfCheck" to currentTelemetry.selfCheck, "knifeStatus" to currentTelemetry.knifeStatus,
-                                "cutterRpm" to currentTelemetry.cutterRpm, "stateAgeMs" to now-devicePrevious))
-                            host.send(commands.errorQuery(), "OBSTACLE_ERROR_QUERY")
-                            host.send(commands.cutterQuery(), "OBSTACLE_CUTTER_QUERY")
-                            nextDiagnosticQuery = now + 1000
-                        }
-                        delay(200)
-                    }
-                    finishObstacle("NOT_DETECTED", tr("No collision signal received within 30 s; detection not validated, approach blocked", "Aucun signal de collision reçu en 30 s ; détection non validée, approche bloquée"))
-                } catch (cancel: CancellationException) { throw cancel }
-                catch (error: Exception) { finishObstacle("ABORTED", error.message ?: tr("Obstacle error", "Erreur obstacle")) }
+                    runObstacleWatch(approach, manualMode, bumperMode)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    finishObstacle("ABORTED", error.message ?: tr("Obstacle error", "Erreur obstacle"))
+                }
             }
         } catch (error: Exception) {
             update { it.copy(teach = it.teach.copy(status = tr("Test refused: ${error.message}", "Test refusé : ${error.message}"))) }
             event("obstacle_test_refused", error.message ?: tr("Test refused", "Test refusé"))
+        }
+    }
+
+    private suspend fun runObstacleWatch(approach: Boolean, manualMode: Boolean, bumperMode: Boolean) {
+        val progress = MotionProgressGuard()
+        var nextManualKeepalive = 0L
+        var nextDiagnosticQuery = 0L
+        if (bumperMode) awaitManualBumperMode(approach)
+        while (SystemClock.elapsedRealtime() - teachStarted < teachConfig.maxDurationMs) {
+            val now = SystemClock.elapsedRealtime(); val currentTelemetry = state.value.telemetry
+            val tickFailure = TeachSafety.tickFailure(if (devicePrevious == 0L) null else now - devicePrevious,
+                currentTelemetry.battery, currentTelemetry.sensorStatus, teachConfig.batteryFloor)
+            check(log.healthy && state.value.ready && !closing) { tr("BLE / log unavailable", "BLE / journal indisponible") }
+            check(tickFailure == null) { tickFailure ?: tr("Sensors unavailable", "Capteurs indisponibles") }
+            // Slow approach: the collision lock (25) or another protection that may announce the contact is the
+            // expected outcome, not a failure ([awaitApproachContact]).
+            val contactProtection = approach && CollisionLatch.mayAnnounceContact(currentTelemetry.robotState, currentTelemetry.selfCheck)
+            check(contactProtection || SelfCheck.nominal(currentTelemetry.selfCheck)) { tr("Robot protection active", "Protection robot active") }
+            if (TeachSafety.bumperHealthAlert(host.guardSensors(currentTelemetry.sensorStatus))) {
+                finishObstacle(
+                    "ABORTED",
+                    tr(
+                        "Bumper health alert: STOP requested; contact not confirmed",
+                        "Alerte de santé bumper : STOP demandé ; contact non confirmé",
+                    ),
+                )
+                return
+            }
+            check(currentTelemetry.robotState in listOf(11, 20)) { tr("Robot state changed", "État robot changé") }
+            if (approach) {
+                val approachFailure = TeachSafety.approachFailure(if (positionPrevious == 0L) null else now - positionPrevious,
+                    currentTelemetry.x, currentTelemetry.y, obstacleStart?.x, obstacleStart?.y)
+                check(approachFailure == null) { approachFailure ?: tr("Approach unavailable", "Approche indisponible") }
+                val here = Point(requireNotNull(currentTelemetry.x), requireNotNull(currentTelemetry.y))
+                val stalled = progress.blocked(here, positionPrevious, now, teachConfig.linearSpeed)
+                if (stalled || contactProtection) {
+                    val start = obstacleStart
+                    awaitApproachContact(stalled, if (start == null) 0.0 else here.distance(Point(start.x, start.y)))
+                    return
+                }
+                host.send(commands.movement(teachConfig.linearSpeed, 0), "OBSTACLE_APPROACH")
+                if (now >= nextManualKeepalive) {
+                    host.send(commands.manualMow(1, 0, host.blades.holdHeightMm()), "APPROACH_MANUAL_KEEPALIVE_OFF", periodic = true)
+                    nextManualKeepalive = now + 500
+                }
+            } else if (manualMode) {
+                if (now >= nextManualKeepalive) {
+                    host.send(commands.manualMow(1, 0, host.blades.holdHeightMm()), "BUMPER_MANUAL_KEEPALIVE_OFF")
+                    nextManualKeepalive = now + 500
+                }
+            } else {
+                host.send(commands.stop(), "OBSTACLE_STATIC_ZERO")
+            }
+            if (now >= nextDiagnosticQuery) {
+                event("bumper_diagnostic", tr("State while waiting for contact", "État pendant attente contact"), mapOf("testId" to teachId,
+                    "manualRequested" to bumperMode, "manualObserved" to (currentTelemetry.robotState == 20),
+                    "robotState" to currentTelemetry.robotState, "sensorStatus" to currentTelemetry.sensorStatus,
+                    "selfCheck" to currentTelemetry.selfCheck, "knifeStatus" to currentTelemetry.knifeStatus,
+                    "cutterRpm" to currentTelemetry.cutterRpm, "stateAgeMs" to now - devicePrevious))
+                host.send(commands.errorQuery(), "OBSTACLE_ERROR_QUERY")
+                host.send(commands.cutterQuery(), "OBSTACLE_CUTTER_QUERY")
+                nextDiagnosticQuery = now + 1000
+            }
+            delay(200)
+        }
+        finishObstacle(
+            "NOT_DETECTED",
+            tr(
+                "No collision signal received within 30 s; detection not validated, approach blocked",
+                "Aucun signal de collision reçu en 30 s ; détection non validée, approche bloquée",
+            ),
+        )
+    }
+
+    private suspend fun awaitManualBumperMode(approach: Boolean) {
+        host.purgeQueuedCommands(); host.send(commands.stop(), "BUMPER_MODE_STOP")
+        val gate = RouteBladeGate.unique("BUMPER_MANUAL_OFF", false)
+        routeBladeGate = gate
+        host.send(commands.manualMow(1, 0, host.blades.holdHeightMm()), gate.label)
+        val deadline = SystemClock.elapsedRealtime() + 5000
+        while (state.value.telemetry.robotState != 20 || !gate.confirmed(devicePrevious, ((state.value.telemetry.sensorStatus ?: -1) shr 9) and 7)) {
+            check(state.value.ready && !closing && log.healthy && SystemClock.elapsedRealtime() < deadline) {
+                tr("Manual mode with blades OFF not confirmed", "Mode manuel avec lames OFF non confirmé")
+            }
+            val deviceAge = SystemClock.elapsedRealtime() - devicePrevious
+            val tLive = state.value.telemetry
+            TeachSafety.tickFailure(deviceAge, tLive.battery, tLive.sensorStatus, teachConfig.batteryFloor)?.let { error(it) }
+            delay(200)
+        }
+        teachStarted = SystemClock.elapsedRealtime()
+        update {
+            it.copy(
+                teach = it.teach.copy(
+                    status = if (approach) {
+                        tr(
+                            "Slow approach in manual mode, blades OFF: stop on contact, 1 m / 30 s max",
+                            "Approche lente en mode manuel, lames OFF : arrêt au contact, 1 m / 30 s max",
+                        )
+                    } else {
+                        tr(
+                            "Stationary in manual mode, blades OFF confirmed: wait for the contact",
+                            "Immobile en mode manuel, lames OFF confirmées : attendre le contact",
+                        )
+                    },
+                ),
+            )
         }
     }
 
@@ -332,14 +441,23 @@ internal class SafetyTestRunner(private val host: RobotBle) {
         val first = state.value.telemetry
         event("obstacle_approach_halt", tr("Slow approach halted by the robot: waiting for the contact code", "Approche lente arrêtée par le robot : attente du code de contact"),
             mapOf("testId" to teachId, "stalled" to stalled, "selfCheck" to first.selfCheck, "sensorStatus" to first.sensorStatus, "travelledM" to travelledM))
-        update { it.copy(teach = it.teach.copy(status = tr("Robot stopped in front of an object: waiting for the contact code…", "Robot arrêté devant un objet : attente du code de contact…"))) }
+        update {
+            it.copy(
+                teach = it.teach.copy(
+                    status = tr(
+                        "Robot stopped in front of an object: waiting for the contact code…",
+                        "Robot arrêté devant un objet : attente du code de contact…",
+                    ),
+                ),
+            )
+        }
         val deadline = SystemClock.elapsedRealtime() + ManualContact.GRACE_MS
         var queryAt = SystemClock.elapsedRealtime() + 500
         while (SystemClock.elapsedRealtime() < deadline) {
             if (!state.value.teach.running) return
             val now = SystemClock.elapsedRealtime()
             if (now >= queryAt) {
-                host.send(commands.manualMow(1, 0, host.holdHeightMm()), "APPROACH_HALT_MANUAL_KEEPALIVE_OFF", periodic = true)
+                host.send(commands.manualMow(1, 0, host.blades.holdHeightMm()), "APPROACH_HALT_MANUAL_KEEPALIVE_OFF", periodic = true)
                 host.send(commands.errorQuery(), "OBSTACLE_CONTACT_ERRORS", periodic = true); queryAt = now + 500
             }
             delay(200)
@@ -348,9 +466,15 @@ internal class SafetyTestRunner(private val host: RobotBle) {
         val t = state.value.telemetry
         val cm = round(travelledM * 100).toInt()
         when {
-            CollisionLatch.latched(t.selfCheck) -> finishObstacle("CONTACT_DETECTED", tr("Contact reported by the collision lock (self-check 25) without code 1014: STOP requested; check the physical stop",
+            CollisionLatch.latched(t.selfCheck) -> finishObstacle(
+                "CONTACT_DETECTED",
+                tr(
+                    "Contact reported by the collision lock (self-check 25) without code 1014: STOP requested; check the physical stop",
                 "Contact signalé par le verrou de collision (self-check 25) sans code 1014 : STOP demandé ; vérifier l'arrêt physique"))
-            travelledM >= TeachSafety.APPROACH_MIN_TRAVEL_M -> finishObstacle("BLOCKED_AHEAD", tr("Robot stopped in front of an object after $cm cm, without a bumper contact reported: obstacle proposed, to check",
+            travelledM >= TeachSafety.APPROACH_MIN_TRAVEL_M -> finishObstacle(
+                "BLOCKED_AHEAD",
+                tr(
+                    "Robot stopped in front of an object after $cm cm, without a bumper contact reported: obstacle proposed, to check",
                 "Robot arrêté devant un objet après $cm cm, sans contact pare-chocs rapporté : obstacle proposé, à vérifier"))
             else -> finishObstacle("ABORTED", tr("The robot did not move forward at the approach speed ($cm cm): ground, slope or robot already against an object",
                 "Le robot n'a pas avancé à la vitesse d'approche ($cm cm) : terrain, pente ou robot déjà contre un objet"))
@@ -359,11 +483,25 @@ internal class SafetyTestRunner(private val host: RobotBle) {
 
     fun recordBumperBeep() {
         val t = state.value.telemetry
-        event("bumper_beep_observed", tr("Beep / contact observed by the user — collision signal not confirmed", "Bip / contact observé par l'utilisateur — signal collision non confirmé"),
+        event(
+            "bumper_beep_observed",
+            tr(
+                "Beep / contact observed by the user — collision signal not confirmed",
+                "Bip / contact observé par l'utilisateur — signal collision non confirmé",
+            ),
             mapOf("testId" to teachId, "sensorStatus" to t.sensorStatus, "robotState" to t.robotState,
                 "selfCheck" to t.selfCheck, "deviceAt" to t.lastDeviceAt))
         if (state.value.ready && !closing) host.send(commands.errorQuery(), "BUMPER_OBSERVATION_QUERY")
-        update { it.copy(teach = it.teach.copy(status = tr("Observed beep recorded; waiting for a robot event. Keep the test open until it ends.", "Bip observé consigné ; attente d'un événement robot. Gardez l'essai ouvert jusqu'à sa fin."))) }
+        update {
+            it.copy(
+                teach = it.teach.copy(
+                    status = tr(
+                        "Observed beep recorded; waiting for a robot event. Keep the test open until it ends.",
+                        "Bip observé consigné ; attente d'un événement robot. Gardez l'essai ouvert jusqu'à sa fin.",
+                    ),
+                ),
+            )
+        }
     }
 
     fun stopObstacleTest() { finishObstacle("ABORTED", tr("User stop / left the screen", "Arrêt utilisateur / sortie écran")) }
@@ -374,12 +512,13 @@ internal class SafetyTestRunner(private val host: RobotBle) {
         teachJob?.cancel(); teachJob = null
         if (sendStop && state.value.ready && !closing) {
             host.purgeQueuedCommands()
-            if(obstacleManualMode) host.send(commands.manualBlades(false,host.holdHeightMm()),"BUMPER_EXIT_MANUAL_OFF")
+            if(obstacleManualMode) host.send(commands.manualBlades(false,host.blades.holdHeightMm()),"BUMPER_EXIT_MANUAL_OFF")
             host.send(commands.stop(), "OBSTACLE_STOP")
         }
         obstacleManualMode=false
         val contact = state.value.telemetry
-        val proposal = if (TeachSafety.canProposeObstacle(obstacleApproach,outcome,SystemClock.elapsedRealtime()-positionPrevious) && contact.x != null && contact.y != null && contact.heading?.isFinite()==true && positionPrevious != 0L) {
+        val canPropose = TeachSafety.canProposeObstacle(obstacleApproach, outcome, SystemClock.elapsedRealtime() - positionPrevious)
+        val proposal = if (canPropose && contact.x != null && contact.y != null && contact.heading?.isFinite() == true && positionPrevious != 0L) {
             TeachSafety.proposal(TeachContact(contact.x, contact.y, contact.heading, Clock.now()), ObstacleKind.OTHER.defaultRadiusM)
         } else null
         val result = TestResult(teachId, if (obstacleApproach) "Apprentissage d'obstacle" else "Bumper immobile", outcome,
@@ -435,7 +574,12 @@ internal class SafetyTestRunner(private val host: RobotBle) {
                 NavSafety.automaticPositionFailure(now-positionPrevious,live.x,live.y)?.let { error(it) }
                 NavSafety.tickFailure(now-devicePrevious,live.battery,host.guardSensors(live.sensorStatus),false,RouteRecharge.RESERVE_PERCENT)?.let { error(it) }
                 // Right after a contact, the collision lock (25) does not prevent moving away from the object ([CollisionLatch]).
-                check(CollisionLatch.reverseAllowed(live.robotState,live.selfCheck,afterContact)) { tr("Protection / robot state changed during the back-off", "Protection / état robot changé pendant le recul") }
+                check(CollisionLatch.reverseAllowed(live.robotState, live.selfCheck, afterContact)) {
+                    tr(
+                        "Protection / robot state changed during the back-off",
+                        "Protection / état robot changé pendant le recul",
+                    )
+                }
                 check(((requireNotNull(live.sensorStatus) shr 9) and 7) == 0) { tr("Blades active during the back-off", "Lames actives pendant le recul") }
                 val position = Point(requireNotNull(live.x),requireNotNull(live.y))
                 val along = (position.x-from.x)*ux + (position.y-from.y)*uy
@@ -449,7 +593,9 @@ internal class SafetyTestRunner(private val host: RobotBle) {
                 maxError = maxOf(maxError,abs(headingError))
                 val pivoting = pivotSince != 0L
                 val pivotWanted = reportedAtStart != null && reported != null && along >= pivotFrom &&
-                    (pivoting || pivots < BackOffSteering.MAX_PIVOTS) && BackOffSteering.pivotNeeded(headingError,pivoting) && (!pivoting || now-pivotSince < BackOffSteering.PIVOT_TIMEOUT_MS) &&
+                    (pivoting || pivots < BackOffSteering.MAX_PIVOTS) &&
+                        BackOffSteering.pivotNeeded(headingError, pivoting) &&
+                        (!pivoting || now - pivotSince < BackOffSteering.PIVOT_TIMEOUT_MS) &&
                     physical.footprintSafe(RobotPose(position,bodyHeading)) &&
                     physical.motionCollision(RobotPose(position,bodyHeading),RobotPose(position,bodyHeading+sign(headingError)*6.0)) == null
                 if (pivotWanted) {
@@ -467,13 +613,20 @@ internal class SafetyTestRunner(private val host: RobotBle) {
                     pivotMs += now-pivotSince; pivotSince = 0L
                 }
                 check(!motionProgress.blocked(position,positionPrevious,now,-BACK_OFF_LINEAR)) {
-                    if (CollisionLatch.latched(live.selfCheck)) tr("Back-off refused by the robot under collision lock (self-check 25): ${StopUnlock.PROTECTION_PHYSICAL}", "Recul refusé par le robot sous verrou de collision (self-check 25) : ${StopUnlock.PROTECTION_PHYSICAL}")
+                    if (CollisionLatch.latched(live.selfCheck)) {
+                        tr(
+                            "Back-off refused by the robot under collision lock (self-check 25): ${StopUnlock.PROTECTION_PHYSICAL}",
+                            "Recul refusé par le robot sous verrou de collision (self-check 25) : ${StopUnlock.PROTECTION_PHYSICAL}",
+                        )
+                    }
                     else tr("Back-off blocked for 3 s", "Recul bloqué depuis 3 s") }
                 // The first 10 centimetres move away from the obstacle that was hit (line already checked at planning time).
                 if (along >= 0.10 && (!recovering || physical.footprintSafe(RobotPose(position,bodyHeading)))) {
                     val step = minOf(0.10,length-along)
                     val next = Point(position.x+ux*step,position.y+uy*step)
-                    check(physical.motionCollision(RobotPose(position,bodyHeading),RobotPose(next,bodyHeading)) == null) { tr("Back-off outside the safe envelope", "Recul hors enveloppe sûre") }
+                    check(physical.motionCollision(RobotPose(position, bodyHeading), RobotPose(next, bodyHeading)) == null) {
+                        tr("Back-off outside the safe envelope", "Recul hors enveloppe sûre")
+                    }
                 }
                 // Keep-alive and error reads are not stacked: through the gateway (≈ 430 ms per write on 10-14 at
                 // 14:35), they piled up beyond 4 in the queue and the back-off stopped with "BLE interrupted".
@@ -492,7 +645,16 @@ internal class SafetyTestRunner(private val host: RobotBle) {
             check(result == null) { tr("Physical stop not confirmed after the back-off", "Arrêt physique non confirmé après le recul") }
             delay(100)
         }
-        event("${prefix.lowercase()}_back_off",if (recovering) tr("Straight back-off to the safe area finished", "Recul rectiligne vers la surface sûre terminé") else tr("Straight back-off after contact finished", "Recul rectiligne après contact terminé"),mapOf("fromX" to from.x,"fromY" to from.y,
+        event(
+            "${prefix.lowercase()}_back_off",
+            if (recovering) {
+                tr("Straight back-off to the safe area finished", "Recul rectiligne vers la surface sûre terminé")
+            } else {
+                tr("Straight back-off after contact finished", "Recul rectiligne après contact terminé")
+            },
+            mapOf(
+                "fromX" to from.x,
+                "fromY" to from.y,
             "toX" to target.x,"toY" to target.y,"meters" to length,"durationMs" to SystemClock.elapsedRealtime()-began,
             "headingPivots" to pivots,"maxHeadingErrorDegrees" to maxError,"pivotMs" to pivotMs))
     }
@@ -506,7 +668,14 @@ internal class SafetyTestRunner(private val host: RobotBle) {
         if (SelfCheck.nominal(state.value.telemetry.selfCheck)) return
         val began = SystemClock.elapsedRealtime()
         val first = state.value.telemetry.selfCheck
-        event("${prefix.lowercase()}_latch_wait", tr("Waiting for the robot protection to be released after the back-off", "Attente de la levée de la protection du robot après le recul"), mapOf("selfCheck" to first))
+        event(
+            "${prefix.lowercase()}_latch_wait",
+            tr(
+                "Waiting for the robot protection to be released after the back-off",
+                "Attente de la levée de la protection du robot après le recul",
+            ),
+            mapOf("selfCheck" to first),
+        )
         val wait = ProtectionPause.Wait(began)
         var keepalive = 0L
         try {
@@ -524,12 +693,25 @@ internal class SafetyTestRunner(private val host: RobotBle) {
                 }
                 delay(200)
             }
-        } catch (error: IllegalStateException) {
-            event("${prefix.lowercase()}_latch_kept", tr("Protection kept after the back-off", "Protection maintenue après le recul"), mapOf("selfCheck" to state.value.telemetry.selfCheck,
+        } catch (cancel: CancellationException) { throw cancel } catch (error: IllegalStateException) {
+            event(
+                "${prefix.lowercase()}_latch_kept",
+                tr("Protection kept after the back-off", "Protection maintenue après le recul"),
+                mapOf(
+                    "selfCheck" to state.value.telemetry.selfCheck,
                 "waitedMs" to SystemClock.elapsedRealtime() - began))
-            throw IllegalStateException(tr("Bumper contact: ${error.message}. ${StopUnlock.PROTECTION_PHYSICAL}", "Contact bumper : ${error.message}. ${StopUnlock.PROTECTION_PHYSICAL}"))
+            throw IllegalStateException(
+                tr(
+                    "Bumper contact: ${error.message}. ${StopUnlock.PROTECTION_PHYSICAL}",
+                    "Contact bumper : ${error.message}. ${StopUnlock.PROTECTION_PHYSICAL}",
+                ),
+            )
         }
-        event("${prefix.lowercase()}_latch_cleared", tr("Protection released by the robot after the back-off", "Protection levée par le robot après le recul"), mapOf("selfCheck" to first,
+        event(
+            "${prefix.lowercase()}_latch_cleared",
+            tr("Protection released by the robot after the back-off", "Protection levée par le robot après le recul"),
+            mapOf(
+                "selfCheck" to first,
             "waitedMs" to SystemClock.elapsedRealtime() - began))
     }
 
@@ -537,8 +719,29 @@ internal class SafetyTestRunner(private val host: RobotBle) {
         val t=state.value.telemetry
         if(positionPrevious==0L || SystemClock.elapsedRealtime()-positionPrevious !in 0..2000 ||
             t.x?.isFinite()!=true || t.y?.isFinite()!=true || t.heading?.isFinite()!=true) return
-        val proposal=TeachSafety.proposal(TeachContact(requireNotNull(t.x),requireNotNull(t.y),requireNotNull(host.contactHeading(t.heading)),Clock.now()),ObstacleKind.OTHER.defaultRadiusM)
-        update { it.copy(teach=it.teach.copy(proposal=proposal,status=tr("Collision 1014: robot stopped. Check the obstacle proposal in Service → Obstacle tests.", "Collision 1014 : robot arrêté. Vérifier la proposition d'obstacle dans Service → Essais d'obstacle."))) }
-        event("route_obstacle_proposed",tr("Fresh 1014 contact after STOP: local proposal to check", "Contact 1014 frais après STOP : proposition locale à vérifier"),mapOf("x" to proposal.estimated.x,"y" to proposal.estimated.y))
+        val contactHeading = requireNotNull(host.contactHeading(t.heading))
+        val proposal = TeachSafety.proposal(
+            TeachContact(requireNotNull(t.x), requireNotNull(t.y), contactHeading, Clock.now()),
+            ObstacleKind.OTHER.defaultRadiusM,
+        )
+        update {
+            it.copy(
+                teach = it.teach.copy(
+                    proposal = proposal,
+                    status = tr(
+                        "Collision 1014: robot stopped. Check the obstacle proposal in Service → Obstacle tests.",
+                        "Collision 1014 : robot arrêté. Vérifier la proposition d'obstacle dans Service → Essais d'obstacle.",
+                    ),
+                ),
+            )
+        }
+        event(
+            "route_obstacle_proposed",
+            tr(
+                "Fresh 1014 contact after STOP: local proposal to check",
+                "Contact 1014 frais après STOP : proposition locale à vérifier",
+            ),
+            mapOf("x" to proposal.estimated.x, "y" to proposal.estimated.y),
+        )
     }
 }

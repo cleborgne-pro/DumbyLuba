@@ -109,7 +109,10 @@ object DriftRecovery {
     /**
      * Possible starts of the resume, in order: the current pose (null) if the chassis is entirely inside the surface
      * ([bodyInside]), then the straight back-off points behind the robot (heading unchanged), on its recent trail,
-     * chassis back inside, from the nearest to the farthest.
+     * chassis back inside, from the nearest to the farthest. The reverse itself is checked, not only where it ends
+     * ([TrajectoryPlanner.leavesStraight]: a chassis that already sticks out may only move away): the first clear pose
+     * it cannot reach ends the list, so the robot never backs through a no-go zone, an obstacle or a border corner to
+     * reach a clear pose behind it.
      */
     fun starts(physical: TrajectoryPlanner, position: Point, headingDegrees: Double, trail: List<Point>): List<Point?> {
         val out = mutableListOf<Point?>()
@@ -120,7 +123,10 @@ object DriftRecovery {
         while (d <= MAX_BACK_OFF_M + 1e-9) {
             val q = Point(position.x - d * cos(rad), position.y - d * sin(rad))
             if (distanceToTrail(q, trail) > TRAIL_TOLERANCE_M) break
-            if (bodyInside(physical, q, headingDegrees)) out += q
+            if (bodyInside(physical, q, headingDegrees)) {
+                if (!physical.leavesStraight(position, q, headingDegrees)) break
+                out += q
+            }
             d += BACK_OFF_STEP_M
         }
         return out

@@ -24,7 +24,15 @@ data class MowingEstimate(val totalSeconds: Double, val recharges: Int) {
             error(tr("Estimate longer than seven days", "Estimation supérieure à sept jours"))
         }
 
-        fun fromDistance(meters: Double, speedMps: Double, autonomyMinutes: Double, chargeMinutes: Double, battery: Double, lowerPercent: Double = 20.0, upperPercent: Double = 90.0): MowingEstimate {
+        fun fromDistance(
+            meters: Double,
+            speedMps: Double,
+            autonomyMinutes: Double,
+            chargeMinutes: Double,
+            battery: Double,
+            lowerPercent: Double = 20.0,
+            upperPercent: Double = 90.0,
+        ): MowingEstimate {
             val schedule = rechargeSchedule(meters, speedMps, autonomyMinutes, chargeMinutes, battery, lowerPercent, upperPercent)
             return MowingEstimate(meters / speedMps + schedule.sumOf { it.chargeSeconds }, schedule.size)
         }

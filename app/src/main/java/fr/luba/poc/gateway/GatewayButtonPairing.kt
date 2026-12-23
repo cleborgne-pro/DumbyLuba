@@ -66,8 +66,14 @@ object GatewayButtonPairing {
             ?: throw IllegalStateException(
                 if (announced.isEmpty()) tr("no gateway found on this Wi-Fi: is the ESP32 on the same Wi-Fi?",
                     "aucune passerelle trouvée sur ce Wi-Fi : l'ESP32 est-elle sur le même Wi-Fi ?")
-                else tr("no ESP32 open for pairing: briefly press its PWR button, wait for the double flash of the LED (about 20 s), then try again within 3 min",
-                    "aucune ESP32 ouverte à l'appairage : appuyez brièvement sur son bouton PWR, attendez le double clignotement de la LED (une vingtaine de secondes), puis réessayez dans les 3 min"))
+                else tr(
+                    "no ESP32 open for pairing: briefly press its PWR button, wait for the double flash of the LED (about 20 s), ",
+                    "aucune ESP32 ouverte à l'appairage : appuyez brièvement sur son bouton PWR, attendez le double clignotement de la LED (une vingtaine de secondes), ",
+                ) + tr(
+                    "then try again within 3 min",
+                    "puis réessayez dans les 3 min",
+                ),
+            )
         val channel = GatewayChannel.open(pairing.host, pairing.port, pairing.code)
         runCatching { channel.send(GatewayProtocol.CLOSE) }
         channel.close()

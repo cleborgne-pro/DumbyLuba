@@ -22,7 +22,8 @@ object InterruptionSummary {
         val label = when {
             Regex("""protection (40|41|42|99)\b""").containsMatchIn(detail) || has("Positionnement indisponible", "Positioning not available") ->
                 tr("Robot positioning lost (weak satellite or RTK signal)", "Positionnement du robot perdu (signal satellite ou RTK faible)")
-            has("Recul impossible", "Back-off impossible", "could not back off") -> tr("Obstacle contact: the robot could not back off", "Contact avec un obstacle : le robot n'a pas pu reculer")
+            has("Recul impossible", "Back-off impossible", "could not back off") ->
+                tr("Obstacle contact: the robot could not back off", "Contact avec un obstacle : le robot n'a pas pu reculer")
             has("protection 25", "verrou de collision", "collision lock", "Contact bumper", "Contact pare-chocs", "Bumper contact",
                 "contournements déjà effectués", "bypasses already done", "bypasses already made") ->
                 tr("Obstacle contact", "Contact avec un obstacle")
@@ -34,6 +35,7 @@ object InterruptionSummary {
             has("Perte BLE", "BLE interrompu", "timeout GATT", "GATT", "télémétrie", "périmé", "BLE lost", "BLE interrupted",
                 "telemetry", "stale") -> tr("Link lost with the robot", "Liaison perdue avec le robot")
             has("STOP manuel", "Manual STOP") -> tr("Stopped with the STOP button", "Arrêtée avec le bouton STOP")
+            has("Mise en pause", "Paused by the user") -> tr("Paused", "En pause")
             has("Écart au trajet", "Enveloppe robot", "Sortie de trajectoire", "Dérive", "Route deviation", "Robot envelope",
                 "Trajectory exit", "Route exit", "Drift") -> tr("Robot left its route", "Robot sorti de sa trajectoire")
             has("Batterie", "batterie", "Battery", "battery") -> tr("Battery too low", "Batterie trop faible")

@@ -232,8 +232,14 @@ The stop "Robot envelope outside the safe corridor" when leaving the 14:16 bypas
   real mowing. Back-off impossible after a contact (no trace, chassis blocked behind): stop, progress kept for the
   resume.
 - Wheels commanded without translation for 3 s ("Presumed blockage") or without progress for 15 s, on the Fold or the
-  gateway (`RouteBlocked`): handled as a contact without its code (estimated obstacle `contactObstacle`, labelled
-  "Blockage during the mission", back-off, bypass, `DifficultyKind.BLOCKED`), no obstacle photo nor teach proposal.
+  gateway (`RouteBlocked`): first a run-up retry (`StallRetry`, `RouteMission.stalled`): the resume of a border
+  contact (`DriftRecovery.plan` with `afterContact`, back-off of at least 30 cm along the trail, blades-OFF link back
+  onto the same route), event `route_stall_retry`, at most `StallRetry.MAX_RETRIES` (6) per mission. Stalled again
+  within `StallRetry.SAME_SPOT_M` (1.5 m) of an earlier stall, or no such resume: handled as a contact without its code
+  (estimated obstacle `contactObstacle`, labelled "Blockage during the mission", back-off, bypass,
+  `DifficultyKind.BLOCKED`), no obstacle photo nor teach proposal. Before (2026-11-08, 17:58), a slip on a slope went
+  straight to the estimated obstacle 54 cm in front of the robot; with it, neither the bypass nor the deferral found a
+  route and the mowing stopped at 46 %.
 - Contact during docking, the cutting test (Blade test → While moving) or the bypass course of Service → Obstacle
   tests: stop as before. Since 0.47.0, a contact on the return route to recharge or on the resume link is bypassed as
   during mowing.

@@ -87,8 +87,12 @@ object GatewayProtocol {
 
     /** Readable refusal for a protocol version mismatch, with both versions, in the current language. */
     fun versionMismatch(gatewayVersion: Int): String = tr(
-        "Different gateway protocol (gateway v$gatewayVersion, this phone v$VERSION): install the same DumbyLuba version on both phones (this phone: ${BuildConfig.VERSION_NAME})",
-        "Protocole de passerelle différent (passerelle v$gatewayVersion, ce téléphone v$VERSION) : installer la même version de DumbyLuba sur les deux téléphones (ce téléphone : ${BuildConfig.VERSION_NAME})")
+        "Different gateway protocol (gateway v$gatewayVersion, this phone v$VERSION): ",
+        "Protocole de passerelle différent (passerelle v$gatewayVersion, ce téléphone v$VERSION) : ",
+    ) + tr(
+        "install the same DumbyLuba version on both phones (this phone: ${BuildConfig.VERSION_NAME})",
+        "installer la même version de DumbyLuba sur les deux téléphones (ce téléphone : ${BuildConfig.VERSION_NAME})",
+    )
 
     /** Period at which the gateway health is sent to the pilot. */
     const val HEALTH_MS = 5000L
@@ -203,11 +207,23 @@ data class GatewayHealth(val batteryPercent: Int = -1, val charging: Boolean = f
     val wifiRssiDbm: Int = -1000, val wifiMbps: Int = -1, val thermalStatus: Int = -1,
     val powerSave: Boolean = false, val batteryExempt: Boolean = true, val screenOn: Boolean = false,
     /** Acceleration of the gateway phone (m/s², Android frame) and its age when sent, for the terrain; null if absent. */
-    val gravity: PhoneGravity? = null, val gravityAgeMs: Int = 0) {
+    val gravity: PhoneGravity? = null, val gravityAgeMs: Int = 0,
+    /** Robot notifications the gateway's safety reducer failed on since it started ([GatewaySafety.telemetryFailures]). */
+    val telemetryFailures: Int = 0) {
     fun encode(): ByteArray = GatewayProtocol.ints(batteryPercent, if (charging) 1 else 0, batteryTempDeciC, wifiRssiDbm, wifiMbps,
-        thermalStatus, if (powerSave) 1 else 0, if (batteryExempt) 1 else 0, if (screenOn) 1 else 0) +
-        (gravity?.let { g -> GatewayProtocol.ints((g.x * 1000).toInt(), (g.y * 1000).toInt(), (g.z * 1000).toInt(), gravityAgeMs.coerceAtLeast(0)) }
-            ?: ByteArray(0))
+        thermalStatus, if (powerSave) 1 else 0, if (batteryExempt) 1 else 0, if (screenOn) 1 else 0) + gravityAndFailures()
+
+    /**
+     * Fields appended after the first nine: gravity (4), then the failure count. Without gravity but with failures, the
+     * gravity slots carry an age of -1, read back as no gravity.
+     */
+    private fun gravityAndFailures(): ByteArray {
+        if (gravity == null && telemetryFailures <= 0) return ByteArray(0)
+        val g = gravity ?: PhoneGravity(0.0, 0.0, 0.0)
+        val age = if (gravity == null) NO_GRAVITY else gravityAgeMs.coerceAtLeast(0)
+        val slots = GatewayProtocol.ints((g.x * 1000).toInt(), (g.y * 1000).toInt(), (g.z * 1000).toInt(), age)
+        return if (telemetryFailures > 0) slots + GatewayProtocol.ints(telemetryFailures) else slots
+    }
 
     /**
      * Reason to stop any autonomous tracking (even blades OFF). The battery is not part of it: if the phone mounted on the
@@ -243,6 +259,8 @@ data class GatewayHealth(val batteryPercent: Int = -1, val charging: Boolean = f
         if (wifiRssiDbm in -127..-70) add(tr("gateway Wi-Fi weak ($wifiRssiDbm dBm)", "Wi-Fi de la passerelle faible ($wifiRssiDbm dBm)"))
         if (powerSave) add(tr("battery saver active on the gateway", "économiseur d'énergie actif sur la passerelle"))
         if (!batteryExempt) add(tr("gateway not exempted from battery optimization", "passerelle non exemptée de l'optimisation batterie"))
+        if (telemetryFailures > 0) add(tr("gateway failed to read the robot telemetry $telemetryFailures time(s): blades treated as turning",
+            "lecture de la télémétrie du robot en échec $telemetryFailures fois sur la passerelle : lames considérées en rotation"))
     }
 
     companion object {
@@ -253,19 +271,37 @@ data class GatewayHealth(val batteryPercent: Int = -1, val charging: Boolean = f
             fun int(i: Int) = ((payload[i * 4].toInt() and 255) shl 24) or ((payload[i * 4 + 1].toInt() and 255) shl 16) or
                 ((payload[i * 4 + 2].toInt() and 255) shl 8) or (payload[i * 4 + 3].toInt() and 255)
             // Fields added at the end of the frame: absent from older gateways (and from the ESP32).
-            val gravity = if (payload.size >= 13 * 4) PhoneGravity(int(9) / 1000.0, int(10) / 1000.0, int(11) / 1000.0) else null
+            val withSlots = payload.size >= 13 * 4 && int(12) != NO_GRAVITY
+            val gravity = if (withSlots) PhoneGravity(int(9) / 1000.0, int(10) / 1000.0, int(11) / 1000.0) else null
             return GatewayHealth(int(0), int(1) == 1, int(2), int(3), int(4), int(5), int(6) == 1, int(7) == 1, int(8) == 1,
-                gravity, if (gravity != null) int(12) else 0)
+                gravity, if (gravity != null) int(12) else 0, if (payload.size >= 14 * 4) int(13).coerceAtLeast(0) else 0)
         }
+
+        /** Gravity age written when the frame carries no gravity but a later field. */
+        private const val NO_GRAVITY = -1
     }
 }
 
-/** Limits code attempts: [maxFailures] failures per [windowMs], then refusal until they expire. */
-class AttemptLimiter(private val maxFailures: Int = 5, private val windowMs: Long = 60_000) {
-    private val failures = ArrayDeque<Long>()
-    @Synchronized fun blocked(now: Long): Boolean { purge(now); return failures.size >= maxFailures }
-    @Synchronized fun failed(now: Long) { purge(now); failures.addLast(now) }
-    private fun purge(now: Long) { while (failures.isNotEmpty() && now - failures.first() >= windowMs) failures.removeFirst() }
+/**
+ * Limits code attempts per address: [maxFailures] failures per [windowMs], then refusal until they expire. Counted for
+ * the whole gateway, the failures of any host of the network kept the pilot out too. At most [maxPeers] addresses are
+ * followed: beyond, the one whose last failure is the oldest is forgotten.
+ */
+class AttemptLimiter(private val maxFailures: Int = 5, private val windowMs: Long = 60_000, private val maxPeers: Int = 32) {
+    private val failures = HashMap<String, ArrayDeque<Long>>()
+    @Synchronized fun blocked(now: Long, peer: String): Boolean = recent(now, peer) >= maxFailures
+    @Synchronized fun failed(now: Long, peer: String) {
+        recent(now, peer)
+        failures.getOrPut(peer) { ArrayDeque() }.addLast(now)
+        if (failures.size > maxPeers) failures.minByOrNull { it.value.last() }?.let { failures.remove(it.key) }
+    }
+    /** Failures of [peer] still in the window; an address without any is forgotten. */
+    private fun recent(now: Long, peer: String): Int {
+        val times = failures[peer] ?: return 0
+        while (times.isNotEmpty() && now - times.first() >= windowMs) times.removeFirst()
+        if (times.isEmpty()) failures.remove(peer)
+        return times.size
+    }
 }
 
 /**
@@ -316,6 +352,8 @@ object GatewayWireText {
     )
     private val patterns: List<Pair<Regex, (MatchResult) -> String>> = listOf(
         Regex("Trame inconnue (-?\\d+)") to { m -> "Unknown frame ${m.groupValues[1]}" },
+        Regex(Regex.escape(GatewaySafety.TELEMETRY_FAILURE_TEXT) + " \\((\\w*)\\)") to
+            { m -> "Telemetry reading failed: blades treated as turning (${m.groupValues[1]})" },
         Regex("La passerelle tient déjà un autre robot \\((.*)\\)") to { m -> "The gateway already holds another robot (${m.groupValues[1]})" },
         Regex("passerelle arrêtée sur le téléphone posé sur le robot ; (.*)", RegexOption.DOT_MATCHES_ALL) to
             { m -> "gateway stopped on the phone mounted on the robot; ${display(m.groupValues[1])}" },

@@ -26,7 +26,7 @@ enum class ThemeMode(private val labelEn: String, private val labelFr: String) {
 }
 
 // Like the Mammotion app: primary actions as an "ink" pill, settings and
-// selections in green (sliders, switches, checkboxes), values in blue.
+// selections in green (sliders, switches, checkboxes), values in primary text.
 private fun lightScheme(colors: LubaColors) = lightColorScheme(
     primary = colors.Ink,
     onPrimary = colors.OnInk,

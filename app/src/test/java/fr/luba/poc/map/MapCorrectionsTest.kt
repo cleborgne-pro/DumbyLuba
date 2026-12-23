@@ -6,6 +6,7 @@ import fr.luba.poc.planning.PlanningNavigation
 import fr.luba.poc.planning.PlanningRequest
 import fr.luba.poc.planning.RoutePlanning
 import fr.luba.poc.simulation.MapBase
+import kotlin.io.path.createTempDirectory
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -189,7 +190,7 @@ class MapCorrectionsTest {
     }
 
     @Test fun storeWritesAtomicallyAndReadsBack() {
-        val dir = createTempDir("corrections")
+        val dir = createTempDirectory("corrections").toFile()
         try {
             val store = MapCorrectionStore(dir)
             assertTrue(store.load().isEmpty())

@@ -8,7 +8,13 @@ import fr.luba.poc.map.Point
 import fr.luba.poc.map.RobotMap
 import java.security.MessageDigest
 
-data class MapBase(val point:Point,val origin:String,val influenceRadiusM:Double?=DEFAULT_INFLUENCE_RADIUS_M,val entryHeadingDegrees:Double?=null,val approachDistanceM:Double=1.5) {
+data class MapBase(
+    val point: Point,
+    val origin: String,
+    val influenceRadiusM: Double? = DEFAULT_INFLUENCE_RADIUS_M,
+    val entryHeadingDegrees: Double? = null,
+    val approachDistanceM: Double = 1.5,
+) {
     companion object { const val DEFAULT_INFLUENCE_RADIUS_M = 1.5 }
     init {
         require(approachDistanceM.isFinite() && approachDistanceM in 1.0..1.5)
@@ -32,14 +38,24 @@ fun baseOriginLabel(origin: String): String = when {
 /** Frame tied to the exact geometry, not shared between maps/robots. */
 class BaseStore(context:Context,map:RobotMap) {
     private val prefs=context.getSharedPreferences("map-bases",Context.MODE_PRIVATE)
-    private val key=MessageDigest.getInstance("SHA-256").digest(map.originalShapes.joinToString { "${it.id}:${it.type}:${it.points}" }.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+    private val key = MessageDigest.getInstance("SHA-256")
+        .digest(map.originalShapes.joinToString { "${it.id}:${it.type}:${it.points}" }.toByteArray())
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
     fun read():MapBase? {
         val value=prefs.getString(key,null)?.split('|') ?: return null
-        return try { MapBase(Point(value[0].toDouble(),value[1].toDouble()),value[2],value.getOrNull(3)?.toDoubleOrNull() ?: MapBase.DEFAULT_INFLUENCE_RADIUS_M,value.getOrNull(4)?.toDoubleOrNull()?.let { heading ->
-            if(value.getOrNull(6)=="2" || value[2]=="Placée manuellement" || value[2]=="Démonstration") heading
-            else if(value[2].contains("recharge")) MapHeading.migrateDockEntry(heading)
-            else null
-        },value.getOrNull(5)?.toDoubleOrNull() ?: 1.5) } catch(_:Exception) { null }
+        return try {
+            MapBase(
+                Point(value[0].toDouble(), value[1].toDouble()),
+                value[2],
+                value.getOrNull(3)?.toDoubleOrNull() ?: MapBase.DEFAULT_INFLUENCE_RADIUS_M,
+                value.getOrNull(4)?.toDoubleOrNull()?.let { heading ->
+                    if (value.getOrNull(6) == "2" || value[2] == "Placée manuellement" || value[2] == "Démonstration") heading
+                    else if (value[2].contains("recharge")) MapHeading.migrateDockEntry(heading)
+                    else null
+                },
+                value.getOrNull(5)?.toDoubleOrNull() ?: 1.5,
+            )
+        } catch(_:Exception) { null }
     }
     /** Base of a real map: station sent by the robot, otherwise the base observed while charging. */
     fun resolve(map:RobotMap,saved:MapBase?=read()):MapBase? = map.station?.let { station ->
@@ -59,5 +75,13 @@ class BaseStore(context:Context,map:RobotMap) {
         paths.forEach { path -> val points=org.json.JSONArray(); path.forEach { points.put(org.json.JSONArray().put(it.x).put(it.y)) }; array.put(points) }
         prefs.edit { putString("$key-accesses",array.toString()) }
     }
-    fun save(base:MapBase) { prefs.edit { putString(key,"${base.point.x}|${base.point.y}|${base.origin}|${base.influenceRadiusM ?: ""}|${base.entryHeadingDegrees ?: ""}|${base.approachDistanceM}|2") } }
+    fun save(base: MapBase) {
+        prefs.edit {
+            putString(
+                key,
+                "${base.point.x}|${base.point.y}|${base.origin}|${base.influenceRadiusM ?: ""}|" +
+                    "${base.entryHeadingDegrees ?: ""}|${base.approachDistanceM}|2",
+            )
+        }
+    }
 }

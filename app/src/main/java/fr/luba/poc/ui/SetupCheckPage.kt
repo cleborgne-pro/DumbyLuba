@@ -73,7 +73,10 @@ fun SetupCheckPage(robot: RobotBle, state: RobotUi, back: () -> Unit, open: (Str
                 val probe = when {
                     linked -> null
                     !config.validPilotCode() -> { error = tr("no gateway paired: scan its QR code", "aucune passerelle appairée : scannez son QR code"); null }
-                    s.connection != ConnectionState.Disconnected -> { error = tr("connection in progress: check again in a moment", "connexion en cours : vérifiez de nouveau dans un instant"); null }
+                    s.connection != ConnectionState.Disconnected -> {
+                        error = tr("connection in progress: check again in a moment", "connexion en cours : vérifiez de nouveau dans un instant")
+                        null
+                    }
                     else -> withContext(Dispatchers.IO) { runCatching { GatewayClient.probe(context, config) } }
                         .onFailure { error = it.message ?: it.javaClass.simpleName }.getOrNull()
                 }
@@ -108,9 +111,18 @@ fun SetupCheckPage(robot: RobotBle, state: RobotUi, back: () -> Unit, open: (Str
             enabled = !running, icon = Icons.Rounded.Refresh)
     }) {
         InfoNote(when (role) {
-            GatewayRole.CLIENT -> tr("Pilot through a gateway: Wi-Fi, gateway, robot, placement and safety, link by link.", "Pilote via une passerelle : Wi-Fi, passerelle, robot, placement et sécurité, maillon par maillon.")
-            GatewayRole.GATEWAY -> tr("Phone mounted on the robot: what it needs to hold the robot for the pilot.", "Téléphone posé sur le robot : ce dont il a besoin pour tenir le robot pour le pilote.")
-            GatewayRole.OFF -> tr("Direct Bluetooth from this phone: permission, robot in range, then safety.", "Bluetooth direct depuis ce téléphone : permission, robot à portée, puis sécurité.")
+            GatewayRole.CLIENT -> tr(
+                "Pilot through a gateway: Wi-Fi, gateway, robot, placement and safety, link by link.",
+                "Pilote via une passerelle : Wi-Fi, passerelle, robot, placement et sécurité, maillon par maillon.",
+            )
+            GatewayRole.GATEWAY -> tr(
+                "Phone mounted on the robot: what it needs to hold the robot for the pilot.",
+                "Téléphone posé sur le robot : ce dont il a besoin pour tenir le robot pour le pilote.",
+            )
+            GatewayRole.OFF -> tr(
+                "Direct Bluetooth from this phone: permission, robot in range, then safety.",
+                "Bluetooth direct depuis ce téléphone : permission, robot à portée, puis sécurité.",
+            )
         })
         if (running) LubaProgress(Modifier.fillMaxWidth())
         val list = items

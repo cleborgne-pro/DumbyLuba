@@ -1,9 +1,7 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
-import android.annotation.SuppressLint
-import android.bluetooth.*
-import android.bluetooth.le.*
+import android.app.Application
+import android.content.Context
 import android.os.SystemClock
 import androidx.core.content.edit
 import androidx.lifecycle.viewModelScope
@@ -11,17 +9,16 @@ import fr.luba.poc.Clock
 import fr.luba.poc.alerts.*
 import fr.luba.poc.auth.AccountMode
 import fr.luba.poc.camera.ObstaclePhotoRequest
+import fr.luba.poc.camera.ObstaclePhotoStore
 import fr.luba.poc.camera.ObstaclePhotoTiming
 import fr.luba.poc.camera.ObstaclePhotoUi
 import fr.luba.poc.diagnostics.*
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
-import fr.luba.poc.mowing.*
 import fr.luba.poc.obstacles.*
-import fr.luba.poc.protocol.*
-import fr.luba.poc.simulation.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -32,7 +29,6 @@ import kotlinx.coroutines.launch
  * Extracted from [RobotBle] by delegation: the host keeps the shared link and state, this class owns its own
  * state; the forwarders below list what it still reads from the host.
  */
-@SuppressLint("MissingPermission")
 internal class ObstaclePhotoRunner(private val host: RobotBle) {
     // Host members used here (forwarders keep the moved code unchanged).
     private fun update(block: (RobotUi) -> RobotUi) = host.update(block)
@@ -45,20 +41,9 @@ internal class ObstaclePhotoRunner(private val host: RobotBle) {
         set(value) { host.commands = value }
     private val handler get() = host.handler
     private val log get() = host.log
-    private var navConfig
-        get() = host.navConfig
-        set(value) { host.navConfig = value }
-    private var navCourse: LocalObstacle?
-        get() = host.navCourse
-        set(value) { host.navCourse = value }
-    private var navMapPlan: MapNavPlan?
-        get() = host.navMapPlan
-        set(value) { host.navMapPlan = value }
     private var periodic: Job?
         get() = host.periodic
         set(value) { host.periodic = value }
-    private val photoPrefs get() = host.photoPrefs
-    private val photoStore get() = host.photoStore
     private var readyAt
         get() = host.readyAt
         set(value) { host.readyAt = value }
@@ -71,8 +56,22 @@ internal class ObstaclePhotoRunner(private val host: RobotBle) {
     private val state get() = host.state
 
     /** Last obstacle notification without a photo (photo disabled): bounces of the same contact are ignored. */
+    private val photoPrefs = host.getApplication<Application>().getSharedPreferences("obstacle_photo", Context.MODE_PRIVATE)
+    private val photoStore = host.getApplication<Application>().let { app ->
+        ObstaclePhotoStore(app.filesDir, runCatching { app.getExternalFilesDir("obstacle-photos") }.getOrNull())
+    }
     private var lastObstacleAlertAt = 0L
     private var photoDone: CompletableDeferred<Boolean>? = null
+
+    /** Photo settings and the photos already taken, read when the app starts. */
+    internal fun load() {
+        update { it.copy(obstaclePhoto = it.obstaclePhoto.copy(enabled = photoPrefs.getBoolean("enabled", true),
+            camera = ObstaclePhotoUi.cameraOf(photoPrefs.getInt("camera", ObstaclePhotoUi.CAMERA_FRONT)))) }
+        host.viewModelScope.launch(Dispatchers.IO) {
+            val photos = runCatching { photoStore.list() }.getOrDefault(emptyList())
+            handler.post { update { it.copy(obstaclePhoto = it.obstaclePhoto.copy(photos = photos)) } }
+        }
+    }
 
     fun setObstaclePhotoEnabled(enabled: Boolean) {
         photoPrefs.edit { putBoolean("enabled", enabled) }
@@ -95,8 +94,9 @@ internal class ObstaclePhotoRunner(private val host: RobotBle) {
         val photo = state.value.obstaclePhoto
         // Only when a back-off will follow the contact: local route (or gateway leg) with bypass,
         // move to a point with physical guard (not in a cutting test or an obstacle course).
+        val nav = host.navigation
         val reverseFollows = (state.value.robotRoute.running && (routeBypassArmed || remoteLegActive)) ||
-            (state.value.navTest.running && navMapPlan?.physicalGuard == true && !navConfig.tonte && navCourse == null)
+            (state.value.navTest.running && nav.navMapPlan?.physicalGuard == true && !nav.navConfig.tonte && nav.navCourse == null)
         if (!reverseFollows) return
         val now = Clock.now()
         // Bounce of the same contact: the pending request is enough.
@@ -122,11 +122,19 @@ internal class ObstaclePhotoRunner(private val host: RobotBle) {
      * held still (zero speed, manual mode with blades stopped, errors polled). The route then resumes,
      * whether or not the photo was taken.
      */
+    @OptIn(ExperimentalCoroutinesApi::class) // getCompleted(), read once isCompleted is true
     internal suspend fun holdForObstaclePhoto(prefix: String, heightMm: Int) {
         val request = state.value.obstaclePhoto.request ?: return
         if (!state.value.obstaclePhoto.enabled || AccountMode.localOnly) return
         val done = CompletableDeferred<Boolean>().also { photoDone = it }
-        update { it.copy(obstaclePhoto = it.obstaclePhoto.copy(request = request.copy(readyAt = Clock.now()), status = tr("Obstacle photo · robot still", "Photo de l'obstacle · robot immobile"))) }
+        update {
+            it.copy(
+                obstaclePhoto = it.obstaclePhoto.copy(
+                    request = request.copy(readyAt = Clock.now()),
+                    status = tr("Obstacle photo · robot still", "Photo de l'obstacle · robot immobile"),
+                ),
+            )
+        }
         val began = SystemClock.elapsedRealtime()
         var keepalive = 0L
         try {
@@ -145,7 +153,9 @@ internal class ObstaclePhotoRunner(private val host: RobotBle) {
         } finally { if (photoDone === done) photoDone = null }
         val taken = done.isCompleted && done.getCompleted()
         if (!taken) {
-            val reason = state.value.obstaclePhoto.status.takeIf { it.startsWith(tr("Photo failed", "Photo impossible")) || it.startsWith(tr("Photo not saved", "Photo non enregistrée")) }
+            val reason = state.value.obstaclePhoto.status.takeIf {
+                it.startsWith(tr("Photo failed", "Photo impossible")) || it.startsWith(tr("Photo not saved", "Photo non enregistrée"))
+            }
                 ?: tr("Photo not taken within ${ObstaclePhotoUi.HOLD_MS / 1000} s", "Photo non prise en ${ObstaclePhotoUi.HOLD_MS / 1000} s")
             update { it.copy(obstaclePhoto = it.obstaclePhoto.copy(request = null, status = tr("$reason · route resumed", "$reason · trajet repris"))) }
             event("obstacle_photo_missed", reason, mapOf("code" to request.code, "waitMs" to SystemClock.elapsedRealtime() - began))
@@ -166,17 +176,37 @@ internal class ObstaclePhotoRunner(private val host: RobotBle) {
             handler.post {
                 saved.onSuccess { photo ->
                     val label = ObstaclePhotoUi.cameraLabel(camera)
-                    val stale = if (timing.fresh) "" else tr(" · image possibly taken before the back-off (stream lagging)", " · image peut-être antérieure au recul (flux en retard)")
-                    update { it.copy(obstaclePhoto = it.obstaclePhoto.copy(photos = photos, status = tr("Obstacle photo saved ($label, ${photo.delaySeconds} s after the contact)", "Photo de l'obstacle enregistrée ($label, ${photo.delaySeconds} s après le contact)") +
-                        (if (camera != request.camera) tr(" · ${ObstaclePhotoUi.cameraLabel(request.camera)} without image", " · ${ObstaclePhotoUi.cameraLabel(request.camera)} sans image") else "") + stale)) }
+                    val stale = if (timing.fresh) "" else tr(
+                        " · image possibly taken before the back-off (stream lagging)",
+                        " · image peut-être antérieure au recul (flux en retard)",
+                    )
+                    val savedText = tr(
+                        "Obstacle photo saved ($label, ${photo.delaySeconds} s after the contact)",
+                        "Photo de l'obstacle enregistrée ($label, ${photo.delaySeconds} s après le contact)",
+                    )
+                    val noImageSuffix = if (camera != request.camera) {
+                        val wantedLabel = ObstaclePhotoUi.cameraLabel(request.camera)
+                        tr(" · $wantedLabel without image", " · $wantedLabel sans image")
+                    } else ""
+                    update { it.copy(obstaclePhoto = it.obstaclePhoto.copy(photos = photos, status = savedText + noImageSuffix + stale)) }
                     event("obstacle_photo", tr("Obstacle photo saved", "Photo de l'obstacle enregistrée"), mapOf("file" to photo.file.name, "bytes" to jpeg.size,
                         "code" to request.code, "x" to request.x, "y" to request.y, "delayMs" to takenAt - request.contactAt,
                         "camera" to camera, "wantedCamera" to request.camera, "fresh" to timing.fresh, "frameAgeMs" to timing.frameAgeMs,
                         "streamDelayMs" to timing.delayMs, "afterStopMs" to timing.afterStopMs))
-                    host.alerts.alertObstacle(request, tr("photo ($label) ${photo.delaySeconds} s after the contact$stale", "photo ($label) ${photo.delaySeconds} s après le contact$stale"), photo.file)
+                    host.alerts.alertObstacle(
+                        request,
+                        tr(
+                            "photo ($label) ${photo.delaySeconds} s after the contact$stale",
+                            "photo ($label) ${photo.delaySeconds} s après le contact$stale",
+                        ),
+                        photo.file,
+                    )
                 }.onFailure { error ->
-                    update { it.copy(obstaclePhoto = it.obstaclePhoto.copy(status = tr("Photo not saved: ${error.message ?: error.javaClass.simpleName}", "Photo non enregistrée : ${error.message ?: error.javaClass.simpleName}"))) }
-                    event("obstacle_photo_error", tr("Photo not saved", "Photo non enregistrée"), mapOf("reason" to (error.message ?: error.javaClass.simpleName)))
+                    val detail = error.message ?: error.javaClass.simpleName
+                    update {
+                        it.copy(obstaclePhoto = it.obstaclePhoto.copy(status = tr("Photo not saved: $detail", "Photo non enregistrée : $detail")))
+                    }
+                    event("obstacle_photo_error", tr("Photo not saved", "Photo non enregistrée"), mapOf("reason" to detail))
                 }
                 done?.complete(saved.isSuccess)
             }

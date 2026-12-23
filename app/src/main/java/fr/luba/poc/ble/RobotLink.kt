@@ -1,4 +1,3 @@
-@file:Suppress("DEPRECATION")
 package fr.luba.poc.ble
 
 import android.annotation.SuppressLint
@@ -18,6 +17,8 @@ interface RobotLink {
     /** Writes a complete BluFi frame (sequence already assigned); response through [Listener.onWritten]. */
     fun write(frame: ByteArray): Boolean
     fun readRssi(): Boolean
+    /** Drops the writes queued and not sent yet (gateway link): their late confirmation would go to the next write. */
+    fun dropUnsent() {}
     /** Deliberate close: no more callbacks afterwards. */
     fun close()
     /** Short label for the log ("BLE", "passerelle 192.168.0.189"). */
@@ -93,7 +94,12 @@ class GattLink private constructor(private val listener: RobotLink.Listener) : R
             subscribe(g)
         }
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, code: Int) = guarded {
-            listener.onEvent(this@GattLink, "gatt_cccd", tr("Notification subscription", "Abonnement notifications"), mapOf("uuid" to descriptor.uuid.toString(), "statusCode" to code))
+            listener.onEvent(
+                this@GattLink,
+                "gatt_cccd",
+                tr("Notification subscription", "Abonnement notifications"),
+                mapOf("uuid" to descriptor.uuid.toString(), "statusCode" to code),
+            )
             check(descriptor.uuid == RobotLink.CCC && code == BluetoothGatt.GATT_SUCCESS) { tr("Notification subscription: $code", "Abonnement notifications : $code") }
             listener.onReady(this@GattLink, mtu)
         }
@@ -104,11 +110,15 @@ class GattLink private constructor(private val listener: RobotLink.Listener) : R
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) = guarded {
             if (characteristic.uuid == RobotLink.NOTIFY) listener.onNotification(this@GattLink, value.copyOf())
         }
+        @Suppress("DEPRECATION") // characteristic.value: the callback of Android 12 and below
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) = guarded {
             if (Build.VERSION.SDK_INT < 33 && characteristic.uuid == RobotLink.NOTIFY) listener.onNotification(this@GattLink, characteristic.value.copyOf())
         }
     }
 
+    // Legacy GATT API on purpose: the phones in use (Galaxy Fold, Redmi A1) run Android 12; the Android 13 variants
+    // (writeCharacteristic and writeDescriptor with a value) need a trial on a newer phone first.
+    @Suppress("DEPRECATION")
     private fun subscribe(g: BluetoothGatt) {
         val notification = requireNotNull(g.getService(RobotLink.SERVICE)?.getCharacteristic(RobotLink.NOTIFY))
         check(notification.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) { tr("Notifications unavailable", "Notifications indisponibles") }
@@ -118,6 +128,7 @@ class GattLink private constructor(private val listener: RobotLink.Listener) : R
         check(g.writeDescriptor(descriptor)) { tr("CCCD write refused", "Écriture CCCD refusée") }
     }
 
+    @Suppress("DEPRECATION") // legacy GATT API, see subscribe
     override fun write(frame: ByteArray): Boolean {
         val g = gatt ?: return false
         val target = write ?: return false

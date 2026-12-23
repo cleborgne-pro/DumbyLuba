@@ -17,9 +17,14 @@ data class NavHeadingMemory(val offset: Double, val supportM: Double, val atMs: 
         supportM < MIN_SUPPORT_M -> tr("heading measured over %.2f m only".format(supportM), "cap mesuré sur %.2f m seulement".format(supportM))
         nowMs - atMs > MAX_AGE_MS -> tr("previous drive ended ${(nowMs - atMs) / 1000} s ago", "trajet précédent terminé il y a ${(nowMs - atMs) / 1000} s")
         position == null || reportedHeading == null || !reportedHeading.isFinite() -> tr("position or heading unknown", "position ou cap inconnu")
-        position.distance(this.position) > MAX_MOVE_M -> tr("robot moved %.2f m since".format(position.distance(this.position)), "robot déplacé de %.2f m depuis".format(position.distance(this.position)))
-        abs(wrap180(reportedHeading - this.reportedHeading)) > MAX_TURN_DEGREES ->
-            tr("heading changed by %.0f° since".format(abs(wrap180(reportedHeading - this.reportedHeading))), "cap changé de %.0f° depuis".format(abs(wrap180(reportedHeading - this.reportedHeading))))
+        position.distance(this.position) > MAX_MOVE_M -> tr(
+            "robot moved %.2f m since".format(position.distance(this.position)),
+            "robot déplacé de %.2f m depuis".format(position.distance(this.position)),
+        )
+        abs(wrap180(reportedHeading - this.reportedHeading)) > MAX_TURN_DEGREES -> tr(
+            "heading changed by %.0f° since".format(abs(wrap180(reportedHeading - this.reportedHeading))),
+            "cap changé de %.0f° depuis".format(abs(wrap180(reportedHeading - this.reportedHeading))),
+        )
         else -> null
     }
 

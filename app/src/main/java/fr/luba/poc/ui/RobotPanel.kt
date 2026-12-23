@@ -152,8 +152,14 @@ fun RobotPanel(
         // Closed with the header's cross; the footer keeps only the useful action.
         LubaDialog(onDismissRequest = { refusal = null }, title = tr("Action blocked", "Action bloquée"), content = {
             StatusNote(message, tone = NoteTone.WARNING)
-            if (message.contains(tr("limit", "limite")) || message.contains("exclusion"))
-                InfoNote(tr("Move the robot more than one meter away from the boundaries and exclusions with manual control, then try again.", "Placez le robot à plus d'un mètre des limites et des exclusions avec le pilotage manuel, puis recommencez."))
+            if (message.contains(tr("limit", "limite")) || message.contains("exclusion")) {
+                InfoNote(
+                    tr(
+                        "Move the robot more than one meter away from the boundaries and exclusions with manual control, then try again.",
+                        "Placez le robot à plus d'un mètre des limites et des exclusions avec le pilotage manuel, puis recommencez.",
+                    ),
+                )
+            }
         }, footer = {
             if (message.contains(tr("locked after STOP", "verrouillé après STOP")))
                 PrimaryPillButton(tr("Unlock", "Déverrouiller"), { refusal = null; robot.unlockAfterStop() }, Modifier.fillMaxWidth())
@@ -174,13 +180,26 @@ fun RobotPanel(
     if (page == ServicePage.HUB) { ServiceHub(robot, state, modifier, onTabChange); return }
 
     // Guards shared by the tests: connection and no robot mission running.
-    val busy = state.robotRoute.running || state.manualActive || state.mowing.active || state.navTest.running ||
+    val busy = state.robotRoute.running || state.manualActive || state.navTest.running ||
         state.teach.running || state.campaign.running || state.bladeTestActive || state.mapLoading || state.silenceTest.running
     @Composable fun ColumnScope.requirements() {
-        if (page in ROBOT_ESSAYS && !state.ready)
-            StatusNote(tr("Robot not connected: this page unlocks as soon as it is (gateway or direct Bluetooth).", "Robot non connecté : cette page se débloque dès qu'il l'est (passerelle ou Bluetooth direct)."), tone = NoteTone.WARNING)
-        if (page in ROBOT_ESSAYS && page != ServicePage.MANUAL && (state.mowing.active || state.robotRoute.running))
-            SafetyNotice(tr("Mowing is in progress: finish it from the map before starting a test.", "Une tonte est en cours : terminez-la depuis la carte avant de lancer un essai."))
+        if (page in ROBOT_ESSAYS && !state.ready) {
+            StatusNote(
+                tr(
+                    "Robot not connected: this page unlocks as soon as it is (gateway or direct Bluetooth).",
+                    "Robot non connecté : cette page se débloque dès qu'il l'est (passerelle ou Bluetooth direct).",
+                ),
+                tone = NoteTone.WARNING,
+            )
+        }
+        if (page in ROBOT_ESSAYS && page != ServicePage.MANUAL && state.robotRoute.running) {
+            SafetyNotice(
+                tr(
+                    "Mowing is in progress: finish it from the map before starting a test.",
+                    "Une tonte est en cours : terminez-la depuis la carte avant de lancer un essai.",
+                ),
+            )
+        }
     }
 
     when (page) {
@@ -215,7 +234,13 @@ fun RobotPanel(
         ServicePage.LOGS -> PushedPage(page.title, back, modifier, bottomBar = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
                 SecondaryPillButton(tr("JSONL log", "Journal JSONL"), { export.launch("luba-m1-${Clock.now()}.jsonl") }, Modifier.weight(1f), enabled = !state.campaign.running)
-                PrimaryPillButton(tr("Export all (ZIP)", "Tout exporter (ZIP)"), exportArchive, Modifier.weight(1f), enabled = !state.campaign.running, icon = Icons.Rounded.IosShare)
+                PrimaryPillButton(
+                    tr("Export all (ZIP)", "Tout exporter (ZIP)"),
+                    exportArchive,
+                    Modifier.weight(1f),
+                    enabled = !state.campaign.running,
+                    icon = Icons.Rounded.IosShare,
+                )
             }
         }) {
             SettingsGroup(title = tr("Latest events", "Derniers événements")) {
@@ -241,18 +266,31 @@ fun RobotPanel(
 }
 
 /**
- * Manual control, page shared by the Device tab (shortcut from the home screen and the map) and Service:
+ * Manual control, page shared by the Robot tab (shortcut from the home screen and the map) and Service:
  * joysticks, entry to the dedicated "record by driving" page ([onOpenRecord]), then stopping a task started from the
  * Mammotion app.
  */
 @Composable
 fun ManualPage(robot: RobotBle, state: RobotUi, back: () -> Unit, modifier: Modifier = Modifier, onOpenRecord: () -> Unit = {}) {
     PushedPage(ServicePage.MANUAL.title, back, modifier) {
-        if (!state.ready) StatusNote(tr("Robot not connected: control unlocks as soon as it is (gateway or direct Bluetooth).", "Robot non connecté : le pilotage se débloque dès qu'il l'est (passerelle ou Bluetooth direct)."), tone = NoteTone.WARNING)
+        if (!state.ready) {
+            StatusNote(
+                tr(
+                    "Robot not connected: control unlocks as soon as it is (gateway or direct Bluetooth).",
+                    "Robot non connecté : le pilotage se débloque dès qu'il l'est (passerelle ou Bluetooth direct).",
+                ),
+                tone = NoteTone.WARNING,
+            )
+        }
         JoystickPanel(robot, state) {
             SettingsGroup(title = tr("Record by driving", "Enregistrer en pilotant")) {
                 val trace = state.driven
-                NavRow(if (trace != null) tr("Resume the recording", "Reprendre l'enregistrement") else tr("Record a zone, passage or no-go", "Enregistrer une zone, un passage ou une no-go"),
+                NavRow(
+                    if (trace != null) {
+                        tr("Resume the recording", "Reprendre l'enregistrement")
+                    } else {
+                        tr("Record a zone, passage or no-go", "Enregistrer une zone, un passage ou une no-go")
+                    },
                     icon = Icons.Rounded.Gamepad,
                     subtitle = tr("Dedicated page: map following the robot, camera and joysticks; kept on this phone only",
                         "Page dédiée : carte qui suit le robot, caméra et joysticks ; gardé sur ce téléphone uniquement"),
@@ -263,7 +301,12 @@ fun ManualPage(robot: RobotBle, state: RobotUi, back: () -> Unit, modifier: Modi
             SecondaryPillButton(tr("Stop the Mammotion task", "Arrêter la tâche Mammotion"), robot::stopMammotionTask, Modifier.fillMaxWidth(),
                 enabled = state.ready && !state.taskStopPending && !state.manualActive && !state.robotRoute.running && !state.navTest.running)
             if (state.taskStopStatus.isNotBlank()) StatusNote(state.taskStopStatus)
-            else InfoNote(tr("Stops a task started from the Mammotion app before controlling the robot from here.", "Arrête une tâche lancée depuis l'app Mammotion avant de piloter le robot d'ici."))
+            else InfoNote(
+                tr(
+                    "Stops a task started from the Mammotion app before controlling the robot from here.",
+                    "Arrête une tâche lancée depuis l'app Mammotion avant de piloter le robot d'ici.",
+                ),
+            )
         }
     }
 }
@@ -295,7 +338,10 @@ private fun TelemetryPage(state: RobotUi, back: () -> Unit, modifier: Modifier) 
             KeyValueRow(tr("Robot state (code)", "État robot (code)"), t.robotState?.toString() ?: "—")
             KeyValueRow(tr("Self-check", "Autotest"), t.selfCheck?.let { v -> SelfCheck.name(v)?.let { "$v · $it" } ?: v.toString() } ?: "—")
             KeyValueRow(tr("Sensors (code)", "Capteurs (code)"), t.sensorStatus?.toString() ?: "—")
-            KeyValueRow(tr("Blades", "Lames"), t.sensorStatus?.let { if ((it shr 9) and 7 == 0) tr("stopped", "arrêtées") else tr("non-zero state", "état non nul") } ?: tr("unknown", "inconnu"))
+            val bladesText = t.sensorStatus?.let {
+                if ((it shr 9) and 7 == 0) tr("stopped", "arrêtées") else tr("non-zero state", "état non nul")
+            } ?: tr("unknown", "inconnu")
+            KeyValueRow(tr("Blades", "Lames"), bladesText)
         }
         SettingsGroup(title = "Position") {
             KeyValueRow(tr("RTK status · quality", "RTK état · qualité"), "${t.rtkStatus ?: "—"} · ${t.positioningLevel ?: "—"}")
@@ -317,7 +363,12 @@ private fun TelemetryPage(state: RobotUi, back: () -> Unit, modifier: Modifier) 
 @Composable
 private fun AdvancedPage(robot: RobotBle, state: RobotUi, back: () -> Unit, modifier: Modifier) {
     PushedPage(ServicePage.ADVANCED.title, back, modifier) {
-        SafetyNotice(tr("An app crash does not guarantee that STOP is sent: keep the physical stop within reach.", "Un plantage de l'application ne garantit pas l'envoi de STOP : gardez l'arrêt physique accessible."))
+        SafetyNotice(
+            tr(
+                "An app crash does not guarantee that STOP is sent: keep the physical stop within reach.",
+                "Un plantage de l'application ne garantit pas l'envoi de STOP : gardez l'arrêt physique accessible.",
+            ),
+        )
         SettingsGroup(title = tr("Bluetooth link", "Liaison Bluetooth")) {
             SliderRow(tr("Telemetry validity delay", "Délai de validité de la télémétrie"), state.timeoutSeconds.toFloat(), { robot.setTimeout(it.toInt()) },
                 valueRange = 5f..30f, valueLabel = "${state.timeoutSeconds} s", steps = 24, enabled = state.connection == ConnectionState.Disconnected)
@@ -327,11 +378,19 @@ private fun AdvancedPage(robot: RobotBle, state: RobotUi, back: () -> Unit, modi
             KeyValueRow(tr("Connection", "Connexion"), "15 s")
             KeyValueRow(tr("BLE sync", "Synchronisation BLE"), "5 s")
             KeyValueRow(tr("Report renewal", "Renouvellement des rapports"), "8 s")
-            KeyValueRow(tr("Requested reports", "Rapports demandés"), tr("1 s, 200 ms during routes and tests (actual rate measured)", "1 s, 200 ms pendant les trajets et les essais (fréquence réelle mesurée)"))
+            KeyValueRow(
+                tr("Requested reports", "Rapports demandés"),
+                tr("1 s, 200 ms during routes and tests (actual rate measured)", "1 s, 200 ms pendant les trajets et les essais (fréquence réelle mesurée)"),
+            )
         }
         SettingsGroup(title = tr("Test limits", "Limites des essais")) {
             KeyValueRow(tr("Minimum battery", "Batterie minimale"), "30 %")
-            InfoNote(tr("Bluetooth diagnostics keep the robot stationary; the navigation test, the command cutoff and trial mowing make it move.", "Le diagnostic Bluetooth laisse le robot immobile ; l'essai de navigation, la coupure des commandes et la tonte d'essai le font rouler."))
+            InfoNote(
+                tr(
+                    "Bluetooth diagnostics keep the robot stationary; the navigation test, the command cutoff and trial mowing make it move.",
+                    "Le diagnostic Bluetooth laisse le robot immobile ; l'essai de navigation, la coupure des commandes et la tonte d'essai le font rouler.",
+                ),
+            )
         }
         // Development tool: only once the adb permission has been granted (otherwise it can do nothing).
         if (WirelessDebugKeeper.canWrite(LocalContext.current)) WirelessDebugGroup()
@@ -371,10 +430,20 @@ private fun ServiceHub(robot: RobotBle, state: RobotUi, modifier: Modifier, open
                         modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(link.robotName ?: if (connected || link.connected) model.label else tr("No robot connected", "Aucun robot connecté"), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        link.robotName ?: if (connected || link.connected) model.label else tr("No robot connected", "Aucun robot connecté"),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     if (model.named && link.robotName != null) Text(model.label, style = MaterialTheme.typography.bodySmall, color = colors.TextTertiary)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(7.dp).background(if (link.connected) colors.Green else if (connected || link.connecting) colors.Warning else colors.TextTertiary, CircleShape))
+                        val dotColor = if (link.connected) {
+                            colors.Green
+                        } else if (connected || link.connecting) {
+                            colors.Warning
+                        } else {
+                            colors.TextTertiary
+                        }
+                        Box(Modifier.size(7.dp).background(dotColor, CircleShape))
                         Text(link.summary, style = MaterialTheme.typography.bodySmall, color = colors.TextSecondary)
                     }
                 }
@@ -388,6 +457,9 @@ private fun ServiceHub(robot: RobotBle, state: RobotUi, modifier: Modifier, open
             }
             }
         }
+        // Without a link, the entries that drive or read the robot are greyed: said once here rather than left unexplained.
+        if (!ready) InfoNote(tr("Robot not connected: the greyed entries unlock once it is linked (gateway or direct Bluetooth).",
+            "Robot non connecté : les entrées grisées se débloquent dès qu'il est relié (passerelle ou Bluetooth direct)."))
         // Read-only mode of a model that is not validated (docs/features/supported-models.md).
         ModelSupport.readOnlyNote(robotName, model.label)?.let { StatusNote(it, tone = NoteTone.WARNING) }
         // Owner of such a model: the three supervised tests that can validate it.
@@ -423,7 +495,12 @@ private fun ServiceHub(robot: RobotBle, state: RobotUi, modifier: Modifier, open
         }
         SettingsGroup(title = tr("Supervised tests", "Essais supervisés")) {
             Entry(ServicePage.WATCHDOG, Icons.Rounded.TimerOff, tr("Stops on its own if the app goes silent", "Arrêt seul si l'application se tait"), enabled = ready,
-                value = when { state.silenceTest.running -> tr("in progress", "en cours"); state.motorWatchdog?.demonstrated == true -> tr("demonstrated", "démontré"); state.motorWatchdog != null -> tr("not demonstrated", "non démontré"); else -> tr("to test", "à tester") })
+                value = when {
+                    state.silenceTest.running -> tr("in progress", "en cours")
+                    state.motorWatchdog?.demonstrated == true -> tr("demonstrated", "démontré")
+                    state.motorWatchdog != null -> tr("not demonstrated", "non démontré")
+                    else -> tr("to test", "à tester")
+                })
             Entry(ServicePage.NAVIGATION, Icons.Rounded.Route, tr("Short route, blades stopped", "Parcours court, lames arrêtées"), enabled = ready,
                 value = if (state.navTest.running && !state.navTest.tonte && state.navTest.courseObstacleId == null) tr("in progress", "en cours") else null)
             Entry(ServicePage.BORDER, Icons.Rounded.Timeline, tr("One border, deviation measured", "Une bordure, écart mesuré"), enabled = ready)
@@ -467,7 +544,7 @@ private fun EventHealthGroup(robot: RobotBle) {
         KeyValueRow(tr("Events", "Événements"), current.events.toString())
         KeyValueRow(tr("STOP requests", "Demandes de STOP"), current.stops.toString())
         KeyValueRow(tr("Failures", "Échecs"), current.failures.toString())
-        if (current.lastLinkLossAt > 0) KeyValueRow(tr("Last link loss", "Dernière perte de liaison"), Format.time(current.lastLinkLossAt))
+        if (current.lastLinkLossAt > 0) KeyValueRow(tr("Last link loss", "Dernière perte de liaison"), Format.clock(current.lastLinkLossAt))
         current.averagePreparationMs?.let { KeyValueRow(tr("Average preparation", "Préparation moyenne"), "${Format.num(it / 1000.0)} s") }
         if (current.failures > 0) {
             StatusNote(tr("${current.failures} failure(s) this launch, link losses included: see Logs for the detail.",
@@ -493,7 +570,10 @@ private fun ConnectionPage(robot: RobotBle, state: RobotUi, back: () -> Unit, op
     var permissionStatus by remember { mutableStateOf("") }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.all { it }) { permissionStatus = ""; robot.scan(autoConnect = true) }
-        else permissionStatus = tr("Allow Bluetooth in the Android settings (Android 8 to 11: location turned on).", "Autorisez le Bluetooth dans les paramètres Android (Android 8 à 11 : localisation activée).")
+        else permissionStatus = tr(
+            "Allow Bluetooth in the Android settings (Android 8 to 11: location turned on).",
+            "Autorisez le Bluetooth dans les paramètres Android (Android 8 à 11 : localisation activée).",
+        )
     }
     val disconnected = state.connection == ConnectionState.Disconnected
     // Search with automatic connection if a single robot is found (logic in RobotBle).
@@ -506,7 +586,13 @@ private fun ConnectionPage(robot: RobotBle, state: RobotUi, back: () -> Unit, op
         if (disconnected && !state.scanning && !state.campaign.running) startScan()
     }
     PushedPage(ServicePage.CONNECTION.title, back, bottomBar = {
-        if (disconnected) PrimaryPillButton(if (state.scanning) tr("Searching…", "Recherche…") else tr("Search for robots", "Rechercher les robots"), startScan, Modifier.fillMaxWidth(), enabled = !state.scanning && !state.campaign.running, icon = Icons.AutoMirrored.Rounded.BluetoothSearching)
+        if (disconnected) PrimaryPillButton(
+            if (state.scanning) tr("Searching…", "Recherche…") else tr("Search for robots", "Rechercher les robots"),
+            startScan,
+            Modifier.fillMaxWidth(),
+            enabled = !state.scanning && !state.campaign.running,
+            icon = Icons.AutoMirrored.Rounded.BluetoothSearching,
+        )
         else SecondaryPillButton(tr("Disconnect (stop the robot)", "Déconnecter (arrêt du robot)"), robot::disconnect, Modifier.fillMaxWidth())
     }) {
         if (permissionStatus.isNotBlank()) StatusNote(permissionStatus, tone = NoteTone.WARNING)
@@ -532,7 +618,15 @@ private fun ConnectionPage(robot: RobotBle, state: RobotUi, back: () -> Unit, op
         if (disconnected || state.devices.isNotEmpty()) SettingsGroup(title = tr("Detected robots", "Robots détectés")) {
             if (lastStatus != null) StatusNote(lastStatus)
             if (state.scanning && state.devices.isEmpty()) LubaProgress(Modifier.fillMaxWidth())
-            if (state.devices.isEmpty()) InfoNote(if (state.scanning) tr("Searching…", "Recherche en cours…") else tr("No robot found. Move closer to the robot, then start the search.", "Aucun robot détecté. Approchez-vous du robot puis lancez la recherche."))
+            if (state.devices.isEmpty()) {
+                InfoNote(
+                    if (state.scanning) {
+                        tr("Searching…", "Recherche en cours…")
+                    } else {
+                        tr("No robot found. Move closer to the robot, then start the search.", "Aucun robot détecté. Approchez-vous du robot puis lancez la recherche.")
+                    },
+                )
+            }
             state.devices.forEach { device ->
                 NavRow(device.name, icon = Icons.Rounded.SmartToy,
                     subtitle = "${device.address} · ${device.rssi?.let { "$it dBm" } ?: tr("paired, signal unknown", "appairé, signal inconnu")}",
@@ -543,7 +637,12 @@ private fun ConnectionPage(robot: RobotBle, state: RobotUi, back: () -> Unit, op
         val t = state.telemetry
         SettingsGroup(title = tr("Link", "Liaison")) {
             KeyValueRow(tr("Status", "État"), state.connection.label)
-            KeyValueRow("Transport", if (!state.ready) "—" else if (state.viaGateway) tr("Wi-Fi gateway → Bluetooth", "Passerelle Wi-Fi → Bluetooth") else tr("Direct Bluetooth", "Bluetooth direct"))
+            val transport = when {
+                !state.ready -> "—"
+                state.viaGateway -> tr("Wi-Fi gateway → Bluetooth", "Passerelle Wi-Fi → Bluetooth")
+                else -> tr("Direct Bluetooth", "Bluetooth direct")
+            }
+            KeyValueRow("Transport", transport)
             KeyValueRow("Robot", state.selected?.name ?: "—")
             KeyValueRow(tr("Bluetooth identifier", "Identifiant Bluetooth"), state.selected?.address ?: "—")
             KeyValueRow("Signal · MTU", "${state.rssi?.let { "$it dBm" } ?: "—"} · ${state.mtu}")
@@ -577,7 +676,12 @@ private fun GatewayRobotNote() {
             SecondaryPillButton(tr("Release the robot", "Libérer le robot"), {
                 refused = GatewayService.releaseRobot(context).orEmpty()
             }, Modifier.fillMaxWidth())
-            InfoNote(tr("Hands the robot back to the Mammotion app or to direct Bluetooth (no more automatic reconnection).", "Rend le robot à l'app Mammotion ou au Bluetooth direct (plus de reconnexion automatique)."))
+            InfoNote(
+                tr(
+                    "Hands the robot back to the Mammotion app or to direct Bluetooth (no more automatic reconnection).",
+                    "Rend le robot à l'app Mammotion ou au Bluetooth direct (plus de reconnexion automatique).",
+                ),
+            )
         }
         if (refused.isNotBlank()) StatusNote(refused, tone = NoteTone.WARNING)
     }

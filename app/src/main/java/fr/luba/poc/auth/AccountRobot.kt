@@ -51,8 +51,21 @@ data class BaseStation(val version: String, val status: Int, val connectStatus: 
 /** One mowing from the account history (`work-report/page`). */
 data class WorkRecord(val name: String, val type: Int?, val result: Int?, val areaM2: Double?, val progress: Int?,
                       val minutes: Double?, val start: Long?, val end: Long?) {
-    val typeLabel: String get() = when (type) { 1 -> tr("Single task", "Tâche unique"); 2 -> tr("Schedule", "Planning"); 3 -> tr("On-demand mowing", "Tonte à la demande"); 4 -> tr("Resume", "Reprise"); else -> tr("Mowing", "Tonte") }
-    val resultLabel: String get() = when (result) { 1 -> tr("in progress", "en cours"); 2 -> tr("paused", "en pause"); 3 -> tr("stopped", "arrêtée"); 4 -> tr("interrupted", "interrompue"); 5 -> tr("finished", "terminée"); else -> tr("unknown", "inconnu") }
+    val typeLabel: String get() = when (type) {
+        1 -> tr("Single task", "Tâche unique")
+        2 -> tr("Schedule", "Planning")
+        3 -> tr("On-demand mowing", "Tonte à la demande")
+        4 -> tr("Resume", "Reprise")
+        else -> tr("Mowing", "Tonte")
+    }
+    val resultLabel: String get() = when (result) {
+        1 -> tr("in progress", "en cours")
+        2 -> tr("paused", "en pause")
+        3 -> tr("stopped", "arrêtée")
+        4 -> tr("interrupted", "interrompue")
+        5 -> tr("finished", "terminée")
+        else -> tr("unknown", "inconnu")
+    }
 }
 
 /** Installed version and available update (`devices/version/check`); [cause] = cloud `causeMsg`. */
@@ -63,19 +76,29 @@ object RobotStates {
     /** Labels of `sys_status` / `deviceState` (PyMammotion WorkMode, taken from the Mammotion APK). */
     fun label(state: Int?, chargeState: Int? = null): String = when (state) {
         null -> tr("unknown", "inconnu")
-        0 -> tr("not activated", "non activé"); 1 -> tr("online", "en ligne"); 2 -> tr("offline", "hors ligne"); 3 -> tr("powered off", "éteint"); 8 -> tr("disabled", "désactivé"); 10 -> tr("initializing", "initialisation")
+        0 -> tr("not activated", "non activé"); 1 -> tr("online", "en ligne"); 2 -> tr("offline", "hors ligne")
+        3 -> tr("powered off", "éteint"); 8 -> tr("disabled", "désactivé"); 10 -> tr("initializing", "initialisation")
         11 -> if (chargeState != null && chargeState != 0) tr("on the base", "sur la base") else tr("ready", "prêt")
-        12 -> tr("not connected", "non connecté"); 13 -> tr("mowing", "tonte"); 14 -> tr("returning to base", "retour à la base"); 15 -> tr("charging", "en charge"); 16 -> tr("updating", "mise à jour")
-        17 -> tr("locked", "verrouillé"); 18 -> tr("system error", "erreur système"); 19 -> tr("paused", "en pause"); 20 -> tr("manual mowing", "tonte manuelle"); 22 -> tr("update succeeded", "mise à jour réussie")
-        23 -> tr("update failed", "échec de mise à jour"); 31 -> tr("drawing zone", "tracé de zone"); 32 -> tr("drawing obstacle", "tracé d'obstacle"); 34 -> tr("drawing channel", "tracé de passage")
-        35 -> tr("erasing", "effacement"); 36 -> tr("editing border", "édition de bordure"); 37 -> tr("positioning error", "erreur de positionnement"); 38 -> tr("border skip", "saut de bordure")
-        39 -> tr("recharge pause", "pause de recharge"); 43 -> tr("auto erase", "effacement auto"); 44 -> tr("drawing corridor", "tracé de couloir"); 45 -> tr("corridor mowing", "tonte de couloir")
-        46 -> tr("corridor pause", "pause couloir"); 47 -> tr("corridor return", "retour couloir"); 48 -> tr("standby", "veille"); 50 -> tr("recharge reset", "recharge réinitialisée")
+        12 -> tr("not connected", "non connecté"); 13 -> tr("mowing", "tonte")
+        14 -> tr("returning to base", "retour à la base"); 15 -> tr("charging", "en charge"); 16 -> tr("updating", "mise à jour")
+        17 -> tr("locked", "verrouillé"); 18 -> tr("system error", "erreur système"); 19 -> tr("paused", "en pause")
+        20 -> tr("manual mowing", "tonte manuelle"); 22 -> tr("update succeeded", "mise à jour réussie")
+        23 -> tr("update failed", "échec de mise à jour"); 31 -> tr("drawing zone", "tracé de zone")
+        32 -> tr("drawing obstacle", "tracé d'obstacle"); 34 -> tr("drawing channel", "tracé de passage")
+        35 -> tr("erasing", "effacement"); 36 -> tr("editing border", "édition de bordure")
+        37 -> tr("positioning error", "erreur de positionnement"); 38 -> tr("border skip", "saut de bordure")
+        39 -> tr("recharge pause", "pause de recharge"); 43 -> tr("auto erase", "effacement auto")
+        44 -> tr("drawing corridor", "tracé de couloir"); 45 -> tr("corridor mowing", "tonte de couloir")
+        46 -> tr("corridor pause", "pause couloir"); 47 -> tr("corridor return", "retour couloir")
+        48 -> tr("standby", "veille"); 50 -> tr("recharge reset", "recharge réinitialisée")
         51 -> tr("backup", "sauvegarde"); 52 -> tr("restore", "restauration")
         else -> tr("state $state", "état $state")
     }
     fun net(used: Int?): String = when (used) { 1 -> "Wi-Fi"; 2 -> "4G"; 3 -> "4G (TC)"; 0 -> tr("none", "aucun"); else -> "—" }
-    fun rtk(status: Int?): String = when (status) { 0 -> tr("none", "aucune"); 1 -> tr("single", "simple"); 2 -> tr("float", "flottante"); 4 -> tr("fixed", "fixe"); null -> "—"; else -> tr("state $status", "état $status") }
+    fun rtk(status: Int?): String = when (status) {
+        0 -> tr("none", "aucune"); 1 -> tr("single", "simple"); 2 -> tr("float", "flottante")
+        4 -> tr("fixed", "fixe"); null -> "—"; else -> tr("state $status", "état $status")
+    }
 }
 
 /** Accumulates the account protobuf reports. Uses read-only fields only. */

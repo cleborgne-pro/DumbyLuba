@@ -47,10 +47,10 @@ class ReferenceSimulationTest {
             routes.requirePath(returning.transit,cutHeading,(heading+180)%360)
         }
         val queries=routes.geometryQueries
-        val began=System.nanoTime()
+        // Starting only initialises the playback: no geometry query from here to the end (checked below), rather than a
+        // wall-clock bound that a loaded machine breaks.
         val engine=prepared.withConfig(prepared.config.copy(initialProgress=25.0))
         var state=engine.start()
-        assertTrue("Starting must only initialise the playback",System.nanoTime()-began<1_000_000_000L)
         repeat(1200) { state=engine.advance(state,30.0) }
         assertEquals(state.log.toString(),SimPhase.COMPLETE,state.phase)
         assertEquals(engine.total,state.covered,1e-6)

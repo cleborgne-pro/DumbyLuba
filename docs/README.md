@@ -36,6 +36,9 @@
 | [DISTURBANCE_BENCH.md](DISTURBANCE_BENCH.md) | disturbance bench: slopes, wheel held by a branch, blockages, degraded RTK, border overruns (2026-11-01) |
 | [TRACKING_DELAY.md](TRACKING_DELAY.md) | command delay and the "deviation greater than 30 cm" stop |
 | [BLE_NAVIGATION_AUDIT.md](BLE_NAVIGATION_AUDIT.md) | audit of local BLE navigation and the built-in recharge cycle (2026-10-08) |
+| [AUDIT_2026-11-05.md](AUDIT_2026-11-05.md) | whole-app audit (2026-11-05): STOP path, moving activities, gateway firmware, cloud, planner, interface; what was fixed with its test and commit, what remains by priority |
+| [AUDIT_2026-11-11.md](AUDIT_2026-11-11.md) | follow-up audit (2026-11-11): items of 2026-11-05 fixed since (map sync under the STOP, Redmi gateway admission and sequence, sign-out), what remains, repository health |
+| [AUDIT_2026-12-17.md](AUDIT_2026-12-17.md) | code quality and maintainability pass (2026-12-17): STOP purge and cancellation fixes, RobotBle/ViewModel/Gateway/UI splits, Thread.sleep removal, non-planner long-line cleanup, guardrail ratchets |
 | [MOWING_RESUME.md](MOWING_RESUME.md) | saving and resuming a mowing session |
 | [OBSTACLE_BYPASS.md](OBSTACLE_BYPASS.md) · [LOCAL_REPLANNING.md](LOCAL_REPLANNING.md) | back-off and bypass after a contact (2026-10-11); local route repair (earlier approach, now limited to the obstacle recorded during a Service run) |
 | [DIFFICULTIES.md](DIFFICULTIES.md) | obstacles encountered (photo) on the map, difficulties heatmap, presumed obstacles and avoided areas |
@@ -60,7 +63,7 @@
 
 | Document | Topic |
 |---|---|
-| [ROBOT_TRIAL_PLAN.md](ROBOT_TRIAL_PLAN.md) | single field-trial plan for the three NOW roadmap items: Redmi autonomous tracking, motor watchdog and recharge/resume cycle, map sync with the Mammotion app; order of the day, measurements, report template |
+| [ROBOT_TRIAL_PLAN.md](ROBOT_TRIAL_PLAN.md) | single field-trial plan for the three NOW roadmap items (app 1.19.0, ESP32 `gateway-0.6.0`, updated 2026-11-04): Redmi autonomous tracking, motor watchdog and recharge/resume cycle, map sync with the Mammotion app; order of the day, deployment, measurements, gaps with their status, optional blocks for the ESP32 gateway and for the features shipped since 1.15 never tried on the robot, report template |
 | [MILESTONE_1_TEST.md](MILESTONE_1_TEST.md) | first physical test: connection and telemetry, robot stationary |
 | [DIAGNOSTIC_CAMPAIGN.md](DIAGNOSTIC_CAMPAIGN.md) | Bluetooth diagnostics campaign, robot stationary, blades OFF |
 | [BLADE_TESTS.md](BLADE_TESTS.md) | supervised blade height and rotation tests (written for 0.1.4) |
@@ -83,7 +86,10 @@
 |---|---|
 | [../firmware/esp32-gateway/README.md](../firmware/esp32-gateway/README.md) | ESP32 gateway firmware (PlatformIO): build, upload, over-the-air update, native tests |
 | [../firmware/esp32-diag/README.md](../firmware/esp32-diag/README.md) | ESP32 diagnostics firmware: board checks before the gateway (charging, Wi-Fi, Bluetooth scan, latency), no robot control |
-| [../hardware/luba-esp32-dock/README.md](../hardware/luba-esp32-dock/README.md) | ESP32 enclosure charged by contacts at the base: STL parts, shopping list |
+| [../hardware/luba-esp32-dock/README.md](../hardware/luba-esp32-dock/README.md) | ESP32 enclosure charged without contact at the base, closed without screws (TPU seal): STL parts, shopping list, wiring |
+| [../hardware/luba-esp32-dock/ASSEMBLY.md](../hardware/luba-esp32-dock/ASSEMBLY.md) | assembly plan of the ESP32 enclosure: site measurements and checks of the parts before printing, every joint of the charging chain and the ones to solder, bench test of the wireless pair, assembly, installation, commissioning checks |
+| [ESP32_ENCLOSURE_REVIEW.md](ESP32_ENCLOSURE_REVIEW.md) | review of 2026-11-18: ESP32-S3 and Olimex board kept (charge, temperature, protection), charging options compared, long-range wireless pair chosen, screwless enclosure with a TPU lip seal |
+| [CONTACT_CHARGING_DESIGN.md](CONTACT_CHARGING_DESIGN.md) | contact charging with hand-made spring blades (2026-10-27), superseded by the review of 2026-11-18 |
 | [../home-server/README.md](../home-server/README.md) | home server: installation and usage |
 
 ## Project

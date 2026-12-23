@@ -22,7 +22,7 @@ class AppNavigationTest {
         assertEquals(Tab.Moi, nav.tab)
         assertFalse(nav.accountPage)
         nav.back()
-        assertEquals(Tab.Appareil, nav.tab)
+        assertEquals(Tab.Robot, nav.tab)
         assertFalse(nav.canGoBack)
     }
 

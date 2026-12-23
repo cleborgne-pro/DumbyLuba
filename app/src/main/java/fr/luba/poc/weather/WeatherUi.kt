@@ -96,9 +96,19 @@ private fun WeatherDetailsDialog(w: WeatherState, robotGeo: GardenLocation?, onD
         SettingsGroup {
             NavRow(tr("Garden position", "Position du jardin"), value = w.location?.label ?: tr("not set", "non définie"), icon = Icons.Rounded.EditLocationAlt) { setup = true }
         }
-        InfoNote(tr("Observed rain: RainViewer radar. Forecast: Open-Meteo. Observation mode: no command is sent to the robot.", "Pluie observée : radar RainViewer. Prévision : Open-Meteo. Mode observation : aucune commande n'est envoyée au robot."))
+        InfoNote(
+            tr(
+                "Observed rain: RainViewer radar. Forecast: Open-Meteo. Observation mode: no command is sent to the robot.",
+                "Pluie observée : radar RainViewer. Prévision : Open-Meteo. Mode observation : aucune commande n'est envoyée au robot.",
+            ),
+        )
     }, footer = {
-        SecondaryPillButton(if (w.loading) tr("Refreshing…", "Actualisation…") else tr("Refresh", "Actualiser"), WeatherService::refreshNow, Modifier.fillMaxWidth(), enabled = !w.loading)
+        SecondaryPillButton(
+            if (w.loading) tr("Refreshing…", "Actualisation…") else tr("Refresh", "Actualiser"),
+            WeatherService::refreshNow,
+            Modifier.fillMaxWidth(),
+            enabled = !w.loading,
+        )
     })
     if (setup) GardenLocationDialog(w.location, robotGeo) { setup = false }
 }
@@ -116,14 +126,22 @@ private fun WeatherDecisionGroup(w: WeatherState, now: Long, title: String? = nu
 
 @Composable
 private fun WeatherForecastRows(w: WeatherState, now: Long) {
-    KeyValueRow(tr("Rain on the garden", "Pluie sur le jardin"), w.assessment.localDbz?.let { "≈ %.1f mm/h (radar)".format(I18n.locale, Reflectivity.rainRateMmH(it.toDouble())) } ?: tr("none (radar)", "aucune (radar)"))
+    val rainNow = w.assessment.localDbz?.let {
+        "≈ %.1f mm/h (radar)".format(I18n.locale, Reflectivity.rainRateMmH(it.toDouble()))
+    } ?: tr("none (radar)", "aucune (radar)")
+    KeyValueRow(tr("Rain on the garden", "Pluie sur le jardin"), rainNow)
     w.frames.lastOrNull { it.complete }?.stats?.nearestKm?.let { KeyValueRow(tr("Nearest rain", "Pluie la plus proche"), "%.0f km".format(I18n.locale, it)) }
     w.forecast?.let { f ->
         val s = now / 1000
         KeyValueRow(tr("Forecast within the hour", "Prévue dans l'heure"), "%.1f mm".format(I18n.locale, f.nextMm(s, 60)))
         KeyValueRow(tr("Forecast over 3 h", "Prévue sur 3 h"), "%.1f mm".format(I18n.locale, f.nextMm(s, 180)))
-        KeyValueRow(tr("First rain forecast", "Première pluie prévue"), f.firstRainMin(s)?.let { tr("in ≈ ${MowingRainCheck.duration(it)}", "dans ≈ ${MowingRainCheck.duration(it)}") }
-            ?: tr("none until ${f.steps.maxOfOrNull { it.endSec }?.let(::hhmm) ?: "—"}", "aucune d'ici ${f.steps.maxOfOrNull { it.endSec }?.let(::hhmm) ?: "—"}"))
+        val firstRain = f.firstRainMin(s)?.let {
+            tr("in ≈ ${MowingRainCheck.duration(it)}", "dans ≈ ${MowingRainCheck.duration(it)}")
+        } ?: run {
+            val endText = f.steps.maxOfOrNull { it.endSec }?.let(::hhmm) ?: "—"
+            tr("none until $endText", "aucune d'ici $endText")
+        }
+        KeyValueRow(tr("First rain forecast", "Première pluie prévue"), firstRain)
     }
     // Wet grass: stronger pivot slides expected (slide map rescaled).
     w.wetness?.let { g ->
@@ -155,7 +173,14 @@ fun GardenLocationDialog(current: GardenLocation?, robotGeo: GardenLocation?, on
         status = tr("Locating the phone…", "Localisation du téléphone…") to NoteTone.INFO
         phoneLocation(context) { loc ->
             status = if (loc == null) tr("Phone position unavailable (location turned off?)", "Position du téléphone indisponible (localisation désactivée ?)") to NoteTone.WARNING
-            else { text = GardenLocation(loc.latitude, loc.longitude, "").label; tr("Phone position (± ${loc.accuracy.roundToInt()} m): check then save", "Position du téléphone (± ${loc.accuracy.roundToInt()} m) : vérifiez puis enregistrez") to NoteTone.SUCCESS }
+            else {
+                text = GardenLocation(loc.latitude, loc.longitude, "").label
+                val accM = loc.accuracy.roundToInt()
+                tr(
+                    "Phone position (± $accM m): check then save",
+                    "Position du téléphone (± $accM m) : vérifiez puis enregistrez",
+                ) to NoteTone.SUCCESS
+            }
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -163,20 +188,42 @@ fun GardenLocationDialog(current: GardenLocation?, robotGeo: GardenLocation?, on
     }
     val parsed = parseLatLon(text)
     LubaDialog(onDismissRequest = onDismiss, title = tr("Garden position", "Position du jardin"), content = {
-        InfoNote(tr("Only the latitude and longitude, rounded to 4 decimals, are sent to Open-Meteo; RainViewer only receives radar tile numbers.", "Seules la latitude et la longitude, arrondies à 4 décimales, sont envoyées à Open-Meteo ; RainViewer ne reçoit que des numéros de tuiles radar."))
+        InfoNote(
+            tr(
+                "Only the latitude and longitude, rounded to 4 decimals, are sent to Open-Meteo; ",
+                "Seules la latitude et la longitude, arrondies à 4 décimales, sont envoyées à Open-Meteo ; ",
+            ) + tr(
+                "RainViewer only receives radar tile numbers.",
+                "RainViewer ne reçoit que des numéros de tuiles radar.",
+            ),
+        )
         SettingsGroup(title = tr("Coordinates", "Coordonnées")) {
             LubaTextField(text, { text = it; status = null }, "Latitude, longitude", placeholder = "48.8566, 2.3522")
             if (text.isNotBlank() && parsed == null) StatusNote(tr("Expected format: 48.8566, 2.3522", "Format attendu : 48.8566, 2.3522"), tone = NoteTone.WARNING)
-            else Text(tr("Paste from a map, or use the position of the phone (in the garden) or of the robot.", "Coller depuis une carte, ou reprendre la position du téléphone (dans le jardin) ou du robot."), style = MaterialTheme.typography.bodySmall, color = MammotionColors.TextSecondary)
+            else Text(
+                tr(
+                    "Paste from a map, or use the position of the phone (in the garden) or of the robot.",
+                    "Coller depuis une carte, ou reprendre la position du téléphone (dans le jardin) ou du robot.",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MammotionColors.TextSecondary,
+            )
         }
         SettingsGroup(title = "Sources") {
             SecondaryPillButton(tr("Current phone position", "Position actuelle du téléphone"), {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) usePhone()
                 else permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
             }, Modifier.fillMaxWidth())
-            if (robotGeo != null) SecondaryPillButton(robotGeo.source.takeIf { it != "robot" }?.let { tr("Position published by the robot (${gardenSourceLabel(it)})", "Position publiée par le robot (${gardenSourceLabel(it)})") }
-                ?: tr("Position published by the robot", "Position publiée par le robot"),
-                { text = robotGeo.label; status = tr("Robot position: ${robotGeo.label}", "Position du robot : ${robotGeo.label}") to NoteTone.SUCCESS }, Modifier.fillMaxWidth())
+            if (robotGeo != null) {
+                val robotGeoLabel = robotGeo.source.takeIf { it != "robot" }?.let {
+                    tr("Position published by the robot (${gardenSourceLabel(it)})", "Position publiée par le robot (${gardenSourceLabel(it)})")
+                } ?: tr("Position published by the robot", "Position publiée par le robot")
+                SecondaryPillButton(
+                    robotGeoLabel,
+                    { text = robotGeo.label; status = tr("Robot position: ${robotGeo.label}", "Position du robot : ${robotGeo.label}") to NoteTone.SUCCESS },
+                    Modifier.fillMaxWidth(),
+                )
+            }
         }
         status?.let { (message, tone) -> StatusNote(message, tone = tone) }
     }, footer = {
@@ -215,14 +262,35 @@ fun WeatherDebugContent(robotGeo: GardenLocation?) {
     val w by WeatherService.flow.collectAsStateWithLifecycle()
     var setup by remember { mutableStateOf(false) }
     val now = Clock.now()
-    SafetyNotice(if (w.rainReturn) tr("Rain return on: confirmed rain stops a mowing and sends the robot back to its base; mowing resumes after 30 min of dry weather. Thresholds not yet calibrated on real showers.",
-            "Retour pluie activé : une pluie confirmée arrête la tonte et ramène le robot à sa base ; la tonte reprend après 30 min de temps sec. Seuils pas encore calibrés sur de vraies averses.")
-        else tr("Observation mode: rain triggers a warning before mowing and an alert during it, without automatic stop or return of the robot.", "Mode observation : la pluie déclenche un avertissement avant la tonte et une alerte pendant, sans arrêt ni retour automatique du robot."))
+    SafetyNotice(
+        if (w.rainReturn) {
+            tr(
+                "Rain return on: confirmed rain stops a mowing and sends the robot back to its base; mowing resumes after 30 min of dry weather. ",
+                "Retour pluie activé : une pluie confirmée arrête la tonte et ramène le robot à sa base ; la tonte reprend après 30 min de temps sec. ",
+            ) + tr(
+                "Thresholds not yet calibrated on real showers.",
+                "Seuils pas encore calibrés sur de vraies averses.",
+            )
+        } else {
+            tr(
+                "Observation mode: rain triggers a warning before mowing and an alert during it, without automatic stop or return of the robot.",
+                "Mode observation : la pluie déclenche un avertissement avant la tonte et une alerte pendant, sans arrêt ni retour automatique du robot.",
+            )
+        },
+    )
     WeatherDecisionGroup(w, now, tr("Decision", "Décision"))
     SettingsGroup(title = tr("Settings", "Réglages")) {
         NavRow(tr("Garden position", "Position du jardin"), value = w.location?.label ?: tr("not set", "non définie"), icon = Icons.Rounded.EditLocationAlt) { setup = true }
-        ToggleRow(tr("Monitor rain", "Surveiller la pluie"), w.monitoring, WeatherService::setMonitoring, icon = Icons.Rounded.NotificationsActive,
-            subtitle = tr("Refreshed every 5 min, state on the map, warning before and during mowing", "Actualisation toutes les 5 min, état sur la carte, avertissement avant et pendant la tonte"))
+        ToggleRow(
+            tr("Monitor rain", "Surveiller la pluie"),
+            w.monitoring,
+            WeatherService::setMonitoring,
+            icon = Icons.Rounded.NotificationsActive,
+            subtitle = tr(
+                "Refreshed every 5 min, state on the map, warning before and during mowing",
+                "Actualisation toutes les 5 min, état sur la carte, avertissement avant et pendant la tonte",
+            ),
+        )
         ToggleRow(tr("Return to base on confirmed rain", "Retour à la base sur pluie confirmée"), w.rainReturn, WeatherService::setRainReturn, icon = Icons.Rounded.Home,
             enabled = w.monitoring, subtitle = tr("Mowing stopped, blades OFF, return and docking; resumed after 30 min of dry weather, twice per mowing at most",
                 "Tonte arrêtée, lames OFF, retour et accostage ; reprise après 30 min de temps sec, deux fois par tonte au plus"))
@@ -243,9 +311,22 @@ fun WeatherDebugContent(robotGeo: GardenLocation?) {
     }
     SettingsGroup(title = tr("Robot sensor", "Capteur du robot")) {
         KeyValueRow(tr("Rain sensor", "Capteur de pluie"), tr("not read yet", "pas encore lu"))
-        InfoNote(tr("The robot's rain sensor is not read yet: the decision relies on the radar and the forecast.", "Le capteur de pluie du robot n'est pas encore lu : la décision repose sur le radar et la prévision."))
+        InfoNote(
+            tr(
+                "The robot's rain sensor is not read yet: the decision relies on the radar and the forecast.",
+                "Le capteur de pluie du robot n'est pas encore lu : la décision repose sur le radar et la prévision.",
+            ),
+        )
     }
-    InfoNote(tr("Observed rain: RainViewer (last 2 hours). Forecast: Open-Meteo (model, 8 h). Rain arrival extrapolated from the latest frames: an estimate, thresholds to be calibrated on real tests.", "Pluie observée : RainViewer (2 dernières heures). Prévision : Open-Meteo (modèle, 8 h). Arrivée de la pluie extrapolée des dernières images : estimation, seuils à calibrer sur des essais réels."))
+    InfoNote(
+        tr(
+            "Observed rain: RainViewer (last 2 hours). Forecast: Open-Meteo (model, 8 h). ",
+            "Pluie observée : RainViewer (2 dernières heures). Prévision : Open-Meteo (modèle, 8 h). ",
+        ) + tr(
+            "Rain arrival extrapolated from the latest frames: an estimate, thresholds to be calibrated on real tests.",
+            "Arrivée de la pluie extrapolée des dernières images : estimation, seuils à calibrer sur des essais réels.",
+        ),
+    )
     if (setup) GardenLocationDialog(w.location, robotGeo) { setup = false }
 }
 

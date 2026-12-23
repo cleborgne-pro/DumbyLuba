@@ -59,8 +59,14 @@ fun SignalHistoryDialog(store: SignalSurveyStore, currentMap: RobotMap, mount: P
             val visible=history.filter { when(filter) { 1 -> !it.simulated; 2 -> it.simulated; 3 -> it.live; else -> true } }
             if(!loading && visible.isEmpty()) InfoNote(tr("No heatmap saved for this filter.", "Aucune heatmap enregistrée pour ce filtre."))
             else if(visible.isNotEmpty()) SettingsGroup {
-                visible.forEach { s -> NavRow(label(s),
-                    subtitle="${if(s.simulated) "Simulation" else "Robot"} · ${modeLabel(s)} · ${tr("${s.samples.size} readings", "${s.samples.size} relevés")}",onClick={ selected=s }) }
+                visible.forEach { s ->
+                    NavRow(
+                        label(s),
+                        subtitle = "${if (s.simulated) "Simulation" else "Robot"} · ${modeLabel(s)} · " +
+                            tr("${s.samples.size} readings", "${s.samples.size} relevés"),
+                        onClick = { selected = s },
+                    )
+                }
             }
         } else {
             TextAction(tr("Back to the list", "Retour à la liste"),{ selected=null })
@@ -78,7 +84,9 @@ fun SignalHistoryDialog(store: SignalSurveyStore, currentMap: RobotMap, mount: P
                 KeyValueRow("Mode",modeLabel(survey))
                 KeyValueRow(tr("Readings", "Mesures"),tr("${survey.samples.size} readings · ${cells.size} cells", "${survey.samples.size} relevés · ${cells.size} cellules"))
             }
-            if(snapshot.shapes.isEmpty()) InfoNote(tr("Old survey: the boundaries of this map were not kept.", "Ancien relevé : les contours de cette carte n’ont pas été conservés."))
+            if (snapshot.shapes.isEmpty()) InfoNote(
+                tr("Old survey: the boundaries of this map were not kept.", "Ancien relevé : les contours de cette carte n’ont pas été conservés."),
+            )
             // A single view: the chosen color (Wi-Fi by default) and the terrain, as shading on the map or as a 3D shape.
             if(relief!=null) Segmented(listOf(false to tr("Map", "Carte"),true to "3D"),view3d,{ view3d=it })
             if(relief!=null && view3d) Relief3DContent(view,snapshot,"",exaggeration) { exaggeration=it }

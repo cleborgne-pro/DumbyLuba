@@ -29,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import fr.luba.poc.ble.ConnectionState
 import fr.luba.poc.ble.RobotBle
 import fr.luba.poc.ble.RobotShellUi
 import fr.luba.poc.ble.RobotUi
+import fr.luba.poc.camera.findActivity
 import fr.luba.poc.gateway.GatewayPairing
 import fr.luba.poc.gateway.GatewayRole
 import fr.luba.poc.gateway.PairingConfirmDialog
@@ -71,13 +73,17 @@ import fr.luba.poc.onboarding.WizardExit
 import fr.luba.poc.simulation.SimulationSession
 import fr.luba.poc.ui.NotificationsDialog
 import fr.luba.poc.ui.ServicePage
+import fr.luba.poc.ui.components.LocalRobotStop
 import fr.luba.poc.ui.components.StopAction
 import fr.luba.poc.ui.theme.MammotionColors
 import fr.luba.poc.ui.theme.ThemeMode
 import fr.luba.poc.update.UpdateCheck
 import kotlinx.coroutines.delay
 
-/** App shell under [MainActivity]: tabs, pushed pages, global STOP bar, dialogs and the content of each page. */
+/**
+ * App shell under [MainActivity]: tabs, pushed pages, global STOP bar, dialogs and the content of each page. While
+ * the robot may move, the dialogs, which cover the STOP bar, offer the global STOP themselves ([LocalRobotStop]).
+ */
 @Composable
 internal fun RobotScreen(
     robot: RobotBle,
@@ -92,6 +98,26 @@ internal fun RobotScreen(
     onPairingHandled: () -> Unit = {},
     /** Page asked by the first-launch assistant when it closes. */
     startAt: WizardExit? = null,
+) {
+    val shell by robot.shell.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalRobotStop provides if (shell.robotActive) robot::stop else null) {
+        RobotShell(robot, alertOpenToken, mapOpenToken, simulation, cloud, themeMode, onThemeModeChange, onLanguageChange, pairing, onPairingHandled, startAt)
+    }
+}
+
+@Composable
+private fun RobotShell(
+    robot: RobotBle,
+    alertOpenToken: Int,
+    mapOpenToken: Int,
+    simulation: SimulationSession,
+    cloud: CloudViewModel,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
+    pairing: GatewayPairing?,
+    onPairingHandled: () -> Unit,
+    startAt: WizardExit?,
 ) {
     val cloudState by cloud.state.collectAsStateWithLifecycle()
     // Shell: connection and running activities only; the page content collects the full state ([RobotStateScope]).
@@ -135,7 +161,7 @@ internal fun RobotScreen(
     LaunchedEffect(stopLive) { if (stopLive) stopGrace = true else { delay(15_000); stopGrace = false } }
     // Map at rest: the link (Bluetooth or gateway) is already in the status pill at the top, so the bar is hidden
     // to give the space back to the map. As soon as a movement or a test is running, the global STOP returns.
-    val mapIdle = nav.tab == Tab.Appareil && nav.page == DevicePage.MAP && !robotActive
+    val mapIdle = nav.tab == Tab.Robot && nav.page == DevicePage.MAP && !robotActive
     val stopAvailable = (stopLive || stopGrace) && !mapIdle
     Scaffold(
         containerColor = MammotionColors.Background,
@@ -146,7 +172,7 @@ internal fun RobotScreen(
     ) { padding ->
         // The home screen extends under the status bar (robot showcase); the other screens keep the margin.
         val direction = LocalLayoutDirection.current
-        val homeEdge = nav.tab == Tab.Appareil && nav.page == DevicePage.HOME
+        val homeEdge = nav.tab == Tab.Robot && nav.page == DevicePage.HOME
         Box(Modifier.fillMaxSize().padding(start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction),
             top = if (homeEdge) 0.dp else padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())) {
             RobotPages(robot, nav, simulation, cloud, cloudState, localOnly, isGateway = role == GatewayRole.GATEWAY,
@@ -161,7 +187,14 @@ private fun NotificationsHost(robot: RobotBle, alerts: NotificationUi, show: Boo
     val context = LocalContext.current
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { robot.refreshNotifications() }
+    ) { granted ->
+        robot.refreshNotifications()
+        // Refused twice, Android no longer shows the request and answers "refused" at once: the app's notification
+        // settings are then the only way to turn the alerts on (the button did nothing).
+        val activity = context.findActivity()
+        if (!granted && Build.VERSION.SDK_INT >= 33 && activity?.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS) == false)
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+    }
     // Panel open: the displayed notifications count as seen (bell badge off), including those arriving while reading.
     LaunchedEffect(show, alerts.entries.firstOrNull()?.at) { if (show) robot.markNotificationsSeen() }
     // Back from Android settings: re-read the channel state.
@@ -194,7 +227,7 @@ private fun ShellEffects(robot: RobotBle, shell: RobotShellUi, nav: AppNavigatio
     // First-mowing list: steps remembered once seen done (robot linked, manual control, route with blades stopped).
     LaunchedEffect(shell.ready) { if (shell.ready) SetupProgress.mark(context, SetupStep.ROBOT_CONNECTED) }
     LaunchedEffect(shell.manualActive) { if (shell.manualActive) SetupProgress.mark(context, SetupStep.MANUAL_TRIED) }
-    val bladesOffRoute = (shell.navRunning && !shell.navMowing) || (shell.routeRunning && !shell.routeCutting && !shell.mowingActive)
+    val bladesOffRoute = (shell.navRunning && !shell.navMowing) || (shell.routeRunning && !shell.routeCutting)
     LaunchedEffect(bladesOffRoute) { if (bladesOffRoute) SetupProgress.mark(context, SetupStep.BLADES_OFF_ROUTE) }
     // Background Bluetooth search every time the app returns to the foreground, whatever the screen:
     // direct connection to the only robot found, otherwise a message and the selection page.
@@ -221,8 +254,10 @@ private fun ShellEffects(robot: RobotBle, shell: RobotShellUi, nav: AppNavigatio
         }
     }
     val view = LocalView.current
-    DisposableEffect(shell.campaignRunning, shell.bladeTestActive, shell.navRunning, shell.mowingActive, (shell.manualActive || shell.routeRunning)) {
-        view.keepScreenOn = shell.campaignRunning || shell.bladeTestActive || shell.navRunning || shell.mowingActive || (shell.manualActive || shell.routeRunning)
+    // Screen kept on while the robot may move: the STOP stays at hand and the hold-to-run activities are not stopped by
+    // the screen turning off.
+    DisposableEffect(shell.robotActive) {
+        view.keepScreenOn = shell.robotActive
         onDispose { view.keepScreenOn = false }
     }
 }
@@ -234,7 +269,7 @@ private fun ShellEffects(robot: RobotBle, shell: RobotShellUi, nav: AppNavigatio
 @Composable
 private fun AccountPositionRefresh(cloud: CloudViewModel, accountLinked: Boolean, nav: AppNavigation) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val shown = nav.tab == Tab.Appareil && nav.page in setOf(DevicePage.HOME, DevicePage.MAP)
+    val shown = nav.tab == Tab.Robot && nav.page in setOf(DevicePage.HOME, DevicePage.MAP)
     LaunchedEffect(shown, accountLinked) {
         if (shown && accountLinked) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -291,11 +326,17 @@ private fun RobotBottomBar(shell: RobotShellUi, nav: AppNavigation, stopAvailabl
 private fun activityLabel(shell: RobotShellUi): String = when {
     shell.routeRunning -> tr("Local mowing in progress", "Tonte locale en cours")
     shell.manualActive -> tr("Manual control", "Pilotage manuel")
-    shell.mowingActive -> shell.mowingPhase.label
+    // Before the navigation: the sync drives its outlines through moves to a point, and records between them.
+    shell.mapSyncRunning -> tr("Sync with the Mammotion app", "Synchronisation avec l'app Mammotion")
     shell.navRunning -> tr("Navigation in progress", "Navigation en cours")
     shell.bladeTestActive -> tr("Blade test", "Essai des lames")
     shell.teachRunning -> tr("Obstacle test", "Essai obstacle")
     shell.campaignRunning -> tr("Diagnostics in progress", "Diagnostic en cours")
+    shell.borderTestRunning -> tr("Frontal border test", "Essai frontal de bordure")
+    shell.silenceTestRunning -> tr("Command cutoff test", "Essai de coupure des commandes")
+    shell.backingOff -> tr("Back-off in progress", "Recul en cours")
+    shell.nativeReturnActive -> tr("Mammotion return to base", "Retour Mammotion à la base")
+    shell.heightSequenceRunning -> tr("Cutting height sequence", "Séquence de hauteur de coupe")
     else -> if (shell.viaGateway) shell.connection.label.replace("BLE", tr("Gateway", "Passerelle")) else shell.connection.label
 }
 

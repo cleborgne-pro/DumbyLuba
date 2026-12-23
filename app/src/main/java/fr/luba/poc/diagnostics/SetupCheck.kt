@@ -51,7 +51,11 @@ object SetupCheck {
                     "aucune annoncée : l'adresse enregistrée est utilisée (passerelle éteinte, autre Wi-Fi, ou annonces bloquées par le routeur)")))
         val linked = robot.ready && robot.viaGateway
         add(when {
-            linked -> CheckItem(tr("Gateway connection", "Connexion à la passerelle"), CheckLevel.OK, tr("in use: the robot is connected through it", "en service : le robot est connecté par elle"))
+            linked -> CheckItem(
+                tr("Gateway connection", "Connexion à la passerelle"),
+                CheckLevel.OK,
+                tr("in use: the robot is connected through it", "en service : le robot est connecté par elle"),
+            )
             probe != null -> CheckItem(tr("Gateway connection", "Connexion à la passerelle"),
                 if (probe.handshakeMs > SLOW_HANDSHAKE_MS) CheckLevel.WARNING else CheckLevel.OK,
                 tr("${probe.host}, code accepted, answer in ${probe.handshakeMs} ms", "${probe.host}, code accepté, réponse en ${probe.handshakeMs} ms") +
@@ -61,7 +65,11 @@ object SetupCheck {
         })
         val version = liveVersion ?: probe?.appVersion
         if (linked || probe != null) add(when {
-            version == null -> CheckItem(tr("Versions", "Versions"), CheckLevel.SKIPPED, tr("gateway version unknown (older gateway or ESP32)", "version de la passerelle inconnue (passerelle plus ancienne ou ESP32)"))
+            version == null -> CheckItem(
+                tr("Versions", "Versions"),
+                CheckLevel.SKIPPED,
+                tr("gateway version unknown (older gateway or ESP32)", "version de la passerelle inconnue (passerelle plus ancienne ou ESP32)"),
+            )
             else -> versionNote(version, appVersion)?.let { CheckItem(tr("Versions", "Versions"), CheckLevel.WARNING, it) }
                 ?: CheckItem(tr("Versions", "Versions"), CheckLevel.OK, tr("$version on both phones", "$version sur les deux téléphones"))
         })
@@ -92,7 +100,12 @@ object SetupCheck {
     /** Direct Bluetooth from this phone. [devices]: last search; [gatewaySeen]: a gateway announced on the Wi-Fi. */
     fun direct(bluetoothOn: Boolean, permission: Boolean, devices: List<SeenRobot>, gatewaySeen: Boolean, robot: Robot): List<CheckItem> = buildList {
         add(when {
-            !permission -> CheckItem("Bluetooth", CheckLevel.FAILED, tr("permission refused: allow it in the Android settings", "permission refusée : autorisez-la dans les paramètres Android"), CheckFix.BLUETOOTH_SETTINGS)
+            !permission -> CheckItem(
+                "Bluetooth",
+                CheckLevel.FAILED,
+                tr("permission refused: allow it in the Android settings", "permission refusée : autorisez-la dans les paramètres Android"),
+                CheckFix.BLUETOOTH_SETTINGS,
+            )
             !bluetoothOn -> CheckItem("Bluetooth", CheckLevel.FAILED, tr("off", "désactivé"), CheckFix.BLUETOOTH_SETTINGS)
             else -> CheckItem("Bluetooth", CheckLevel.OK, tr("on", "activé"))
         })
@@ -100,14 +113,38 @@ object SetupCheck {
         add(when {
             robot.ready -> CheckItem(tr("Robot link", "Liaison robot"), CheckLevel.OK, tr("connected over direct Bluetooth", "connecté en Bluetooth direct") +
                 (robot.rssi?.let { " ($it dBm)" } ?: ""))
-            seen.isNotEmpty() -> CheckItem(tr("Robot link", "Liaison robot"), CheckLevel.WARNING,
-                tr("${seen.joinToString { it.name }} in range, not connected: tap it", "${seen.joinToString { it.name }} à portée, non connecté : touchez-le"), CheckFix.OPEN_CONNECTION)
+            seen.isNotEmpty() -> {
+                val names = seen.joinToString { it.name }
+                CheckItem(
+                    tr("Robot link", "Liaison robot"),
+                    CheckLevel.WARNING,
+                    tr("$names in range, not connected: tap it", "$names à portée, non connecté : touchez-le"),
+                    CheckFix.OPEN_CONNECTION,
+                )
+            }
             else -> CheckItem(tr("Robot link", "Liaison robot"), CheckLevel.FAILED, notFoundHint(robot.name, viaGateway = false), CheckFix.OPEN_CONNECTION)
         })
-        add(if (gatewaySeen) CheckItem(tr("Range", "Portée"), CheckLevel.WARNING,
-                tr("a gateway is announced on this Wi-Fi: go through it to control the robot across the garden", "une passerelle est annoncée sur ce Wi-Fi : passez par elle pour piloter le robot dans tout le jardin"), CheckFix.USE_GATEWAY)
-            else CheckItem(tr("Range", "Portée"), CheckLevel.WARNING,
-                tr("direct Bluetooth only reaches a few meters: a gateway on the robot is needed across the garden", "le Bluetooth direct ne porte qu'à quelques mètres : une passerelle sur le robot est nécessaire dans tout le jardin"), CheckFix.PAIR_GATEWAY))
+        add(if (gatewaySeen) {
+            CheckItem(
+                tr("Range", "Portée"),
+                CheckLevel.WARNING,
+                tr(
+                    "a gateway is announced on this Wi-Fi: go through it to control the robot across the garden",
+                    "une passerelle est annoncée sur ce Wi-Fi : passez par elle pour piloter le robot dans tout le jardin",
+                ),
+                CheckFix.USE_GATEWAY,
+            )
+        } else {
+            CheckItem(
+                tr("Range", "Portée"),
+                CheckLevel.WARNING,
+                tr(
+                    "direct Bluetooth only reaches a few meters: a gateway on the robot is needed across the garden",
+                    "le Bluetooth direct ne porte qu'à quelques mètres : une passerelle sur le robot est nécessaire dans tout le jardin",
+                ),
+                CheckFix.PAIR_GATEWAY,
+            )
+        })
         add(cutoff(robot))
     }
 
@@ -159,11 +196,23 @@ object SetupCheck {
      */
     fun notFoundHint(known: String?, viaGateway: Boolean): String {
         val who = known?.takeIf { it.isNotBlank() }
+        val viaEn = if (viaGateway) " of the gateway" else ""
+        val viaFr = if (viaGateway) " de la passerelle" else ""
         return when {
-            who != null -> tr("$who does not advertise: off, out of range${if (viaGateway) " of the gateway" else ""}, or connected to the Mammotion app, another phone or a gateway. Close the Mammotion app, then search again.",
-                "$who ne s'annonce pas : éteint, hors de portée${if (viaGateway) " de la passerelle" else ""}, ou connecté à l'app Mammotion, à un autre téléphone ou à une passerelle. Fermez l'app Mammotion puis relancez la recherche.")
-            else -> tr("No robot found: off, out of range${if (viaGateway) " of the gateway" else ""}, or connected to the Mammotion app or another phone. Close the Mammotion app, then search again.",
-                "Aucun robot trouvé : éteint, hors de portée${if (viaGateway) " de la passerelle" else ""}, ou connecté à l'app Mammotion ou à un autre téléphone. Fermez l'app Mammotion puis relancez la recherche.")
+            who != null -> tr(
+                "$who does not advertise: off, out of range$viaEn, or connected to the Mammotion app, ",
+                "$who ne s'annonce pas : éteint, hors de portée$viaFr, ou connecté à l'app Mammotion, ",
+            ) + tr(
+                "another phone or a gateway. Close the Mammotion app, then search again.",
+                "à un autre téléphone ou à une passerelle. Fermez l'app Mammotion puis relancez la recherche.",
+            )
+            else -> tr(
+                "No robot found: off, out of range$viaEn, or connected to the Mammotion app or another phone. ",
+                "Aucun robot trouvé : éteint, hors de portée$viaFr, ou connecté à l'app Mammotion ou à un autre téléphone. ",
+            ) + tr(
+                "Close the Mammotion app, then search again.",
+                "Fermez l'app Mammotion puis relancez la recherche.",
+            )
         }
     }
 }

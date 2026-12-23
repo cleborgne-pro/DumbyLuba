@@ -1,6 +1,7 @@
 // Computer-side tests (pio test -e native) of the gateway core: BluFi, protobuf, safety stop, protocol.
 #include <unity.h>
 
+#include "gw_admission.h"
 #include "gw_blufi.h"
 #include "gw_commands.h"
 #include "gw_ota.h"
@@ -55,6 +56,22 @@ void test_blufi_fragment_and_reassemble() {
     TEST_ASSERT_EQUAL(i + 1 != frames.size(), rx.assembling());
   }
   assertBytes(payload, out);
+}
+
+// A frame refused before it left gives its number to the next one: no gap, which would make the robot drop every
+// later frame, the safety STOP included (audit of 2026-11-05, item 3).
+void test_blufi_withdraw_gives_the_number_back() {
+  gw::Blufi tx;
+  const Bytes templ = {0x4d, 0, 0, 1, 0x08};
+  TEST_ASSERT_EQUAL_UINT8(0, tx.forWrite(templ)[2]);
+  TEST_ASSERT_EQUAL_UINT8(1, tx.forWrite(templ)[2]);  // refused by the stack
+  tx.withdraw();
+  TEST_ASSERT_EQUAL_UINT8(1, tx.forWrite(templ)[2]);
+  gw::Blufi wrap;
+  wrap.continueAfter(255);
+  TEST_ASSERT_EQUAL_UINT8(0, wrap.forWrite(templ)[2]);
+  wrap.withdraw();
+  TEST_ASSERT_EQUAL_UINT8(0, wrap.forWrite(templ)[2]);
 }
 
 void test_blufi_single_frame_mtu512() {
@@ -707,6 +724,56 @@ void test_limiter() {
   TEST_ASSERT_FALSE(l.blocked(61000));
 }
 
+// Wrong codes of another host no longer lock the pilot out (audit of 2026-11-05, item 2): counted per address.
+void test_limiter_counts_per_address() {
+  const uint32_t pilot = 0x0A00000A, intruder = 0x0A000063;
+  gw::proto::AttemptLimiter l(5, 60000);
+  for (int i = 0; i < 5; i++) l.failed(1000, intruder);
+  TEST_ASSERT_TRUE(l.blocked(2000, intruder));
+  TEST_ASSERT_FALSE(l.blocked(2000, pilot));
+  TEST_ASSERT_FALSE(l.blocked(61000, intruder));
+  // Beyond maxPeers addresses, the one whose last failure is the oldest is forgotten.
+  gw::proto::AttemptLimiter small(1, 60000, 2);
+  small.failed(1000, 1);
+  small.failed(2000, 2);
+  small.failed(3000, 3);
+  TEST_ASSERT_FALSE(small.blocked(3000, 1));
+  TEST_ASSERT_TRUE(small.blocked(3000, 2));
+  TEST_ASSERT_TRUE(small.blocked(3000, 3));
+}
+
+// The pilot place goes to the first session that proves the code, not to the first connection: a host that connects
+// without the code no longer keeps the pilot (and its STOP) out.
+void test_admission_place_given_after_the_code() {
+  const uint32_t pilot = 0x0A00000A, intruder = 0x0A000063;
+  gw::proto::Admission a;
+  TEST_ASSERT_TRUE(a.enter(1, intruder) == gw::proto::Admission::Entry::ADMITTED);  // challenge sent, no code yet
+  TEST_ASSERT_TRUE(a.enter(2, pilot) == gw::proto::Admission::Entry::ADMITTED);
+  TEST_ASSERT_TRUE(a.claim(2));
+  TEST_ASSERT_EQUAL(2, a.current());
+  TEST_ASSERT_FALSE(a.claim(1));  // the intruder proving a code later is refused as busy
+  a.release(1);
+  // Another address while the pilot holds the place: busy; the pilot's own phone coming back: waits.
+  TEST_ASSERT_TRUE(a.enter(3, intruder) == gw::proto::Admission::Entry::BUSY);
+  TEST_ASSERT_TRUE(a.enter(4, pilot) == gw::proto::Admission::Entry::WAIT);
+  a.release(2);
+  TEST_ASSERT_TRUE(a.enter(4, pilot) == gw::proto::Admission::Entry::ADMITTED);
+  TEST_ASSERT_TRUE(a.claim(4));
+}
+
+// Handshakes are bounded, one per address: a flood of connections cannot fill the gateway's tasks.
+void test_admission_bounds_pending_handshakes() {
+  gw::proto::Admission a;
+  TEST_ASSERT_TRUE(a.enter(1, 100) == gw::proto::Admission::Entry::ADMITTED);
+  TEST_ASSERT_TRUE(a.enter(2, 100) == gw::proto::Admission::Entry::BUSY);  // same address already in a handshake
+  for (int id = 3; id < 3 + (int)gw::proto::Admission::MAX_PENDING - 1; id++)
+    TEST_ASSERT_TRUE(a.enter(id, 200 + id) == gw::proto::Admission::Entry::ADMITTED);
+  TEST_ASSERT_EQUAL(gw::proto::Admission::MAX_PENDING, a.pending());
+  TEST_ASSERT_TRUE(a.enter(50, 999) == gw::proto::Admission::Entry::BUSY);
+  a.release(1);  // handshake ended (wrong code, silence)
+  TEST_ASSERT_TRUE(a.enter(50, 999) == gw::proto::Admission::Entry::ADMITTED);
+}
+
 // Update over Wi-Fi: refused while piloted unless the app setting allows it, one at a time.
 void test_ota_policy() {
   gw::ota::Situation s;
@@ -724,6 +791,54 @@ void test_ota_policy() {
   alone.autonomyRunning = true;
   alone.allowWhilePiloted = true;
   TEST_ASSERT_EQUAL(0, gw::ota::refusal(alone).rfind("Autonomous route tracking", 0));
+}
+
+// Wrong code proofs are limited like the HELLO: a loop of /ota/nonce then POST /ota cannot try the code for hours.
+void test_ota_proof_gate_limits_wrong_codes() {
+  gw::ota::ProofGate gate;
+  for (int i = 0; i < 5; i++) {
+    gate.issue("aa", 1000 + i);
+    TEST_ASSERT_TRUE(gate.check("aa", "good", "bad", 1000 + i) == gw::ota::ProofCheck::WRONG_CODE);
+  }
+  // Sixth try within the minute: refused before looking at the proof, even the right one.
+  gate.issue("bb", 2000);
+  TEST_ASSERT_TRUE(gate.check("bb", "good", "good", 2000) == gw::ota::ProofCheck::TOO_MANY_WRONG);
+  // The window passed: the right proof is accepted again, with a fresh nonce only.
+  gate.issue("cc", 62000);
+  TEST_ASSERT_TRUE(gate.check("cc", "good", "good", 62000) == gw::ota::ProofCheck::ACCEPTED);
+  TEST_ASSERT_TRUE(gate.check("cc", "good", "good", 62001) == gw::ota::ProofCheck::BAD_NONCE);
+  // An expired challenge is not a wrong code: it does not count against the code.
+  gw::ota::ProofGate fresh;
+  for (int i = 0; i < 6; i++) {
+    fresh.issue("dd", 0);
+    TEST_ASSERT_TRUE(fresh.check("dd", "good", "bad", gw::ota::NONCE_TTL_MS + 1) == gw::ota::ProofCheck::BAD_NONCE);
+  }
+  fresh.issue("ee", 100000);
+  TEST_ASSERT_TRUE(fresh.check("ee", "good", "good", 100000) == gw::ota::ProofCheck::ACCEPTED);
+}
+
+// Wi-Fi page: never while the gateway is in use (the save restarts the board, the scan blocks its loop), and saving
+// only from the board's access point or within the pairing window.
+void test_wifi_page_refusal() {
+  gw::proto::WifiPage idle;
+  TEST_ASSERT_TRUE(gw::proto::wifiPageRefusal(idle, false).empty());   // form shown to the network
+  TEST_ASSERT_FALSE(gw::proto::wifiPageRefusal(idle, true).empty());   // save from any host of the network
+  gw::proto::WifiPage ap = idle;
+  ap.viaAccessPoint = true;
+  TEST_ASSERT_TRUE(gw::proto::wifiPageRefusal(ap, true).empty());
+  gw::proto::WifiPage pairing = idle;
+  pairing.pairingOpen = true;
+  TEST_ASSERT_TRUE(gw::proto::wifiPageRefusal(pairing, true).empty());
+  gw::proto::WifiPage route = ap;
+  route.autonomyRunning = true;
+  TEST_ASSERT_FALSE(gw::proto::wifiPageRefusal(route, true).empty());
+  TEST_ASSERT_FALSE(gw::proto::wifiPageRefusal(route, false).empty());
+  gw::proto::WifiPage piloted = pairing;
+  piloted.pilotConnected = true;
+  TEST_ASSERT_FALSE(gw::proto::wifiPageRefusal(piloted, true).empty());
+  gw::proto::WifiPage held = idle;
+  held.robotPiloted = true;
+  TEST_ASSERT_FALSE(gw::proto::wifiPageRefusal(held, false).empty());
 }
 
 void test_ota_nonce_single_use_and_expiry() {
@@ -789,6 +904,7 @@ int main(int, char **) {
   RUN_TEST(test_blades_off_encoding);
   RUN_TEST(test_sync_encoding_and_sequence);
   RUN_TEST(test_blufi_fragment_and_reassemble);
+  RUN_TEST(test_blufi_withdraw_gives_the_number_back);
   RUN_TEST(test_blufi_single_frame_mtu512);
   RUN_TEST(test_blufi_sequence_gap_is_error);
   RUN_TEST(test_blufi_checksum);
@@ -815,7 +931,12 @@ int main(int, char **) {
   RUN_TEST(test_pairing_uri);
   RUN_TEST(test_pairing_window);
   RUN_TEST(test_limiter);
+  RUN_TEST(test_limiter_counts_per_address);
+  RUN_TEST(test_admission_place_given_after_the_code);
+  RUN_TEST(test_admission_bounds_pending_handshakes);
   RUN_TEST(test_ota_policy);
+  RUN_TEST(test_ota_proof_gate_limits_wrong_codes);
+  RUN_TEST(test_wifi_page_refusal);
   RUN_TEST(test_ota_nonce_single_use_and_expiry);
   RUN_TEST(test_ota_message_and_md5);
   RUN_TEST(test_protocol_welcome_and_config);

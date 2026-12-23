@@ -35,7 +35,12 @@ fun CloudStationDialog(ret: CloudReturnUi, robotName: String?, onReturn: () -> U
         // Robot already on its base (fresh account report): the native return has nothing to do.
         val onBase = ret.presence == StationPresence.ON_BASE && !ret.active
         if (onBase) InfoNote(tr("Robot on its base: no return needed.", "Robot sur sa base : aucun retour nécessaire."))
-        else LubaCheckRow(tr("I am supervising the robot and the way to the station is clear", "Je supervise le robot et l’accès à la station est dégagé"), supervised, { supervised = it }, enabled = !ret.active)
+        else LubaCheckRow(
+            tr("I am supervising the robot and the way to the station is clear", "Je supervise le robot et l’accès à la station est dégagé"),
+            supervised,
+            { supervised = it },
+            enabled = !ret.active,
+        )
         if (ret.active) LubaProgress(Modifier.fillMaxWidth())
         if (ret.status.isNotBlank()) Text(ret.status, style = MaterialTheme.typography.bodySmall,
             color = when (ret.phase) {

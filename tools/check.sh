@@ -4,11 +4,14 @@ cd "$(dirname "$0")/.."
 # Fold variant, like tools/deploy.sh: a check followed by a deployment compiles and tests a single variant, and the
 # deployment finds its tests up to date. The planner sweeps are a task of their own (testFoldPlannerSweeps): full after
 # quick only runs them, the other unit tests being up to date.
-#   quick    build + unit tests without the planner sweeps
+#   quick    build + unit tests without the planner sweeps + ktlint
 #   planner  planner sweeps only
-#   full     build + all unit tests + lint
+#   full     build + all unit tests + lint + ktlint
+#   bench    planner benchmarks only (quality measured on the reference map, also run at publication)
 #   auto     what tools/deploy.sh and .agentdeck/session-check.sh run: full when the branch touches the planner
-#            (DEPLOY_FULL_TESTS=1 forces it), otherwise build + unit tests without the sweeps + lint
+#            (DEPLOY_FULL_TESTS=1 forces it), otherwise build + unit tests without the sweeps + lint + ktlint
+# ktlint (the reduced rule set of .editorconfig) runs here since the CI only builds (2026-11-01): seven violations had
+# piled up unnoticed by 2026-11-05.
 
 # Planner sweeps on the reference map only when the branch touches the planner (rule of 2026-10-29): files changed
 # since the branch left origin/main, committed or not. A change of app/build.gradle.kts limited to the version number
@@ -35,17 +38,18 @@ with_sweeps() {
 }
 
 case "${1:-quick}" in
-  quick) ./gradlew :app:assembleFold :app:testFoldUnitTest ;;
+  quick) ./gradlew :app:assembleFold :app:testFoldUnitTest :app:ktlintCheck ;;
   planner) with_sweeps :app:testFoldPlannerSweeps ;;
-  full) with_sweeps :app:assembleFold :app:testFoldUnitTest :app:testFoldPlannerSweeps :app:lintFold ;;
+  bench) ./gradlew :app:testFoldPlannerBenchmarks ;;
+  full) with_sweeps :app:assembleFold :app:testFoldUnitTest :app:testFoldPlannerSweeps :app:lintFold :app:ktlintCheck ;;
   auto)
     if planner_changed; then
-      echo ">> Build + tests + lint (planner touched: full suite)"
-      with_sweeps :app:assembleFold :app:testFoldUnitTest :app:testFoldPlannerSweeps :app:lintFold
+      echo ">> Build + tests + lint + ktlint (planner touched: full suite)"
+      with_sweeps :app:assembleFold :app:testFoldUnitTest :app:testFoldPlannerSweeps :app:lintFold :app:ktlintCheck
     else
-      echo ">> Build + tests + lint (planner untouched: without the planner sweeps, DEPLOY_FULL_TESTS=1 to run them)"
-      ./gradlew :app:assembleFold :app:testFoldUnitTest :app:lintFold
+      echo ">> Build + tests + lint + ktlint (planner untouched: without the planner sweeps, DEPLOY_FULL_TESTS=1 to run them)"
+      ./gradlew :app:assembleFold :app:testFoldUnitTest :app:lintFold :app:ktlintCheck
     fi
     ;;
-  *) echo "Usage: tools/check.sh [quick|planner|full|auto]" >&2; exit 2 ;;
+  *) echo "Usage: tools/check.sh [quick|planner|full|auto|bench]" >&2; exit 2 ;;
 esac

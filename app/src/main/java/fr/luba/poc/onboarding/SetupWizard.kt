@@ -72,14 +72,39 @@ fun SetupWizard(onExit: (WizardExit) -> Unit) {
             WizardPage.WELCOME -> {
                 ScreenTitle(tr("Welcome to DumbyLuba", "Bienvenue dans DumbyLuba"),
                     subtitle = tr("What is this phone for?", "À quoi sert ce téléphone ?"))
-                InfoNote(tr("The robot's Bluetooth only reaches a few meters: to control it across the garden, a second phone (or an ESP32) lies on the robot and relays over Wi-Fi.",
-                    "Le Bluetooth du robot ne porte qu'à quelques mètres : pour le piloter dans tout le jardin, un second téléphone (ou un ESP32) posé sur le robot relaie en Wi-Fi."))
-                Choice(Icons.Rounded.Smartphone, tr("I control the robot with this phone", "Je pilote le robot avec ce téléphone"),
-                    tr("Your everyday phone; it talks to the gateway lying on the robot", "Votre téléphone de tous les jours ; il parle à la passerelle posée sur le robot")) { page = WizardPage.PILOT_PERMISSIONS }
-                Choice(Icons.Rounded.Router, tr("This phone goes on the robot", "Ce téléphone va sur le robot"),
-                    tr("An old Android phone that holds the robot's Bluetooth (gateway)", "Un ancien téléphone Android qui tient le Bluetooth du robot (passerelle)")) { page = WizardPage.GATEWAY_PERMISSIONS }
-                Choice(Icons.Rounded.Bluetooth, tr("Just a test next to the robot", "Juste un essai à côté du robot"),
-                    tr("Direct Bluetooth, a few meters away; a gateway can be added later", "Bluetooth direct, à quelques mètres ; une passerelle pourra être ajoutée plus tard")) { page = WizardPage.DIRECT_PERMISSIONS }
+                InfoNote(
+                    tr(
+                        "The robot's Bluetooth only reaches a few meters: to control it across the garden, ",
+                        "Le Bluetooth du robot ne porte qu'à quelques mètres : pour le piloter dans tout le jardin, ",
+                    ) + tr(
+                        "a second phone (or an ESP32) lies on the robot and relays over Wi-Fi.",
+                        "un second téléphone (ou un ESP32) posé sur le robot relaie en Wi-Fi.",
+                    ),
+                )
+                Choice(
+                    Icons.Rounded.Smartphone,
+                    tr("I control the robot with this phone", "Je pilote le robot avec ce téléphone"),
+                    tr(
+                        "Your everyday phone; it talks to the gateway lying on the robot",
+                        "Votre téléphone de tous les jours ; il parle à la passerelle posée sur le robot",
+                    ),
+                ) { page = WizardPage.PILOT_PERMISSIONS }
+                Choice(
+                    Icons.Rounded.Router,
+                    tr("This phone goes on the robot", "Ce téléphone va sur le robot"),
+                    tr(
+                        "An old Android phone that holds the robot's Bluetooth (gateway)",
+                        "Un ancien téléphone Android qui tient le Bluetooth du robot (passerelle)",
+                    ),
+                ) { page = WizardPage.GATEWAY_PERMISSIONS }
+                Choice(
+                    Icons.Rounded.Bluetooth,
+                    tr("Just a test next to the robot", "Juste un essai à côté du robot"),
+                    tr(
+                        "Direct Bluetooth, a few meters away; a gateway can be added later",
+                        "Bluetooth direct, à quelques mètres ; une passerelle pourra être ajoutée plus tard",
+                    ),
+                ) { page = WizardPage.DIRECT_PERMISSIONS }
                 Choice(Icons.Rounded.Map, tr("Explore without a robot", "Découvrir sans robot"),
                     tr("Demo map: routes, simulation, nothing is sent", "Carte de démonstration : trajets, simulation, rien n'est envoyé")) { finish(WizardExit.DEMO_MAP) }
                 SafetyNotice(tr("Unofficial, experimental app driving a dangerous machine: blades stopped, robot in sight and STOP within reach for every first test.",
@@ -94,8 +119,16 @@ fun SetupWizard(onExit: (WizardExit) -> Unit) {
                 onDirect = { finish(WizardExit.HOME) })
             WizardPage.PILOT_DONE -> {
                 ScreenTitle(tr("Paired", "Appairé"), subtitle = tr("The robot connects through the gateway on its own.", "Le robot se connecte par la passerelle tout seul."))
-                StatusNote(tr("Next: check the setup (Wi-Fi, placement of the gateway, safety), then follow the list \"Before the first mowing\" on the home screen.",
-                    "Ensuite : vérifiez l'installation (Wi-Fi, placement de la passerelle, sécurité), puis suivez la liste « Avant la première tonte » de l'accueil."), tone = NoteTone.SUCCESS)
+                StatusNote(
+                    tr(
+                        "Next: check the setup (Wi-Fi, placement of the gateway, safety), ",
+                        "Ensuite : vérifiez l'installation (Wi-Fi, placement de la passerelle, sécurité), ",
+                    ) + tr(
+                        "then follow the list \"Before the first mowing\" on the home screen.",
+                        "puis suivez la liste « Avant la première tonte » de l'accueil.",
+                    ),
+                    tone = NoteTone.SUCCESS,
+                )
                 PrimaryPillButton(tr("Check the setup", "Vérifier l'installation"), { finish(WizardExit.SETUP_CHECK) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Checklist)
                 SecondaryPillButton(tr("Go to the home screen", "Aller à l'accueil"), { finish(WizardExit.HOME) }, Modifier.fillMaxWidth())
             }
@@ -122,7 +155,7 @@ private fun Choice(icon: ImageVector, title: String, subtitle: String, onClick: 
     Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.Surface,
         border = BorderStroke(1.dp, colors.Hairline)) {
         Row(Modifier.padding(Dimens.Lg), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Md)) {
-            Box(Modifier.size(44.dp).background(colors.GreenSoft, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).background(colors.SurfaceMuted, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = colors.Ink)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -145,8 +178,13 @@ private fun PermissionsPage(title: String, why: String, onBack: () -> Unit, onNe
     BackRow(onBack)
     ScreenTitle(title)
     InfoNote(why)
-    if (refused) StatusNote(tr("Bluetooth refused: the robot cannot be found. Allow it in the Android settings (Android 8 to 11: location on), or continue and allow it later.",
-        "Bluetooth refusé : le robot ne peut pas être trouvé. Autorisez-le dans les paramètres Android (Android 8 à 11 : localisation activée), ou continuez et autorisez-le plus tard."), tone = NoteTone.WARNING)
+    if (refused) StatusNote(
+        tr(
+            "Bluetooth refused: the robot cannot be found. Allow it in the Android settings (Android 8 to 11: location on), ",
+            "Bluetooth refusé : le robot ne peut pas être trouvé. Autorisez-le dans les paramètres Android (Android 8 à 11 : localisation activée), ",
+        ) + tr("or continue and allow it later.", "ou continuez et autorisez-le plus tard."),
+        tone = NoteTone.WARNING,
+    )
     PrimaryPillButton(tr("Allow", "Autoriser"), {
         if (granted(context, setupPermissions())) onNext() else launcher.launch(setupPermissions())
     }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Check)
@@ -212,7 +250,12 @@ private fun GatewayPhonePage(onBack: () -> Unit, onDone: () -> Unit) {
         }
         KeyValueRow(tr("\"Do not disturb\"", "« Ne pas déranger »"), if (dnd) tr("allowed", "autorisé") else tr("optional", "facultatif"))
         if (!dnd) {
-            InfoNote(tr("Keeps the phone on the robot silent (calls, notifications). Optional.", "Garde le téléphone posé sur le robot silencieux (appels, notifications). Facultatif."))
+            InfoNote(
+                tr(
+                    "Keeps the phone on the robot silent (calls, notifications). Optional.",
+                    "Garde le téléphone posé sur le robot silencieux (appels, notifications). Facultatif.",
+                ),
+            )
             SecondaryPillButton(tr("Allow \"Do not disturb\"", "Autoriser « Ne pas déranger »"),
                 { runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) } }, Modifier.fillMaxWidth())
         }

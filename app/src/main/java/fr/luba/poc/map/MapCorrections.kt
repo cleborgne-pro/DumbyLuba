@@ -256,7 +256,11 @@ object MapCorrections {
             if (!c.enabled) { status[c.id] = CorrectionStatus.DISABLED; continue }
             when (c) {
                 is AddedNoGo -> {
-                    if (shapes.containsKey(c.shapeId)) { status[c.id] = CorrectionStatus.REFUSED; reasons[c.id] = tr("Identifier already used", "Identifiant déjà utilisé"); continue }
+                    if (shapes.containsKey(c.shapeId)) {
+                        status[c.id] = CorrectionStatus.REFUSED
+                        reasons[c.id] = tr("Identifier already used", "Identifiant déjà utilisé")
+                        continue
+                    }
                     when (val r = normalize({ polygon(c.points) }, ShapeKind.NO_GO, null)) {
                         is ShapeResult.Ok -> {
                             shapes[c.shapeId] = MapShape(c.shapeId, 1, r.points, c.label)
@@ -268,7 +272,11 @@ object MapCorrections {
                 }
                 is AddedZone, is AddedPassage -> {
                     val shapeId = if (c is AddedZone) c.shapeId else (c as AddedPassage).shapeId
-                    if (shapes.containsKey(shapeId)) { status[c.id] = CorrectionStatus.REFUSED; reasons[c.id] = tr("Identifier already used", "Identifiant déjà utilisé"); continue }
+                    if (shapes.containsKey(shapeId)) {
+                        status[c.id] = CorrectionStatus.REFUSED
+                        reasons[c.id] = tr("Identifier already used", "Identifiant déjà utilisé")
+                        continue
+                    }
                     val result = if (c is AddedZone) normalize({ polygon(c.points) }, ShapeKind.ZONE, null) else checkPath((c as AddedPassage).points)
                     when (result) {
                         is ShapeResult.Ok -> {
@@ -385,7 +393,9 @@ object MapCorrections {
         val distinct = points.filterIndexed { i, p -> i == 0 || p.distance(points[i - 1]) >= 0.001 }
         if (distinct.size < 2) return ShapeResult.Refused(tr("Passage too short", "Passage trop court"))
         val length = distinct.zipWithNext().sumOf { (a, b) -> a.distance(b) }
-        if (length < MIN_PASSAGE_M) return ShapeResult.Refused(tr("Passage too short (less than ${meters(MIN_PASSAGE_M)} m)", "Passage trop court (moins de ${meters(MIN_PASSAGE_M)} m)"))
+        if (length < MIN_PASSAGE_M) {
+            return ShapeResult.Refused(tr("Passage too short (less than ${meters(MIN_PASSAGE_M)} m)", "Passage trop court (moins de ${meters(MIN_PASSAGE_M)} m)"))
+        }
         if (length > 500) return ShapeResult.Refused(tr("Passage oversized (more than 500 m)", "Passage démesuré (plus de 500 m)"))
         return ShapeResult.Ok(distinct)
     }
@@ -506,7 +516,9 @@ object MapCorrections {
         val part = parts.single()
         val holes = (0 until part.numInteriorRing).map { part.getInteriorRingN(it) }
             .filter { factory.createPolygon(it.coordinates).area >= 0.01 }
-        if (holes.isNotEmpty()) return ShapeResult.Refused(tr("The correction would make a hole: create a no-go zone instead", "La correction creuserait un trou : créez plutôt une no-go"))
+        if (holes.isNotEmpty()) {
+            return ShapeResult.Refused(tr("The correction would make a hole: create a no-go zone instead", "La correction creuserait un trou : créez plutôt une no-go"))
+        }
         val shell = factory.createPolygon(part.exteriorRing.coordinates)
         val simple = DouglasPeuckerSimplifier.simplify(shell, 0.003) as? Polygon ?: shell
         if (!simple.isValid) return ShapeResult.Refused(tr("Self-crossing boundary", "Contour croisé"))

@@ -12,8 +12,13 @@ data class RobotPose(val position: Point, val headingDegrees: Double) {
 }
 enum class EnvelopeMotion { STRAIGHT, TURN, ARC }
 data class EnvelopeCollision(val segment: Int, val motion: EnvelopeMotion, val pose: RobotPose) {
-    val description: String get() = (if (motion == EnvelopeMotion.STRAIGHT) tr("Chassis collision while moving at segment ${segment + 1} (%.2f m, %.2f m)", "Collision du châssis en déplacement au segment ${segment + 1} (%.2f m, %.2f m)")
-        else tr("Chassis collision during the turn at segment ${segment + 1} (%.2f m, %.2f m)", "Collision du châssis pendant le virage au segment ${segment + 1} (%.2f m, %.2f m)")).format(pose.position.x, pose.position.y)
+    val description: String get() = (if (motion == EnvelopeMotion.STRAIGHT) tr(
+        "Chassis collision while moving at segment ${segment + 1} (%.2f m, %.2f m)",
+        "Collision du châssis en déplacement au segment ${segment + 1} (%.2f m, %.2f m)",
+    ) else tr(
+        "Chassis collision during the turn at segment ${segment + 1} (%.2f m, %.2f m)",
+        "Collision du châssis pendant le virage au segment ${segment + 1} (%.2f m, %.2f m)",
+    )).format(pose.position.x, pose.position.y)
 }
 
 /** Check in meters in the map plane. Unknown ground is forbidden.
@@ -127,7 +132,9 @@ class TrajectoryEnvelope(private val area: JtsGeometry, val robot: RobotEnvelope
     fun motionCollision(from: RobotPose, to: RobotPose): EnvelopeCollision? =
         if (from.position.distance(to.position) < 1e-9) turnCollision(from.position, from.headingDegrees, to.headingDegrees)
         else {
-            require(abs(((to.headingDegrees - from.headingDegrees + 540) % 360) - 180) < 1e-7) { tr("Translation with heading change not modelled", "Translation avec changement de cap non modélisée") }
+            require(abs(((to.headingDegrees - from.headingDegrees + 540) % 360) - 180) < 1e-7) {
+                tr("Translation with heading change not modelled", "Translation avec changement de cap non modélisée")
+            }
             straightCollision(from.position, to.position, from.headingDegrees)
         }
     fun straightCollision(from: Point, to: Point, heading: Double, segment: Int = 0): EnvelopeCollision? {
@@ -156,7 +163,9 @@ class TrajectoryEnvelope(private val area: JtsGeometry, val robot: RobotEnvelope
     }
     /** Rolling arc: radius in the telemetry frame, + sign = left. */
     fun arcCollision(start: RobotPose, signedAngle: Double, radius: Double, segment: Int = 0): EnvelopeCollision? {
-        require(signedAngle.isFinite() && abs(signedAngle) <= 360 && radius.isFinite() && radius > 0 && radius >= robot.minimumTurnRadiusM) { tr("Invalid turn radius or angle", "Rayon ou angle de virage invalide") }
+        require(signedAngle.isFinite() && abs(signedAngle) <= 360 && radius.isFinite() && radius > 0 && radius >= robot.minimumTurnRadiusM) {
+            tr("Invalid turn radius or angle", "Rayon ou angle de virage invalide")
+        }
         return angularCollision(start, signedAngle, radius, segment, EnvelopeMotion.ARC)
     }
     private fun angularCollision(start: RobotPose, delta: Double, radius: Double, segment: Int, motion: EnvelopeMotion): EnvelopeCollision? {

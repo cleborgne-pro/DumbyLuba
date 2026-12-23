@@ -90,9 +90,10 @@ class RobotBench(start: Point = Point(5.0, 4.0), heading: Double = 0.0, val name
         .apply { isAccessible = true }.get(null) as Lazy<*>
     /** CoroutineScheduler behind `Dispatchers.Default` (internal kotlinx field). */
     private val defaultScheduler: Any = Dispatchers.Default.let { dispatcher ->
-        generateSequence<Class<*>>(dispatcher.javaClass) { it.superclass }
+        val field = generateSequence<Class<*>>(dispatcher.javaClass) { it.superclass }
             .firstNotNullOf { type -> type.declaredFields.firstOrNull { it.name == "coroutineScheduler" } }
-            .apply { isAccessible = true }.get(dispatcher)
+            .apply { isAccessible = true }
+        checkNotNull(field.get(dispatcher)) { "Dispatchers.Default without its coroutineScheduler" }
     }
 
     /**

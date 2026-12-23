@@ -280,8 +280,8 @@ Strips narrower than about 30 cm (unreachable edges along the boundaries, raster
 counted as gaps. On the replay map, the **Real coverage** toggle (on by default) draws the mowed area in green (darker
 where it was mowed twice) and, once the task is finished, the gaps in orange.
 
-The same layer is drawn on the main map ([Real coverage layer](map.md#real-coverage-layer)) during the mowing and
-after it, and the mowing bar shows "Covered x %" ([real mowing](real-mowing.md)). The gaps are polygons in map
+On the main map, the [Real coverage layer](map.md#real-coverage-layer) adds up the successive mowings of each zone
+(until a mowing goes to the end of its route there), and the mowing bar shows "Covered x %" ([real mowing](real-mowing.md)). The gaps are polygons in map
 metres that the planner accepts as a target, like a painted area (`CoverageMap.gapArea` →
 `PaintedZone.prepare`): technical details in [REAL_COVERAGE.md](../REAL_COVERAGE.md). A track recorded before this
 version has no task zones: all the zones of its map are measured.

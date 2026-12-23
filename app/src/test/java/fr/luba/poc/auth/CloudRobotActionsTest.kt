@@ -172,11 +172,26 @@ class CloudRobotActionsTest {
 
     @Test fun `start refused robot busy or without update`() {
         val available = FirmwareCheck("1.15.0", "1.16.0", true, false, 0, null)
-        assertNull(FirmwareUpdatePolicy.refusal(available, RobotDetails(sysStatus = 11, chargeState = 1)))
-        assertNotNull(FirmwareUpdatePolicy.refusal(available, RobotDetails(sysStatus = 13)))
+        val now = 1_000_000L
+        assertNull(FirmwareUpdatePolicy.refusal(available, RobotDetails(sysStatus = 11, chargeState = 1, statusAt = now - 30_000), now))
+        assertNull(FirmwareUpdatePolicy.refusal(available, RobotDetails(sysStatus = 15, chargeState = 1, statusAt = now), now))
+        assertNotNull(FirmwareUpdatePolicy.refusal(available, RobotDetails(sysStatus = 13, statusAt = now), now))
         assertNotNull(FirmwareUpdatePolicy.refusal(available.copy(upgradeable = false), RobotDetails()))
         assertNotNull(FirmwareUpdatePolicy.refusal(available.copy(upgrading = true), RobotDetails()))
         assertNotNull(FirmwareUpdatePolicy.refusal(null, RobotDetails()))
+    }
+
+    /** Audit of 2026-11-05: an unknown, stale or driving state let the update start (the robot could be mowing). */
+    @Test fun `start refused on an unknown or stale state and on every state other than ready or charging`() {
+        val available = FirmwareCheck("1.15.0", "1.16.0", true, false, 0, null)
+        val now = 1_000_000L
+        assertNotNull(FirmwareUpdatePolicy.refusal(available, RobotDetails(), now))
+        assertNotNull(FirmwareUpdatePolicy.refusal(available, RobotDetails(sysStatus = 11, chargeState = 1), now))
+        assertNotNull(FirmwareUpdatePolicy.refusal(available, RobotDetails(sysStatus = 11, statusAt = now - FirmwareUpdatePolicy.STATE_MAX_AGE_MS - 1), now))
+        // Map recording (the robot drives), erasing, backup, locked, system error: never.
+        listOf(31, 32, 34, 35, 36, 43, 44, 51, 52, 17, 18).forEach { state ->
+            assertNotNull("state $state", FirmwareUpdatePolicy.refusal(available, RobotDetails(sysStatus = state, statusAt = now), now))
+        }
     }
 
     @Test fun `no update offered when turned off or on a read-only model`() {

@@ -32,11 +32,19 @@ fun AccountRobotPanel(state: CloudUi, onRefresh: () -> Unit, now: Long = Clock.n
         SettingsGroup(title = tr("Robot state (account)", "État du robot (compte)")) {
             KeyValueRow(tr("State", "État"), RobotStates.label(d.sysStatus, d.chargeState))
             KeyValueRow(tr("Battery", "Batterie"), d.battery?.let { "$it %" + if (d.chargeState in setOf(1, 2)) tr(" · charging", " · en charge") else "" } ?: "—")
-            if (d.lockState != null && d.lockState != 0) KeyValueRow(tr("Lock", "Verrouillage"), tr("locked (${d.lockState})", "verrouillé (${d.lockState})"), valueColor = colors.Warning)
+            if (d.lockState != null && d.lockState != 0) {
+                KeyValueRow(tr("Lock", "Verrouillage"), tr("locked (${d.lockState})", "verrouillé (${d.lockState})"), valueColor = colors.Warning)
+            }
             if (d.batteryHeat == true) KeyValueRow(tr("Battery", "Batterie"), tr("heating on", "chauffage actif"))
             d.cutterRpm?.let { KeyValueRow(tr("Blades", "Lames"), tr("$it rpm", "$it tr/min")) }
             KeyValueRow(tr("Last read", "Dernière lecture"), d.updatedAt?.let { ago(now - it) } ?: tr("none", "aucune"))
-            SecondaryPillButton(tr("Refresh from the account", "Actualiser depuis le compte"), onRefresh, Modifier.fillMaxWidth(), enabled = !state.busy, icon = Icons.Rounded.Refresh)
+            SecondaryPillButton(
+                tr("Refresh from the account", "Actualiser depuis le compte"),
+                onRefresh,
+                Modifier.fillMaxWidth(),
+                enabled = !state.busy,
+                icon = Icons.Rounded.Refresh,
+            )
         }
 
         d.task?.takeIf { it.active }?.let { t ->
@@ -44,7 +52,12 @@ fun AccountRobotPanel(state: CloudUi, onRefresh: () -> Unit, now: Long = Clock.n
                 KeyValueRow(tr("Progress", "Avancement"), "${t.percent} %")
                 LubaProgress(t.percent / 100f, Modifier.fillMaxWidth())
                 KeyValueRow(tr("Task area", "Surface de la tâche"), "${t.areaM2} m²")
-                if (t.totalMinutes > 0) KeyValueRow(tr("Time", "Temps"), tr("${t.elapsedMinutes} min elapsed · ${t.leftMinutes} min left", "${t.elapsedMinutes} min écoulées · ${t.leftMinutes} min restantes"))
+                if (t.totalMinutes > 0) {
+                    KeyValueRow(
+                        tr("Time", "Temps"),
+                        tr("${t.elapsedMinutes} min elapsed · ${t.leftMinutes} min left", "${t.elapsedMinutes} min écoulées · ${t.leftMinutes} min restantes"),
+                    )
+                }
                 t.knifeHeightMm?.let { KeyValueRow(tr("Cutting height", "Hauteur de coupe"), "$it mm") }
                 t.speedMps?.let { KeyValueRow(tr("Speed", "Vitesse"), "${Format.num(it, 2)} m/s") }
             }
@@ -53,7 +66,10 @@ fun AccountRobotPanel(state: CloudUi, onRefresh: () -> Unit, now: Long = Clock.n
         if (d.rtk != null || d.network != null) SettingsGroup(title = tr("Positioning and network", "Positionnement et réseau")) {
             d.rtk?.let { k ->
                 KeyValueRow(tr("RTK solution", "Solution RTK"), RobotStates.rtk(k.status))
-                KeyValueRow("Satellites", tr("L1 ${k.l1} · L2 ${k.l2} · common view ${k.coViewL1}/${k.coViewL2}", "L1 ${k.l1} · L2 ${k.l2} · en vue commune ${k.coViewL1}/${k.coViewL2}"))
+                KeyValueRow(
+                    "Satellites",
+                    tr("L1 ${k.l1} · L2 ${k.l2} · common view ${k.coViewL1}/${k.coViewL2}", "L1 ${k.l1} · L2 ${k.l2} · en vue commune ${k.coViewL1}/${k.coViewL2}"),
+                )
                 KeyValueRow(tr("Correction age", "Âge des corrections"), "${k.ageSeconds} s" + if (k.rtcmReady) tr(" · RTCM ready", " · RTCM prêt") else "")
                 if (k.roverScore != null) KeyValueRow("Score", "robot ${k.roverScore} · base ${k.baseScore ?: "—"}")
                 if (k.baseMoved == true) KeyValueRow(tr("RTK base", "Base RTK"), tr("moved", "déplacée"), valueColor = colors.Warning)
@@ -70,9 +86,14 @@ fun AccountRobotPanel(state: CloudUi, onRefresh: () -> Unit, now: Long = Clock.n
                 KeyValueRow(tr("Distance traveled", "Distance parcourue"), "${Format.num(m.mileageMeters / 1000.0, 1)} km")
                 KeyValueRow(tr("Working time", "Temps de travail"), "${Format.num(m.workSeconds / 3600.0, 1)} h")
                 KeyValueRow(tr("Battery cycles", "Cycles de batterie"), "${m.batteryCycles}")
-                KeyValueRow(tr("Blades", "Lames"), "${Format.num(m.bladeUsedSeconds / 3600.0, 1)} h" +
-                    if (m.bladeWarnSeconds > 0) tr(" / alert at ${Format.num(m.bladeWarnSeconds / 3600.0, 0)} h", " / alerte à ${Format.num(m.bladeWarnSeconds / 3600.0, 0)} h") else "",
-                    valueColor = if ((m.bladeWear ?: 0.0) >= 1.0) colors.Danger else colors.TextPrimary)
+                val bladeText = "${Format.num(m.bladeUsedSeconds / 3600.0, 1)} h" + if (m.bladeWarnSeconds > 0) {
+                    tr(" / alert at ${Format.num(m.bladeWarnSeconds / 3600.0, 0)} h", " / alerte à ${Format.num(m.bladeWarnSeconds / 3600.0, 0)} h")
+                } else ""
+                KeyValueRow(
+                    tr("Blades", "Lames"),
+                    bladeText,
+                    valueColor = if ((m.bladeWear ?: 0.0) >= 1.0) colors.Danger else colors.TextPrimary,
+                )
                 m.bladeWear?.let { LubaProgress(it.toFloat().coerceIn(0f, 1f), Modifier.fillMaxWidth()) }
             }
         }

@@ -49,11 +49,15 @@ camera and native return to base only".
 - Already present before: map (zones, exclusions, passages, base), position, battery and charging
   (charging animation), error codes (`toapp_err_code`, `debug_errocode_report`).
 
-The full read is triggered when the Account screen opens and by "Refresh from the
-account" (history and firmware over HTTP, then the MQTT reports; a failed part is listed, the others stay
+The full read is triggered when the Account screen opens (on the Aliyun cloud, not again within 30 min of the last
+one, for its send quota) and by "Refresh from the account" (history and firmware over HTTP, then the MQTT reports; a failed part is listed, the others stay
 displayed). On the home screen and the map, the 30 s polling (without BLE, app in the foreground) fills in the same
 details; each poll waits 15 s at most for the position and battery. A map read asks again an element that stops answering
 (10 s after its request, 8 s after its last frame, 3 requests) then leaves it out, and is bounded to 4 min overall.
+These element timeouts count only the wait for the robot: the time a command waits for its turn or for its HTTP reply
+is left out (`ReadingClock`), otherwise on the Aliyun cloud (one command every 2 s) an element still arriving was asked
+again and the robot started it over (DumbyLuba#3). Aliyun cloud: no keep-alive during a reading, 600 commands at most
+in 12 h, no command for 12 h after a 429 (`AliyunRateLimit`, PyMammotion `CloudTransport`).
 
 ## Account actions (without BLE, on explicit request)
 

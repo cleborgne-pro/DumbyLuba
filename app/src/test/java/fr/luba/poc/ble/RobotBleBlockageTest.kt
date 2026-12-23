@@ -39,6 +39,27 @@ class RobotBleBlockageTest {
         if (Regex("locage|reporté|abandon|Bloqué|contourn|réparé|Contact").containsMatchIn(e)) seen += e } } }
     private fun seen(text: String) = seen.count { it.contains(text) }
 
+    /**
+     * 2026-11-08 at 17:58: wheels slipping on a slope, the robot stopped moving without a bumper code; the obstacle
+     * presumed in front of it closed the rest and the mowing stopped. The first stall at a place now backs off and
+     * drives the same route again with a run-up: no estimated obstacle, nothing deferred.
+     */
+    @Test fun `wheels slipping for a moment, run-up retry of the same route, no obstacle presumed`() {
+        val engine = bench.mowingUnderway()
+        val spot = spotAhead(engine)
+        bench.sim.mud = spot to 0.2
+        bench.sim.mudFreedByReversing = true
+        watch()
+        bench.until(40 * 60_000, "blockage") { seen("Blocage présumé") > 0 }
+        bench.until(60 * 60_000, "end of mowing") { !bench.state.robotRoute.running }
+        assertEquals(seen.joinToString("\n"), RoutePhase.COMPLETE, bench.state.robotRoute.phase)
+        assertTrue(seen.joinToString("\n"), seen("avec élan") > 0)
+        assertEquals(seen.joinToString("\n"), 0, seen("réparé autour de l'obstacle") + seen("reporté"))
+        // Same route again: the robot went over the slipping place.
+        assertTrue(bench.sim.track.any { it.distance(spot) < 0.1 })
+        bench.assertNativeDockOnlyAtApproach(engine)
+    }
+
     @Test fun `wheels spinning on soft ground, place memorised and bypassed, mowing finished`() {
         val engine = bench.mowingUnderway()
         val spot = spotAhead(engine)
@@ -46,6 +67,8 @@ class RobotBleBlockageTest {
         watch()
         bench.until(40 * 60_000, "blockage") { seen("Blocage présumé") > 0 }
         bench.until(5 * 60_000, "bypass") { seen("Trajet restant réparé autour de l'obstacle") > 0 }
+        // The obstacle path only after a run-up retry at the same place.
+        assertTrue(seen.joinToString("\n"), seen("avec élan") > 0)
         assertTrue(bench.state.robotRoute.running)
         // Position memorised: blockage on the map, estimated obstacle in front of the robot.
         val blocked = bench.state.difficulties.events.filter { it.kind == DifficultyKind.BLOCKED }

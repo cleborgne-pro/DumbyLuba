@@ -1,7 +1,7 @@
-# ESP32 hardware: gateway, diagnostics and contact-charged enclosure
+# ESP32 hardware: gateway, diagnostics and enclosure charged without contact
 
-The repository contains two PlatformIO firmwares for an ESP32 board and a printable waterproof enclosure, charged
-through two plates and two spring blades when the robot is at the base.
+The repository contains two PlatformIO firmwares for an ESP32 board and a printable waterproof enclosure, closed
+without screws and charged by a long-range wireless pair when the robot is at the base.
 
 | | |
 |---|---|
@@ -17,14 +17,14 @@ through two plates and two spring blades when the robot is at the base.
   been tried yet** (not received): the firmware builds for it, nothing more is known. The diagnostics firmware stays
   T-Call only (PlatformIO `esp32dev`). Both use NimBLE-Arduino.
 - Olimex board: 18650 cell on a 2-pin, 2.0 mm connector (probably JST PH, to check), charged at about 100 mA (BL4054B,
-  about 34 h for an empty 3,400 mAh cell) from either USB-C port (the enclosure feeds the 5 V of the dock contacts into one of them). **The board has no cell
+  about 34 h for an empty 3,400 mAh cell) from either USB-C port (the enclosure feeds the 5 V of the wireless receiver into one of them). **The board has no cell
   protection: use a protected 18650**, and **check the polarity with a multimeter** before plugging it in. No
   temperature input on the charger; board specified up to 65 °C ambient. Details: [firmware README](../../firmware/esp32-gateway/README.md#olimex-board-battery-and-wiring).
 - Toolchains: the gateway is built with **arduino-esp32 3.3.12 (ESP-IDF 5.5.5) and NimBLE-Arduino 2.5.2** through the
   community platform **pioarduino 55.03.312-1** (pinned in `platformio.ini`; PlatformIO Core 6.2.0 or later); the
   diagnostics firmware stays on `espressif32@6.9.0` (arduino-esp32 2.0.17, IDF 4.4.7, NimBLE-Arduino 1.4.3).
 - The enclosure holds the **Olimex ESP32-S3-DevKit-Lipo-EA**, the board the gateway firmware targets with the
-  environment `s3lipo` (`ota-s3lipo` over Wi-Fi): see [Contact-charged enclosure](#contact-charged-enclosure).
+  environment `s3lipo` (`ota-s3lipo` over Wi-Fi): see [Enclosure charged without contact](#enclosure-charged-without-contact).
 
 ## Installing PlatformIO
 
@@ -52,7 +52,8 @@ DUMBYLUBA_CODE=123456 /tmp/espvenv/bin/pio run -e ota -t upload   # T-Call over 
    failure), the board opens the access point `DumbyLuba-ESP32-xxxx`. Its password, specific to the board, is
    generated at first boot and shown on the console (`ap-pass` to show it again). Configure the network at
    `http://192.168.4.1/wifi`, or from the console: `wifi NAME|PASSWORD`. The access point closes one minute after the
-   board joins the network.
+   board joins the network. Later, a network is saved from `/wifi` only through that access point or within the 3 min
+   pairing window opened by the board's button, and never while a pilot phone is connected or a route is followed.
 2. **Code**: shown on the console at startup (`code` to show it again, `code NNNNNN` to change it).
 3. On the pilot phone: Service → Wi-Fi gateway → **Control via the gateway**, the ESP32's code, **Find and test**,
    then search for and tap the robot.
@@ -154,42 +155,45 @@ cd firmware/esp32-diag
 python3 tools/latency.py dumbyluba-esp32.local --duration 300
 ```
 
-## Contact-charged enclosure
+## Enclosure charged without contact
 
-- Waterproof enclosure glued behind the camera of the LUBA 2 AWD, below the top of the camera and next to the rain
-  sensor. Design record: [CONTACT_CHARGING_DESIGN.md](../CONTACT_CHARGING_DESIGN.md) (decision of 2026-10-27, with the
-  comparison against the former fixed transmitter).
-- Two **stainless A4 plates** (54 × 36 × 1 mm, 20 mm apart) sit flush in the 5 mm lid, each held by a countersunk M3
-  screw with an O-ring under the lid. Two **stainless spring blades** (10 × 0.30 mm, 36 mm free) hang from a **fixed
-  holder** under the garage roof. Hung from two M6 rods, the holder is set to the millimeter (one turn of the nut =
-  1 mm) 3.0 mm above the lid when the robot docks in reverse; a 25° ramp on the lid lifts the blades, which then press
-  the plates with 1.26 N (4.2 mm of flexion). Height window: +2.5 / −2.5 mm; position tolerance ±24 mm along and
-  ±13 mm across. The robot must therefore come back to the same height within about ±2 mm, which remains to be
-  measured on site.
-- Electrical path: 5 V USB charger, PTC fuse at the garage end, 3 m cable, blades, plates, then a **USB-C male
-  adapter** in the board's native USB socket with a **TVS** across VBUS and GND. `power.vin_present` (and the
-  "plugged in" state in the app) shows that the contact is made; no firmware change is needed.
-- The enclosure holds an **Olimex ESP32-S3-DevKit-Lipo-EA** (ESP32-S3-WROOM-1U N8R8 with a u.FL socket, two
-  USB-C, Li-ion charger, no battery protection, no mounting holes). The board clips into a cradle printed with the base
-  (corner ledges, end stops, two snap arms), with no soldering, 8 mm lower than before so that the plate screws have
-  room under the lid. A **protected** 18650 sits in a separate holder with leads and a JST plug: **check its polarity
-  with a multimeter** before plugging it in. A flexible 2.4 GHz FPC antenna on a u.FL cable is bonded inside the end
-  wall, about 19 mm from the nearest plate and 33 mm from the cell, with nothing through the wall. The USB-UART port
-  (CH340X) used for the console and flashing stays free with the lid open. Enclosure 82.2 × 136.2 × 34 mm, 97 mm long
-  with the ramp. The enclosure was first drawn for the LILYGO T-Energy S3.
-- Estimated runtime: about 22–29 h with Wi-Fi without power saving and BLE, not measured; charging runs at about
-  100 mA (about 34 h for an empty 3,400 mAh cell). The module is rated for 65 °C ambient, so print the enclosure in
-  light-colored ASA. About €95 to €125 of parts and 300 g of ASA.
-- Waterproofing: silicone cord seal in a sized groove (25 % compression), 6 screws outside the seal, drip lip on the
-  lid, ePTFE vent, plates bonded on a silicone film. An optional base plate compensates for the curvature of the hood
-  once measured.
-- Print-ready parts in `stl/` (enclosure base and lid, blade holder and its cap, roof bridge, entry ramp; deck shim only
-  if the deck is crowned); plates and blades are cut from sheet and strip. 3D viewer in `viewer/luba-esp32-dock.html`
-  (model embedded, three.js loaded from a CDN: a connection is needed when opening it), designed for the Galaxy Z
-  Fold 8 (cover screen, inner screen, Flex mode): modes *On the robot*, *Enclosure*, *+ Blade mount*, exploded view,
-  cross-section, annotated details, a sheet for each part, docking animation (blades shown in their docked pose),
-  dimensions report. Regenerating the parts (the script refuses to produce a result when a force, stress, tolerance,
-  clearance or seal check fails):
+- Waterproof enclosure bonded behind the camera of the LUBA 2 AWD, below the top of the camera and away from the rain
+  sensor. Design record: [ESP32_ENCLOSURE_REVIEW.md](../ESP32_ENCLOSURE_REVIEW.md) (review of 2026-11-18: the ESP32-S3
+  and the Olimex board stay, a long-range wireless pair replaces the spring blades of
+  [CONTACT_CHARGING_DESIGN.md](../CONTACT_CHARGING_DESIGN.md), closure without screws).
+- Charging: a 24 V → 5 V module pair with Ø88 mm coils (PMD Way "Long range 5V 5A", formerly DFRobot FIT0702). The
+  receiver coil, its ferrite sheet and the receiver board are bonded under the lid; the transmitter coil lies in a
+  housing hung under the garage roof by two M6 rods (one turn of a nut = 1 mm). Docked, the coils are 13 mm apart
+  (8.6 mm of air above the lid). The generator estimates 0.96 A at 25 mm off center for 0.5 A needed, a height window
+  of +5.0 / −9.7 mm and up to 34 mm of offset at the nominal height: an estimate from the vendor figures, to be
+  confirmed on the bench. Nothing touches and no contact is exposed.
+- Electrical path: 24 V adapter in the protected socket, Schottky diode against a reversed plug, 3 m cable, transmitter
+  board, coils, receiver board, two 0.5 mm² leads with a **TVS** (P6KE6.8A) soldered across them, then a **USB-C male
+  adapter** in the board's native USB socket. `power.vin_present` (and the "plugged in" state in the app) shows that
+  the base is charging the gateway; no firmware change is needed.
+- Closure without screws: the lid is a cap whose skirt surrounds a spigot at the top of the base walls. A printed
+  **TPU 95A ring with two lips** sits on a ledge of the spigot and presses both the spigot and the skirt (0.48 / 0.50 mm,
+  about 0.09 N/mm per lip); the seal force stays inside the walls, so **two snap arms** of the base only keep the lid
+  down (press their noses in through the windows of the skirt to open). About 11 N to push the lid on with silicone
+  grease. The adhesive ePTFE vent is mandatory.
+- Enclosure 110.7 × 128.7 × 32 mm (inside 92 × 110 mm for the coil). The **Olimex ESP32-S3-DevKit-Lipo-EA** clips
+  into a cradle printed with the base, a **protected** 18650 sits in a holder with a JST plug (**check its polarity with
+  a multimeter**), the FPC antenna is bonded inside the end wall, 22.8 mm from the receiver coil. The lid comes away
+  with the whole receiver once the USB-C adapter is unplugged; the USB-UART port stays free for flashing.
+- Board limits (see the review): charge at 100 mA (R4 = 10 kΩ; 3.3 kΩ gives about 300 mA if the level drifts on site),
+  module rated 65 °C with its octal PSRAM (85 °C with the PSRAM ECC, proposed for the firmware), no cell protection and
+  no temperature input (the cell only charges docked, in the shade of the roof).
+- Estimated runtime: about 22–29 h with Wi-Fi without power saving and BLE, not measured. About €125 to €155 of parts,
+  350 g of ASA and 10 g of TPU.
+- Print-ready parts in `stl/` (base, lid, TPU seal ring, coil housing and its cap, roof bridge; deck shim only if the
+  deck is crowned). 3D viewer in `viewer/luba-esp32-dock.html` (model embedded, three.js loaded from a CDN: a
+  connection is needed when opening it), designed for the Galaxy Z Fold 8: modes *On the robot*, *Enclosure*,
+  *+ Coil mount*, exploded view, cross-section, details (seal, snap arms, wireless charging, electronics and wiring,
+  coil mount, placement), a sheet for each part, docking animation, dimensions report. The step-by-step build (site
+  measurements, every joint and the ones to solder, bench tests, assembly, installation, commissioning) is the
+  [assembly plan](../../hardware/luba-esp32-dock/ASSEMBLY.md). Regenerating the
+  parts (the script refuses to produce a result when a lip, clip, current, height window, clearance or collision check
+  fails):
 
   ```sh
   python3 -m venv "$TMPDIR/cadvenv"
