@@ -54,6 +54,11 @@ interface MapSyncPort {
     fun log(kind: String, text: String, fields: Map<String, Any?> = emptyMap())
     /** The sync started ([active]) or ended: in between the robot may drive or record, so the link keeps its STOP shown. */
     fun syncRunning(active: Boolean) {}
+    /**
+     * Element [hash] ([kind], [outline]) recorded in place of [previous], before that one is deleted: a zone takes the
+     * name the app gave the former one ([fr.luba.poc.map.AreaNames.transfer]).
+     */
+    fun recordedInPlaceOf(kind: SyncKind, hash: Long, previous: Long, outline: List<Point>) {}
 }
 
 enum class SyncPhase(private val en: String, private val fr: String) {
@@ -253,6 +258,7 @@ class MapSyncRunner(private val port: MapSyncPort, private val scope: CoroutineS
         var lost = emptyList<MapShape>()
         val previous = item.previous
         if (previous != null) {
+            port.recordedInPlaceOf(item.kind, created.id, previous.id, created.points)
             phase(SyncPhase.DELETING, item.key)
             port.deleteElement(item.kind, previous.id)?.let { reason ->
                 fail(item.key, tr("New element recorded but the former one was not deleted ($reason): delete it in the Mammotion app",

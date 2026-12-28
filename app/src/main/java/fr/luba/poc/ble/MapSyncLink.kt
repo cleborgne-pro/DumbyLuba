@@ -3,6 +3,7 @@ package fr.luba.poc.ble
 import android.os.SystemClock
 import fr.luba.poc.diagnostics.NavConfig
 import fr.luba.poc.i18n.tr
+import fr.luba.poc.map.AreaNames
 import fr.luba.poc.map.MapCorrection
 import fr.luba.poc.map.MapShape
 import fr.luba.poc.map.Point
@@ -251,6 +252,12 @@ internal class MapSyncLink(private val host: RobotBle) : MapSyncPort {
     override fun log(kind: String, text: String, fields: Map<String, Any?>) = event(kind, text, fields)
 
     override fun syncRunning(active: Boolean) = host.update { it.copy(mapSyncRunning = active) }
+
+    override fun recordedInPlaceOf(kind: SyncKind, hash: Long, previous: Long, outline: List<Point>) {
+        if (kind != SyncKind.ZONE || !AreaNames.transfer(hash, listOf(previous), outline)) return
+        event("area_name_transferred", tr("Area name kept for the re-synced area", "Nom de zone gardé pour la zone resynchronisée"),
+            mapOf("hash" to hash, "replaced" to previous))
+    }
 
     companion object {
         /** Last reply of the robot to a map writing command (logged, shown by the sync page). */

@@ -98,7 +98,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
 
     internal val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
     /** Local map corrections: phone overlay, never sent to the robot nor written to the Mammotion cache. */
-    internal val correctionStore = MapCorrectionStore(app.filesDir)
+    internal val correctionStore = MapCorrectionStore(app.filesDir).also { AreaNames.load(app.filesDir) }
     internal val persistence = RobotPersistence(this)
     private val mutable = MutableStateFlow(persistence.initialState(signalSurveys, correctionStore))
     val state = mutable.asStateFlow()

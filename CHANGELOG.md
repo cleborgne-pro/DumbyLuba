@@ -2003,3 +2003,15 @@ Version 1.21.0 (191): **Sweep mowing mode, immutable RobotProfile for Yuka mini,
   them out in `MowingPreview` and `MapRouteCanvas`'s dynamic layer (over the white center line), updates the default
   Start marker and `fxRoute` to the adjusted paths, and shows skipped/shortened metres and fallback pivot link counts.
   Tests: `SweepPatternTest`, `RollingLinkTest`, `SweepJoinsTest`, `MowingTaskSettingsTest`.
+
+Unreleased:
+
+**Rename any area in the app; a remapped area keeps its name**. The robot only lets an app read its area names (no
+command sets one), so names chosen in the app are kept on the phone (`AreaNames`, `area-names.json`) and shown and used
+in place of the robot's: Map → Local corrections → Area names lists every area (robot, driven, drawn) with a Rename
+button. Every area of a complete map is remembered with its outline; a new area whose outline overlaps one that has
+disappeared (intersection over union at least 0.5, e.g. re-recorded in the Mammotion app) takes its name and keeps it
+as an app name, as does an area that appeared while an overlapping one still existed, once that one has gone. When the
+sync records a zone in place of a corrected one, it passes the name straight to the new zone before deleting the former
+one (`MapSyncPort.recordedInPlaceOf`, `AreaNames.transfer`). Areas never renamed in the app follow the robot's name;
+vanished areas are forgotten after 180 days. Tests: `AreaNamesTest`, `MapSyncRunnerTest`.

@@ -454,6 +454,9 @@ object MapCorrections {
     fun primitiveWkt(shape: PrimitiveShape): String = write(GeometryPrecisionReducer.reduce(polygon(shape.polygon()), precision))
 
     /** Displayed name of a shape: its Mammotion name, otherwise "Zone" / "No-go". */
+    /** Longest area name kept on the phone. */
+    const val MAX_NAME_LENGTH = 40
+
     fun shapeName(shape: MapShape): String = shape.name.trim().ifEmpty { if (shape.kind == ShapeKind.NO_GO) "No-go" else "Zone" }
 
     fun meters(value: Double): String = String.format(I18n.locale, "%.1f", value)

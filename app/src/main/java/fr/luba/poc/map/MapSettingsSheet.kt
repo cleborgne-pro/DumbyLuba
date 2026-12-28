@@ -235,34 +235,7 @@ fun MapSettingsContent(
             )
         }
 
-        SettingsGroup(title = tr("Local corrections", "Corrections locales")) {
-            NavRow(
-                tr("Correct the map", "Corriger la carte"), icon = Icons.Rounded.Edit,
-                subtitle = tr(
-                    "Zones, no-go zones and obstacles corrected on the phone, without touching the Mammotion map",
-                    "Zones, no-go et obstacles corrigés sur le téléphone, sans toucher à la carte Mammotion",
-                ),
-                value = if (corrections > 0) tr("$corrections active", "$corrections active${if (corrections > 1) "s" else ""}") else null,
-                enabled = correctionsEnabled, onClick = onCorrections,
-            )
-            val borderCount = BorderTypeRepository.annotations.size
-            NavRow(tr("Border types", "Types de bordure"), icon = Icons.Rounded.BorderStyle,
-                subtitle = tr("Open lawn, curb, wall or danger, portion by portion of the boundaries; kept on this phone",
-                    "Pelouse ouverte, bordure, mur ou danger, portion par portion des contours ; gardés sur ce téléphone"),
-                value = if (borderCount > 0) tr("$borderCount portion${if (borderCount > 1) "s" else ""}", "$borderCount portion${if (borderCount > 1) "s" else ""}") else null,
-                enabled = correctionsEnabled, onClick = onBorderTypes)
-            NavRow(tr("Record by driving", "Enregistrer en pilotant"), icon = Icons.Rounded.Gamepad,
-                subtitle = tr("New DumbyLuba zone, passage or no-go zone, driven with the joystick like in the Mammotion app; kept on this phone only",
-                    "Nouvelle zone DumbyLuba, passage ou no-go, parcourus au joystick comme dans l'app Mammotion ; gardés sur ce téléphone uniquement"),
-                enabled = recordEnabled, onClick = onRecord)
-            NavRow(tr("Sync with the Mammotion app", "Synchroniser avec l'app Mammotion"), icon = Icons.Rounded.Sync,
-                subtitle = tr("Writes the corrections into the map stored in the robot: the robot drives each outline on its own while it records it",
-                    "Écrit les corrections dans la carte enregistrée dans le robot : le robot parcourt seul chaque contour en l'enregistrant"),
-                value = if (corrections > 0) tr("$corrections to review", "$corrections à examiner") else null,
-                enabled = correctionsEnabled && corrections > 0, onClick = onSync)
-            if (!correctionsEnabled) InfoNote(tr("Available on the robot's complete map, outside a mowing or a simulation.",
-                "Disponibles sur la carte complète du robot, hors tonte et hors simulation."))
-        }
+        LocalCorrectionsGroup(corrections, correctionsEnabled, onCorrections, recordEnabled, onRecord, onBorderTypes, onSync)
 
         SettingsGroup(title = tr("Map source", "Source de la carte")) {
             // Failed reading: its reason replaces the subtitle until the next reading (DumbyLuba#3).
@@ -634,4 +607,49 @@ private fun DrawScope.legendRobot(c: LubaColors, fresh: Boolean) {
         drawCircle(c.TextTertiary, 8 * u(), at, style = Stroke(1.5f * u()))
     }
     drawLuba(at, lubaDrawScale(0.0, 15 * u(), 1f), 90.0)
+}
+
+/** Map sheet group of the corrections kept on the phone (split from [MapSettingsContent], at its size limit). */
+@Composable
+private fun LocalCorrectionsGroup(
+    corrections: Int,
+    correctionsEnabled: Boolean,
+    onCorrections: () -> Unit,
+    recordEnabled: Boolean,
+    onRecord: () -> Unit,
+    onBorderTypes: () -> Unit,
+    onSync: () -> Unit,
+) {
+    SettingsGroup(title = tr("Local corrections", "Corrections locales")) {
+        NavRow(
+            tr("Correct the map", "Corriger la carte"), icon = Icons.Rounded.Edit,
+            subtitle = tr(
+                "Zones, no-go zones and obstacles corrected on the phone, without touching the Mammotion map",
+                "Zones, no-go et obstacles corrigés sur le téléphone, sans toucher à la carte Mammotion",
+            ),
+            value = if (corrections > 0) tr("$corrections active", "$corrections active${if (corrections > 1) "s" else ""}") else null,
+            enabled = correctionsEnabled, onClick = onCorrections,
+        )
+        NavRow(tr("Area names", "Noms des zones"), icon = Icons.Rounded.Edit,
+            subtitle = tr("Rename any area, whatever recorded it; kept on this phone and given to a remapped area",
+                "Renommer n'importe quelle zone, quel que soit son enregistrement ; gardé sur ce téléphone et repris par une zone recartographiée"),
+            enabled = correctionsEnabled, onClick = { AreaNames.editorOpen = true })
+        val borderCount = BorderTypeRepository.annotations.size
+        NavRow(tr("Border types", "Types de bordure"), icon = Icons.Rounded.BorderStyle,
+            subtitle = tr("Open lawn, curb, wall or danger, portion by portion of the boundaries; kept on this phone",
+                "Pelouse ouverte, bordure, mur ou danger, portion par portion des contours ; gardés sur ce téléphone"),
+            value = if (borderCount > 0) tr("$borderCount portion${if (borderCount > 1) "s" else ""}", "$borderCount portion${if (borderCount > 1) "s" else ""}") else null,
+            enabled = correctionsEnabled, onClick = onBorderTypes)
+        NavRow(tr("Record by driving", "Enregistrer en pilotant"), icon = Icons.Rounded.Gamepad,
+            subtitle = tr("New DumbyLuba zone, passage or no-go zone, driven with the joystick like in the Mammotion app; kept on this phone only",
+                "Nouvelle zone DumbyLuba, passage ou no-go, parcourus au joystick comme dans l'app Mammotion ; gardés sur ce téléphone uniquement"),
+            enabled = recordEnabled, onClick = onRecord)
+        NavRow(tr("Sync with the Mammotion app", "Synchroniser avec l'app Mammotion"), icon = Icons.Rounded.Sync,
+            subtitle = tr("Writes the corrections into the map stored in the robot: the robot drives each outline on its own while it records it",
+                "Écrit les corrections dans la carte enregistrée dans le robot : le robot parcourt seul chaque contour en l'enregistrant"),
+            value = if (corrections > 0) tr("$corrections to review", "$corrections à examiner") else null,
+            enabled = correctionsEnabled && corrections > 0, onClick = onSync)
+        if (!correctionsEnabled) InfoNote(tr("Available on the robot's complete map, outside a mowing or a simulation.",
+            "Disponibles sur la carte complète du robot, hors tonte et hors simulation."))
+    }
 }

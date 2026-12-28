@@ -29,6 +29,7 @@ import fr.luba.poc.auth.CloudViewModel
 import fr.luba.poc.ble.ConnectionState
 import fr.luba.poc.ble.RobotBle
 import fr.luba.poc.ble.RobotUi
+import fr.luba.poc.ble.renameArea
 import fr.luba.poc.ble.withCorrectedMap
 import fr.luba.poc.camera.CameraHost
 import fr.luba.poc.gateway.GatewayHomeScreen
@@ -37,6 +38,7 @@ import fr.luba.poc.history.TaskDetailPage
 import fr.luba.poc.i18n.AppLanguage
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.manual.DrivenRecordPage
+import fr.luba.poc.map.AreaNamesHost
 import fr.luba.poc.map.BorderTypeEditorHost
 import fr.luba.poc.map.MapCorrections
 import fr.luba.poc.map.MapScreen
@@ -256,6 +258,8 @@ private fun DevicePages(
             if (nav.demoMap) LaunchedEffect(Unit) { nav.demoMap = false }
             // Border types editor, opened from the Map sheet (kept outside MapScreen, at its register limit).
             BorderTypeEditorHost(panels.robotMap)
+            // Area names, opened from the Map sheet (same reason).
+            AreaNamesHost(panels.robotMap, robot::renameArea)
             // Sync with the Mammotion app, opened from the Map sheet (same reason).
             MapSyncHost(robot, state)
         }

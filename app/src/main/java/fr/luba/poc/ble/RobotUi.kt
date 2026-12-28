@@ -11,6 +11,7 @@ import fr.luba.poc.diagnostics.TestResult
 import fr.luba.poc.difficulty.DifficultyUi
 import fr.luba.poc.history.MowingRecord
 import fr.luba.poc.i18n.tr
+import fr.luba.poc.map.AreaNames
 import fr.luba.poc.map.CorrectedMap
 import fr.luba.poc.map.DrivenTrace
 import fr.luba.poc.map.LastKnownPosition
@@ -87,8 +88,13 @@ data class TeachUi(
 )
 
 /** Mammotion map [raw] published with its local corrections: [RobotUi.robotMap] becomes the corrected map. */
-fun RobotUi.withMammotionMap(raw: RobotMap, corrections: List<MapCorrection> = mapCorrections): RobotUi =
-    withCorrectedMap(raw, MapCorrections.apply(raw, corrections), corrections)
+fun RobotUi.withMammotionMap(raw: RobotMap, corrections: List<MapCorrection> = mapCorrections): RobotUi {
+    // Names chosen in the app ([AreaNames]): every zone of a complete map remembered, a remapped zone named after the one
+    // it replaces; the app names shown and used in place of the robot's.
+    AreaNames.observe(raw, corrections)
+    val shown = AreaNames.over(raw)
+    return withCorrectedMap(shown, AreaNames.over(MapCorrections.apply(shown, corrections)), corrections)
+}
 
 /**
  * Same as [withMammotionMap] with the corrections already applied ([corrected] = `MapCorrections.apply(raw,

@@ -94,6 +94,7 @@ class MapSyncRunnerTest {
         override fun stopMotion(reason: String) { calls += "stop" }
         override fun log(kind: String, text: String, fields: Map<String, Any?>) {}
         override fun syncRunning(active: Boolean) { running += active }
+        override fun recordedInPlaceOf(kind: SyncKind, hash: Long, previous: Long, outline: List<Point>) { calls += "in-place-of:$previous" }
     }
 
     private fun runToEnd(robot: FakeRobot, keys: Set<String>? = null): MapSyncRun = runBlocking {
@@ -124,6 +125,8 @@ class MapSyncRunnerTest {
         assertEquals(run.message, SyncPhase.DONE, run.phase)
         val calls = robot.calls
         assertTrue(calls.indexOf("end:0") < calls.indexOf("delete:101"))
+        // The new zone is announced before the former one goes, so it can take that one's app name.
+        assertTrue(calls.indexOf("in-place-of:101") in calls.indexOf("end:0")..calls.indexOf("delete:101"))
         assertTrue(calls.contains("start:1"))
         assertEquals(listOf(ItemStatus.DONE, ItemStatus.DONE), run.items.map { it.status })
         assertTrue(run.items.last().item.recreated)
