@@ -33,7 +33,8 @@ object MultiZonePlanner {
             pathZoneIds=if(kept.size==results.size) results.flatMapIndexed { i,p -> List(p.cuttingPaths.size) { kept[i].id } } else emptyList(),
             // Spiral from the centre: order constraints of each zone, shifted to the merged paths.
             outwardPaths=results.runningFold(0) { offset,p -> offset+p.cuttingPaths.size }.zip(results).flatMap { (offset,p) ->
-                p.outwardPaths.entries.map { (chain,before) -> chain+offset to before.map { it+offset }.toSet() } }.toMap())
+                p.outwardPaths.entries.map { (chain,before) -> chain+offset to before.map { it+offset }.toSet() } }.toMap(),
+            rollingLinks=results.any { it.rollingLinks })
     }
     fun plan(zones: List<MapShape>, holes: List<List<Point>>, spacing: Double, margin: Double,
              mode: CoverageMode, borders: Boolean, borderPasses: Int = 1, noGoPasses: Int = 1,

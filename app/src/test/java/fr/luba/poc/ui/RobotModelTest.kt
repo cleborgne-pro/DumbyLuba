@@ -2,6 +2,7 @@ package fr.luba.poc.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RobotModelTest {
@@ -36,8 +37,11 @@ class RobotModelTest {
     }
 
     @Test fun yukaFamilyIsRecognizedWithoutPhoto() {
-        listOf("Yuka-DEMO01", "Yuka-MN123", "Yuka-YM123", "Yuka-VP123", "Ezy-VT123", "Ezy-LD123")
+        listOf("Yuka-DEMO01", "Yuka-YM123", "Yuka-VP123", "Ezy-VT123", "Ezy-LD123")
             .forEach { assertEquals(it, RobotModel.YUKA, RobotModel.detect(it)) }
+        // Yuka mini: its own entry, with the project's illustration (no Mammotion photo).
+        assertEquals(RobotModel.YUKA_MINI, RobotModel.detect("Yuka-MNDEMO01"))
+        assertTrue(RobotModel.YUKA_MINI.named && RobotModel.YUKA_MINI.headlamp)
         assertEquals(RobotModel.YUKA, RobotModel.detect(null, "a1BqmEWMRbX"))
         assertFalse(RobotModel.YUKA.named)
     }
@@ -47,6 +51,6 @@ class RobotModelTest {
         assertEquals(RobotModel.UNKNOWN, RobotModel.detect(""))
         assertEquals(RobotModel.UNKNOWN, RobotModel.detect("Spino-S1DEMO"))
         assertFalse(RobotModel.UNKNOWN.named)
-        assertEquals(5, RobotModel.entries.count { it.named })
+        assertEquals(6, RobotModel.entries.count { it.named })
     }
 }

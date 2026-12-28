@@ -10,6 +10,8 @@ import kotlin.math.atan2
 import kotlin.math.max
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.Geometry as JtsGeometry
+import org.locationtech.jts.geom.prep.PreparedGeometryFactory
+import org.locationtech.jts.operation.union.UnaryUnionOp
 
 /**
  * Checks of the paths of one zone for [CoveragePlanner.plan]: a segment or a pass on the surface of the passes
@@ -22,7 +24,7 @@ internal class CoverageChecks(private val request: CoverageRequest, private val 
     private val robot = request.robot
     private val envelope = surface.envelope
 
-    private val navigableCoverage = org.locationtech.jts.geom.prep.PreparedGeometryFactory.prepare(surface.inset.buffer(1e-7))
+    private val navigableCoverage = PreparedGeometryFactory.prepare(surface.inset.buffer(1e-7))
     // Shared by the orientations evaluated in parallel: concurrent table
     // (a possible double computation gives the same exact result).
     private val safeSegments = ConcurrentHashMap<Pair<Point, Point>, Boolean>()
@@ -44,12 +46,34 @@ internal class CoverageChecks(private val request: CoverageRequest, private val 
     // U-turns: the candidates are checked like the joined passes (safe surface, chassis envelope); "roomy" the same
     // with the footprint [TurnOptimizer.RISK_MARGIN_M] further from the physical boundary.
     private val roomyEnvelope by lazy { TrajectoryEnvelope(surface.physicalFree.buffer(-TurnOptimizer.RISK_MARGIN_M, 16), robot) }
+    // Sweep: the swath the outer loops mow; a U-turn may give up pass ends lying in it ("turn before" rather than pivot).
+    private val sweepLoopSwath: ((Point) -> Boolean)? =
+        if (request.style == TurnStyle.SWEEP && surface.drivenOuterLoops.isNotEmpty() && request.mode != CoverageMode.ZAMBONI) {
+            val lines = surface.drivenOuterLoops.map { ring ->
+                factory.createLineString(ring.map { Coordinate(it.x, it.y) }.toTypedArray())
+            }
+            val swath = PreparedGeometryFactory.prepare(
+                UnaryUnionOp.union(lines).buffer(max(0.0, max(request.spacing, request.cutWidthM) / 2 - TurnOptimizer.SWEPT_TOLERANCE_M), 8),
+            )
+            ({ p: Point -> swath.covers(factory.createPoint(Coordinate(p.x, p.y))) })
+        } else {
+            null
+        }
+    private val sweepTurns = request.style == TurnStyle.SWEEP && request.mode != CoverageMode.ZAMBONI
     private val turnContext = TurnOptimizer.TurnContext(request.spacing, request.speedMps.coerceIn(0.05, 1.0),
         drivable = { path -> valid(path) && envelope.pathCollision(path) == null },
         roomy = { path -> roomyEnvelope.pathCollision(path) == null }, robot = robot, cutWidthM = max(request.spacing, request.cutWidthM),
         // Zamboni: oblique U-turns along the slanted borders ([TurnOptimizer.OBLIQUE_UNSWEPT_M]), following them in the band.
-        obliqueUnsweptM = if (request.mode == CoverageMode.ZAMBONI && request.zamboniOptions.obliqueTurns) TurnOptimizer.OBLIQUE_UNSWEPT_M else 0.0,
-        alongBorder = if (recordedBoundary) alongBorder(surface.physicalFree, surface.area, request.holes, request.outerOffsetM, robot) else null)
+        // Sweep too: oblique U-turns along slanted borders rather than pivots.
+        obliqueUnsweptM = if ((request.mode == CoverageMode.ZAMBONI && request.zamboniOptions.obliqueTurns) || sweepTurns) {
+            TurnOptimizer.OBLIQUE_UNSWEPT_M
+        } else {
+            0.0
+        },
+        alongBorder = if (recordedBoundary) alongBorder(surface.physicalFree, surface.area, request.holes, request.outerOffsetM, robot) else null,
+        maxTrimM = if (sweepTurns) TurnOptimizer.SWEEP_MAX_TRIM_M else TurnOptimizer.MAX_TRIM_M,
+        covered = sweepLoopSwath,
+        noPivots = sweepTurns)
     /** Best possible U-turn for [CoverageRequest.style] from the pass ending [aFrom] → [aEnd] into [run], checked as a whole with the
      * pass it leads to (safe surface, chassis envelope); null when none fits. */
     fun verifiedTurn(aFrom: Point, aEnd: Point, run: List<Point>): TurnPlan? =

@@ -33,6 +33,7 @@ import fr.luba.poc.i18n.tr
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.simulation.MapBase
 import fr.luba.poc.simulation.MissionTrail
+import fr.luba.poc.simulation.MowRange
 import fr.luba.poc.simulation.SimPhase
 import fr.luba.poc.simulation.SimulationUi
 import fr.luba.poc.simulation.TrajectoryPlanner
@@ -77,6 +78,10 @@ internal fun MapRouteCanvas(
     coverageLayer: Pair<CoverageMap, ImageBitmap>?,
     /** Zone being painted during the zone choice ([ZonePaintState]), null otherwise. */
     paint: ZonePaintState? = null,
+    /** "Part of the route" of the next mowing ([RangePreview]), null for the whole route. */
+    range: MowRange? = null,
+    /** Sweep pattern passes skipped or shortened to avoid pivots ([fr.luba.poc.simulation.SweepJoins]). */
+    sweepOmitted: List<List<Point>> = emptyList(),
     /** Test hook invoked whenever [MapStaticLayer] executes its draw pass. */
     onStaticDraw: () -> Unit = {},
 ) {
@@ -158,6 +163,9 @@ internal fun MapRouteCanvas(
             recoveryPoints = recoveryPoints,
             zoneNameLabels = zoneNameLabels,
             showZoneNames = display.zoneNames,
+            cutWidth = cutWidth,
+            range = range,
+            sweepOmitted = sweepOmitted,
         )
     }
 }
@@ -304,6 +312,9 @@ private fun MapDynamicLayer(
     recoveryPoints: List<KnownPoint>,
     zoneNameLabels: List<ZoneLabel>,
     showZoneNames: Boolean,
+    cutWidth: Float,
+    range: MowRange?,
+    sweepOmitted: List<List<Point>>,
 ) {
     val colors = MammotionColors
     Canvas(Modifier.fillMaxSize()) {
@@ -327,7 +338,7 @@ private fun MapDynamicLayer(
         val screenUnit = 1.dp.toPx() / currentCamera.zoom.toFloat()
         fun screenStroke(width: Float) = Stroke(width = width * screenUnit, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val completedColor = colors.Mowed
-        val bandStroke = Stroke(width = (Geometry.CUT_WIDTH_M * scale).toFloat().coerceAtLeast(1f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val bandStroke = Stroke(width = (cutWidth * scale).toFloat().coerceAtLeast(1f), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
         sim.state?.takeIf { !showingRobotRoute }?.let { s ->
             sim.engine?.edges?.take(s.edge)?.filter { it.cutting }?.forEach { e ->
@@ -343,20 +354,46 @@ private fun MapDynamicLayer(
             if (s.phase in setOf(SimPhase.LEAVING_DOCK, SimPhase.RETURNING, SimPhase.DEPARTING, SimPhase.ALIGNING)) {
                 drawTransitPath(path(s.transit, false), screenUnit, colors)
             }
-            drawLuba(screen(s.position), scale, s.heading, simWheels)
+            drawLuba(screen(s.position), scale, s.heading, simWheels, casterFront = state.robotProfile.casterFront)
         }
         if (showingRobotRoute) {
             drawPath(path(state.robotRoute.planned, false), colors.LinePass.copy(alpha = 0.9f), style = screenStroke(1.25f))
             drawPath(path(state.robotRoute.trail, false), completedColor.copy(alpha = 0.25f), style = screenStroke(7f))
             drawPath(path(state.robotRoute.trail, false), completedColor, style = screenStroke(2f))
         }
-        activePreview?.cuttingPaths?.firstOrNull { it.size >= 2 }?.let { first ->
-            drawRouteStart(
-                screen(first.first()),
-                currentCamera.zoom.toFloat(),
-                currentCamera.rotation.toFloat(),
-                toward = routeStartAhead(first)?.let(::screen),
-            )
+        activePreview?.let { route ->
+            if (sim.state == null && !showingRobotRoute) {
+                sweepOmitted.forEach { piece -> drawLeftOut(path(piece, false), bandStroke, screenUnit, colors) }
+            }
+            // Part of the route only ([RangePreview]): drawn in the dynamic layer so MapStaticLayer stays cached.
+            val part = range?.takeIf { sim.state == null && !showingRobotRoute }?.let { RangePreview.of(route.cuttingPaths, it) }
+            if (part != null) {
+                (part.before + part.after).forEach { piece -> drawLeftOut(path(piece, false), bandStroke, screenUnit, colors) }
+                drawRouteStart(
+                    screen(part.start),
+                    currentCamera.zoom.toFloat(),
+                    currentCamera.rotation.toFloat(),
+                    label = tr("Start ${part.startPercent} %", "Départ ${part.startPercent} %"),
+                )
+                if (part.stopPercent < 100) {
+                    drawRouteStart(
+                        screen(part.stop),
+                        currentCamera.zoom.toFloat(),
+                        currentCamera.rotation.toFloat(),
+                        label = tr("Stop ${part.stopPercent} %", "Arrêt ${part.stopPercent} %"),
+                        purple = colors.Danger,
+                    )
+                }
+            } else {
+                route.cuttingPaths.firstOrNull { it.size >= 2 }?.let { first ->
+                    drawRouteStart(
+                        screen(first.first()),
+                        currentCamera.zoom.toFloat(),
+                        currentCamera.rotation.toFloat(),
+                        toward = routeStartAhead(first)?.let(::screen),
+                    )
+                }
+            }
         }
         resumeSkip?.let { v ->
             fun segments(list: List<Pair<Point, Point>>) = Path().also { out ->

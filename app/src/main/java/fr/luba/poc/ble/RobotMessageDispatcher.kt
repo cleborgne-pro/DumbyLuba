@@ -26,6 +26,9 @@ import fr.luba.poc.protocol.RobotErrorMonitor
 import fr.luba.poc.protocol.SelfCheck
 import fr.luba.poc.protocol.StopUnlock
 import fr.luba.poc.protocol.Telemetry
+import fr.luba.poc.simulation.NativeDocking
+import fr.luba.poc.simulation.RoutePhase
+import fr.luba.poc.simulation.SmartFeatures
 import java.util.Base64
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -191,7 +194,28 @@ internal class RobotMessageDispatcher(private val host: RobotBle) {
             alerts.onBumperEvent(SystemClock.elapsedRealtime(), BumperEvents.latchedFault(error), error.code)
         }
 
-        if (state.value.robotRoute.running && !host.remoteLegActive) {
+        val dockError = state.value.robotRoute.running && NativeDocking.ignoredRouteError(
+            error.code,
+            error.timestamp,
+            host.routes.routeStartedAt,
+            state.value.robotRoute.phase == RoutePhase.DOCKING,
+        )
+        if (dockError) {
+            event(
+                "recharge_error_handled",
+                tr(
+                    "Robot error ${error.code} left to the docking (retried) or older than this route",
+                    "Erreur robot ${error.code} laissée à l'accostage (nouvel essai) ou antérieure à ce trajet",
+                ),
+                mapOf(
+                    "code" to error.code,
+                    "robotErrorTime" to error.timestamp,
+                    "routeStartedAt" to host.routes.routeStartedAt,
+                    "phase" to state.value.robotRoute.phase.name,
+                ),
+            )
+        }
+        if (state.value.robotRoute.running && !host.remoteLegActive && !dockError) {
             val contact = BumperEvents.confirmsContact(error)
             // Proposal first: it uses the route's fused heading, cleared by the STOP.
             if (contact) host.safetyTests.proposeRouteCollision()
@@ -450,12 +474,13 @@ internal class RobotMessageDispatcher(private val host: RobotBle) {
         liftGuard.reset()
         lastLiftAt = SystemClock.elapsedRealtime()
         val routeRunning = state.value.robotRoute.running
-        alerts.alert(AlertKind.LIFTED, Severity.CRITICAL, reason)
-        host.requestStop(false, reason)
+        val willLiftResume = routeRunning && source == "error_code" && SmartFeatures.liftResume
+        host.requestStop(false, reason, willAutoResume = willLiftResume)
         // Lift reported by the robot itself during a mowing: optional automatic resume ([LiftResume]).
         if (routeRunning && source == "error_code") {
             host.routes.planLiftResume(reason, if (t.x != null && t.y != null) Point(t.x, t.y) else null)
         }
+        alerts.alert(AlertKind.LIFTED, Severity.CRITICAL, reason, holding = willLiftResume)
         if (manualStall) {
             host.manualDrive.armStallContactGrace(SystemClock.elapsedRealtime())
             if (state.value.ready && !host.closing) host.send(commands.errorQuery(), "MANUAL_STALL_ERRORS")

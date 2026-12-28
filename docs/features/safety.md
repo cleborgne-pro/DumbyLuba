@@ -58,9 +58,9 @@ alert when a route, a test or manual control was running.
 |---|---|
 | Freshness | state and position less than 2 s old in every moving mode; telemetry watchdog from 5 to 30 s (10 s by default, Service → Advanced settings → **Telemetry validity delay**, 1 s steps, changeable with the robot disconnected) |
 | Battery | 5 % reserve when mowing; 30 % minimum for the joystick, tests and the diagnostic campaign |
-| Self-check | only states 0 and 10 are nominal; 11 = locked after STOP; 23 = outside the Mammotion app's working hours; 25 = collision lock; 40, 41, 42, 99 = positioning lost (joystick allowed, [details](#positioning-lost-self-check-41)); any other or missing value = active protection |
+| Self-check | only states 0 and 10 are nominal; 11 = locked after STOP; 23 = outside the Mammotion app's working hours; 25 = collision lock; 29 = charging station moved; 40, 41, 42, 99 = positioning lost (joystick allowed, [details](#positioning-lost-self-check-41)); any other or missing value = active protection |
 | Bumper | contact (1014) = stop then [back-off and bypass](obstacles.md); stuck fault (1207) never taken for a contact; health bits 0–2 of `sensor_status` not 0 = refusal or stop, except an "alert" (1) read from the connection on with the robot at rest, kept as its resting value until it changes ([X series](supported-models.md#bumper-alert-at-rest-of-the-x-series)). **Only obstacle detection**: the ultrasonic sensors are not read |
-| Progress | stop if there is no progress for 15 s, or less than 3 cm in 3 s |
+| Progress | stop if there is no progress for 15 s, or less than 3 cm in 3 s; pure pivots start progressively over 0.8 s and retry up to 2 times if heading moves less than 10° in 3 s before reporting a blocked turn |
 | Deviation | stop beyond 30 cm of deviation from the route (60 cm during a pivot and the reconvergence after it); during mowing, a route exit is recovered by a back-off and a link ([real mowing](real-mowing.md#leaving-the-trajectory-back-off-and-resume)) |
 | Transient protection | non-nominal self-check during mowing: STOP, then resume only if it returns to 0/10 and stays there for 3 s (at most 30 s, 5 min for a positioning loss, 5 times per mission, never on lock 11 or 23; [details](real-mowing.md#transient-protection-pause-then-resume)) |
 | Geometry | chassis envelope checked against borders, no-go zones and obstacles before every move |
@@ -172,6 +172,12 @@ stop on 25 at a no-go zone.
 Mowing interrupted and robot stuck: a single panel (0.49.1), with progress, **Discard** and **Clear**; the technical
 detail (self-check, stop cause) is behind **Details**. Once the robot is freed, the **Mowing interrupted** panel offers
 to resume.
+
+### Charging station moved (self-check 29)
+
+When the robot finds its charging station somewhere other than where its map records it during docking, self-check
+29 is published (`SelfCheck.STATION_MOVED`). The protection panel shows **Charging station moved** and advises
+setting the station position again in the Mammotion app.
 
 ### Mammotion app working hours (self-check 23)
 

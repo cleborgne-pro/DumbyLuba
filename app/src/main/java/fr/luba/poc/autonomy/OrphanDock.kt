@@ -17,8 +17,12 @@ import fr.luba.poc.simulation.SimEdge
  * position, nominal protection; blades OFF and manual mode left before the official return.
  */
 object OrphanDock {
-    /** Maximum deviation from the approach point: the pilot's one (`NATIVE_HANDOFF_APPROACH_M`). */
-    const val APPROACH_M = 0.20
+    /**
+     * Maximum deviation from the approach point, shared with the pilot (`NATIVE_HANDOFF_APPROACH_M`). Widened from
+     * 20 cm to 40 cm because the final pivot to the docking heading can slide the robot just past 20 cm while the
+     * official Mammotion return plans its own path to the base.
+     */
+    const val APPROACH_M = 0.40
     const val MAX_POSITION_AGE_MS = 2000L
     /**
      * Start of the outcome text when the gateway requested docking: the returning pilot does not request it again.

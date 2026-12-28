@@ -72,9 +72,12 @@ mowed under your responsibility."
 | **Checkerboard** | two families of passes crossed at 90°: all the passes in one direction, then all those in the other |
 | **Zamboni** (experimental) | the zigzag passes, driven a few rows apart with rolling U-turns while the mowed part advances as one block ([Zamboni](#zamboni-experimental)) |
 | **Spiral** (experimental) | passes parallel to the boundary, joined into spirals without U-turns, from the edge inwards or from the centre outwards; centre and tight parts finished in zigzag ([Spiral](#spiral-experimental)) |
+| **Sweep** | racetrack passes (`Racetrack`), outer loops chained into one spiral (`SpiralLoops`), orientation chosen by pivot count (`PivotCount`), and Dubins rolling links (`RollingLink`, `SweepJoins`) that prefer trimmed or skipped pass bits to pivots in place; selecting it turns on outer loops and raises perimeter loops to at least 8 (slider up to 10; no-go loops stay capped at 4) |
 
-The five tiles sit on two rows of three equal tiles (Zigzag, Optimized, Checkerboard; Zamboni, Spiral), so that their
-labels stay whole on a folded Fold.
+The six tiles sit on two rows of three equal tiles (Zigzag, Optimized, Checkerboard; Zamboni, Spiral, Sweep), so that
+their labels stay whole on a folded Fold. In **Sweep**, the preview greys out any pass skipped or shortened by
+`SweepJoins` (in both `MowingPreview` and `MapRouteCanvas`'s dynamic layer), starts the preview marker at the adjusted
+first pass, and reports skipped/shortened metres and fallback pivot links.
 
 With **Optimized**, a note recalls: "Zigzag fitted to the shape: each part takes the direction needing the fewest
 U-turns." ([details](../ROUTE_OPTIMIZATIONS.md#optimized-mode-orientation-chosen-per-part-of-a-zone)). With
@@ -120,6 +123,7 @@ boundary is driven") or **Grid** (merged boundary and crossed grid), **Grid spac
 | *Mowing* · First pass height (2 passes or more) | from cutting height + 5 mm per pass up to the model's maximum (70 mm, 100 mm on an H version) | 70 mm |
 | *Mowing* · Task speed | 0.2 to 0.6 m/s | 0.3 m/s |
 | *Mowing* · Outer margin | 5 to 100 cm between the robot's side and the boundary, in 5 cm steps ("5 cm from the edge"); disabled with 0 perimeter loops | 5 cm |
+| *Part of the route* · Start at / stop at | 0 to 100 % of the cutting distance (1 % steps, at least 1 % wide); session only, resets to Whole route on app restart | Whole route |
 | *Working hours* · Limit mowing hours | off / on, window in 15 min steps ([working hours](real-mowing.md#working-hours)) | off |
 | *Smart features* · Adaptive speed | on / off ([adaptive speed](real-mowing.md#adaptive-speed)) | on |
 | *Smart features* · Return lanes | on / off ([return lanes](real-mowing.md#return-lanes-to-the-base)) | on |
@@ -165,10 +169,18 @@ pass; on an H version up to 100 mm, so 96 mm and above).
 
 **Last settings reused** (since 0.39.1): all these settings (height passes included since 0.45.0, the direction
 of the passes and the spiral direction), and the route mode (Zigzag, Optimized, Checkerboard, Zamboni, Spiral), are kept from one task to the next and after an app restart; the default value is only used the
-first time (stored in the `mowing_task` preferences; the outer margin and the survey edge margin in `planner`). The
-**travel speed** set during mowing is kept in the same way. The **Outer margin** (between the robot's side and the
+first time (stored in the `mowing_task` preferences; the outer margin and the survey edge margin in `planner`).
+Each combination of selected zones also remembers its own task settings (`mowing_task_areas`), while battery recharge
+thresholds and the return reserve stay shared across all areas. The **travel speed** set during mowing is kept in the same way. The **Outer margin** (between the robot's side and the
 boundary), adjustable up to 1 m, is shown with the height and speed (it used to sit in the advanced settings). The
 working hours are a setting shared by all tasks.
+
+**Part of the route** (`MowRange`): moving the **Start at / stop at** slider limits a new mowing to that percentage
+interval of the cutting distance. The robot drives blades OFF to the start point, mows up to the stop point, then
+returns to base; the preview greys out the left-out cutting and marks **Start X %** and **Stop Y %** (drawn in
+`MapDynamicLayer` on the full-screen map so static caching stays intact). Partial mowings are excluded from duration
+estimates by default (`excluded = true`), keep their stop point across resumes, and reset to the whole route on app
+restart.
 
 **Margin applied everywhere** (since 0.40.1): the lap around no-go zones follows the **outer lap margin** (it stayed
 5 cm from the no-go zone whatever the setting). Passes stay behind the laps; without a lap, they stop at the lap

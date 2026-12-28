@@ -36,7 +36,7 @@ object BaseDeparture {
      * Exit required before a move starting at [position]: robot [charging] or inside the base safety zone. Null when
      * the robot can leave freely. Refused (IllegalArgumentException) when a clean straight exit is impossible.
      */
-    fun required(base: MapBase?, position: Point, charging: Boolean): Exit? {
+    fun required(base: MapBase?, position: Point, charging: Boolean, lateralLimitM: Double = DockExit.LATERAL_M): Exit? {
         if (base == null) {
             require(!charging) {
                 tr(
@@ -57,7 +57,7 @@ object BaseDeparture {
         val ux = (approach.x - base.point.x) / length; val uy = (approach.y - base.point.y) / length
         val along = (position.x - base.point.x) * ux + (position.y - base.point.y) * uy
         val lateral = abs((position.x - base.point.x) * uy - (position.y - base.point.y) * ux)
-        require(lateral <= DockExit.LATERAL_M && along >= -BEHIND_M && along < length) {
+        require(lateral <= lateralLimitM && along >= -BEHIND_M && along < length) {
             tr("Robot next to the base, outside its exit corridor: put it back on the base or move it away with the joystick",
                 "Robot près de la base, hors de son couloir de sortie : le remettre sur la base ou l’éloigner au joystick")
         }

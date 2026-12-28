@@ -44,4 +44,29 @@ class NativeDockingTest {
         assertTrue(NativeDocking.settled(11))
         assertTrue(NativeDocking.settled(15))
     }
+
+    @Test fun retriesNearApproachAfterFailureExceptAfterTimeout() {
+        val giveUp = NativeDocking.Step.Failed("interrupted", retryable = true)
+        assertTrue(NativeDocking.retry(giveUp, attempt = 1, approachDistanceM = 0.8))
+        assertTrue(NativeDocking.retry(giveUp, attempt = 2, approachDistanceM = 1.0))
+        assertFalse(NativeDocking.retry(giveUp, attempt = 3, approachDistanceM = 0.2))
+        assertFalse(NativeDocking.retry(giveUp, attempt = 1, approachDistanceM = 1.2))
+        assertFalse(NativeDocking.retry(giveUp, attempt = 1, approachDistanceM = null))
+
+        val slow = NativeDocking(requestedAt = 0)
+        slow.observe(1000, 900, 14, 0)
+        val timeout = slow.observe(301_000, 300_900, 14, 0) as NativeDocking.Step.Failed
+        assertFalse(timeout.retryable)
+        assertFalse(NativeDocking.retry(timeout, attempt = 1, approachDistanceM = 0.1))
+    }
+
+    @Test fun ignoresRechargeFailedWhileDockingOrPredatingTheRoute() {
+        val routeStartMs = 1_700_000_100_000L
+        assertTrue(NativeDocking.ignoredRouteError(-1203, timestamp = routeStartMs / 1000 + 5, routeStartMs, docking = true))
+        assertTrue(NativeDocking.ignoredRouteError(1203, timestamp = routeStartMs / 1000 - 10, routeStartMs, docking = false))
+        assertFalse(NativeDocking.ignoredRouteError(-1203, timestamp = routeStartMs / 1000 + 5, routeStartMs, docking = false))
+        // Robot uptime (< 1e9) is not a Unix date: never treated as stale.
+        assertFalse(NativeDocking.ignoredRouteError(-1203, timestamp = 500L, routeStartMs, docking = false))
+        assertFalse(NativeDocking.ignoredRouteError(-1014, timestamp = routeStartMs / 1000 - 10, routeStartMs, docking = true))
+    }
 }

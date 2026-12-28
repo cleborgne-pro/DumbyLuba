@@ -19,6 +19,7 @@ import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.simulation.DeadReckoning
 import fr.luba.poc.simulation.DriftRecovery
+import fr.luba.poc.simulation.LinkStall
 import fr.luba.poc.simulation.ManoeuvreStats
 import fr.luba.poc.simulation.MissionTrail
 import fr.luba.poc.simulation.ProtectionPause
@@ -329,6 +330,8 @@ internal class RemoteLegRunner(
                 if (ProtectionPause.pausable(result.text)) { mergeTrail(); throw RouteProtection(result.index, result.text) }
                 // Wheels turning without moving: the mission can defer the segment ([SmartResume]).
                 if (SmartResume.blockage(result.text)) { mergeTrail(); throw RouteBlocked(result.index, result.text) }
+                // Congested Bluetooth link on the gateway, robot stop confirmed (checked above): resume like a lost tracking.
+                if (LinkStall.transient(result.text)) { mergeTrail(); throw RouteLegLost(result.index, result.text, stall = true) }
                 error(result.text)
             }
             LegOutcome.ABORTED -> error(tr("Autonomous tracking interrupted: ${result.text}", "Suivi autonome interrompu : ${result.text}"))

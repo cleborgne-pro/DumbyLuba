@@ -285,3 +285,21 @@ after 5 attempts (≈ 30 s).
   direct Bluetooth (the robot stays free for the gateway). A requested disconnection suspends them until the
   next manual scan. No mission or command is resumed.
 - On the Redmi side, the gateway service already restarts on its own after a restart or an update (`GatewayBootReceiver`).
+
+## Wi-Fi roaming, journal, pilot clock and link recovery (PR #11, lot 1)
+
+- **Relisten and locks**: `GatewayService` watches Wi-Fi networks (`GatewayRelisten`) and reopens its TCP listener and
+  mDNS announcement after a network or IPv4 change (2 s settle) or 3 consecutive accept failures. Both the Wi-Fi lock
+  and a multicast lock (`CHANGE_WIFI_MULTICAST_STATE`) stay held while the service runs, keeping mDNS responsive with
+  the screen off.
+- **Persistent Wi-Fi journal (`gateway-log.jsonl`)**: `GatewayLog` caps the phone gateway's own JSONL log at 2 MB plus
+  one rotated part (`gateway-log.1.jsonl`). Every 10 s, `GatewayWifiWatch` samples IPv4, signal, link speed, channel
+  frequency, screen, Doze, listener, pilot and a router reachability probe (acting as a Wi-Fi heartbeat and logging
+  outages and their duration). BSSID is intentionally not collected so no background location permission is needed.
+- **Pilot clock sync (`PilotClock`)**: pilot `PING` frames carry an 8-byte wall-clock timestamp; the phone gateway
+  stamps outgoing robot commands with `Clock.commandNow()` using the fastest ping in the last 10 s (clamped to ±10 min,
+  cleared on clock jumps, session close and service destroy). Empty pings and the ESP32 gateway remain compatible.
+- **Resilient uploads and BLE congestion**: when the Wi-Fi link resumes, pending route uploads fail immediately with
+  `RemoteLegs.UploadCut` and are resent (up to 3 times). When the gateway stops tracking due to a saturated write queue
+  or an unconfirmed write with the robot stop confirmed (`LinkStall`), the pilot waits 5 s and resumes from the robot's
+  real position (up to 8 times per mission).

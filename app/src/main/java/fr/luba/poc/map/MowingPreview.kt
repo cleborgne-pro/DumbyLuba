@@ -19,7 +19,9 @@ import androidx.compose.ui.unit.dp
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.simulation.AdaptiveSpeed
+import fr.luba.poc.simulation.MowRange
 import fr.luba.poc.simulation.SpeedReason
+import fr.luba.poc.simulation.SweepJoins
 import fr.luba.poc.ui.Format
 import fr.luba.poc.ui.components.LubaProgress
 import fr.luba.poc.ui.theme.Dimens
@@ -37,7 +39,11 @@ fun MowingPreview(
     /** Metres of the prepared route driven slower ([AdaptiveSpeed]), by reason. */
     slowed: Map<SpeedReason, Double> = emptyMap(),
     /** Start choice in progress: a tap on the map designates it. */
-    onPickStart: ((Point) -> Unit)? = null) {
+    onPickStart: ((Point) -> Unit)? = null,
+    /** Part of the route of the mowing ([MowRange]), null for the whole route: the rest greyed ([RangePreview]). */
+    range: MowRange? = null,
+    /** Sweep pattern adjustments (skipped or shortened passes greyed on the map); null when not prepared or non-Sweep. */
+    sweepJoins: SweepJoins.Result? = null) {
     val colors = MammotionColors
     // Camera handed to the map and read only when drawing: zooming neither recomposes the map nor rebuilds its
     // thousands of passes; stroke widths, comet and markers keep their on-screen size.
@@ -64,6 +70,8 @@ fun MowingPreview(
     val order = remember(zoneIds) { zoneIds.toList() }
     val overlays = remember(requestedStart) { listOfNotNull(requestedStart?.let { MapOverlay(listOf(it), colors.Info, widthDp = 3f, dots = true) }) }
     val firstPass = remember(plan) { plan?.cuttingPaths?.firstOrNull { it.size >= 2 } }
+    val shownFirst = remember(firstPass, sweepJoins) { sweepJoins?.paths?.firstOrNull { it.size >= 2 } ?: firstPass }
+    val part = remember(plan, range) { if (plan == null || range == null) null else RangePreview.of(plan.cuttingPaths, range) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
         PreviewMetric(
             Icons.Rounded.Schedule, tr("Total time", "Temps total"),
@@ -86,6 +94,18 @@ fun MowingPreview(
     if (borderStrategy.isNotEmpty()) Text(tr("Borders by type", "Bordures par type") + "\n" + borderStrategy.joinToString("\n") { "• $it" },
         style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
     if (slowed.isNotEmpty()) Text(AdaptiveSpeed.summary(slowed), style = MaterialTheme.typography.labelSmall, color = colors.TextSecondary)
+    if (sweepJoins != null && (sweepJoins.skippedM > 0.05 || sweepJoins.shortenedM > 0.05)) {
+        Text(
+            tr(
+                "Sweep adjusted to avoid pivots: ${Format.num(sweepJoins.skippedM, 1)} m skipped, " +
+                    "${Format.num(sweepJoins.shortenedM, 1)} m shortened (greyed on the map).",
+                "Balayage ajusté pour éviter les pivots : ${Format.num(sweepJoins.skippedM, 1)} m sautés, " +
+                    "${Format.num(sweepJoins.shortenedM, 1)} m raccourcis (grisés sur la carte).",
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.TextSecondary,
+        )
+    }
     if ((plan?.skippedBorderLoops ?: 0) > 0) Text(
         tr(
             "${plan?.skippedBorderLoops} border fragment(s) too narrow to maneuver: not driven.",
@@ -111,8 +131,12 @@ fun MowingPreview(
         MapLive(map = map, cuttingZoneIds = zoneIds, zoneOrder = order, cuttingPasses = reveal?.runs ?: plan?.passes.orEmpty(), plannedBands = reveal?.runs ?: plan?.runs.orEmpty(),
             plannedBorders = reveal?.borders ?: plan?.borders.orEmpty(), obstacles = obstacles,
             start = reveal?.tip,
-            routeStart = firstPass?.first(),
-            routeStartAhead = routeStartAhead(firstPass),
+            routeStart = part?.start ?: shownFirst?.first(),
+            routeStartAhead = if (part == null) routeStartAhead(shownFirst) else null,
+            routeStartLabel = part?.let { tr("Start ${it.startPercent} %", "Départ ${it.startPercent} %") },
+            routeStop = part?.takeIf { it.stopPercent < 100 }?.stop,
+            routeStopLabel = part?.let { tr("Stop ${it.stopPercent} %", "Arrêt ${it.stopPercent} %") },
+            leftOut = if (reveal == null) part?.let { it.before + it.after }.orEmpty() + sweepJoins?.omittedPaths.orEmpty() else emptyList(),
             overlays = overlays,
             onTap = onPickStart,
             // Drag, pinch, rotate; compass at the top left (a tap brings north back to the top).

@@ -203,7 +203,9 @@ internal class TaskHistoryRecorder(private val host: RobotBle) {
                 resumePercent = checkpoint?.resumePercent ?: c.resumePercent.toInt(),
                 plannedMeters = engine.preview.meters, cuttingMeters = checkpoint?.totalMeters ?: engine.preview.meters,
                 doneMeters = checkpoint?.doneMeters ?: 0.0, forecast = forecast, batteryStart = battery, batteryEnd = battery, kind = kind,
-                links = setOf(host.trackingLink()))
+                links = setOf(host.trackingLink()),
+                // Part of the route only ([MowRange]): its duration is not that of the whole plan forecast here.
+                excluded = (checkpoint?.skippedMeters ?: 0.0) > 0.0)
         }
         orientationPlan = if (kind == TaskKind.MOW) engine.preview to engine.map else null
         trackBegin(id, engine, kind == TaskKind.MOW)

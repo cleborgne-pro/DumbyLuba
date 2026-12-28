@@ -2,6 +2,7 @@ package fr.luba.poc.obstacles
 
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.Point
+import fr.luba.poc.protocol.ModelSupport
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -112,13 +113,20 @@ data class LocalObstacle(
  * come from the manufacturer's data sheet (690 × 513 × 273 mm); the front bumper is estimated at half the length
  * from the telemetry reference point.
  */
-data class RobotEnvelope(val lengthM: Double, val widthM: Double, val frontM: Double,
-    val minimumTurnRadiusM: Double = 0.0, val heightM: Double = 0.273) {
+data class RobotEnvelope(
+    val lengthM: Double,
+    val widthM: Double,
+    val frontM: Double,
+    val minimumTurnRadiusM: Double = 0.0,
+    val heightM: Double = 0.273,
+    val cutWidthM: Double = LUBA2_CUT_WIDTH_M,
+) {
     init {
         require(lengthM.isFinite() && lengthM > 0 && widthM.isFinite() && widthM > 0) { tr("Invalid robot dimensions", "Dimensions robot invalides") }
         require(heightM.isFinite() && heightM > 0) { tr("Invalid robot height", "Hauteur robot invalide") }
         require(minimumTurnRadiusM.isFinite() && minimumTurnRadiusM >= 0) { tr("Invalid turning radius", "Rayon de rotation invalide") }
         require(frontM.isFinite() && frontM in 0.0..lengthM) { tr("Bumper distance outside the chassis", "Distance bumper hors châssis") }
+        require(cutWidthM.isFinite() && cutWidthM > 0) { tr("Invalid cutting width", "Largeur de coupe invalide") }
     }
 
     /** Overhangs from the position reference point: makes no assumption about the axle positions. */
@@ -133,7 +141,18 @@ data class RobotEnvelope(val lengthM: Double, val widthM: Double, val frontM: Do
     val turnClearanceM: Double get() = hypot(maxOf(frontM, rearM), halfWidthM)
 
     companion object {
-        val LUBA2 = RobotEnvelope(lengthM = 0.69, widthM = 0.513, frontM = 0.345, heightM = 0.273)
+        const val LUBA2_CUT_WIDTH_M = ModelSupport.LUBA_CUT_WIDTH_M
+        const val YUKA_MINI_CUT_WIDTH_M = ModelSupport.YUKA_MINI_CUT_WIDTH_M
+        val LUBA2 = RobotEnvelope(lengthM = 0.69, widthM = 0.513, frontM = 0.345, heightM = 0.273, cutWidthM = LUBA2_CUT_WIDTH_M)
+
+        /**
+         * Yuka mini 600: 525 x 413 x 281 mm (manufacturer specs). Rear drive wheels and front casters: the reference
+         * point position along the body is not measured, so length is padded to cover both a centred point and one
+         * on the rear axle (41 cm front, 26 cm rear). Width is exact.
+         */
+        val YUKA_MINI = RobotEnvelope(lengthM = 0.67, widthM = 0.413, frontM = 0.41, heightM = 0.281, cutWidthM = YUKA_MINI_CUT_WIDTH_M)
+
+        fun of(name: String?): RobotEnvelope = RobotProfile.of(name).envelope
     }
 }
 

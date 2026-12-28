@@ -113,9 +113,12 @@ internal fun BladesPage(robot: RobotBle, state: RobotUi, back: () -> Unit, expor
 private fun BladeLiveStatus(state: RobotUi) {
     val t = state.telemetry
     SettingsGroup(title = tr("Live status", "État en direct")) {
+        val fixedHeight = state.robotProfile.fixedCutHeight
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-            LiveTile(Icons.Rounded.Height, t.bladeHeightMm?.let { "$it mm" } ?: "—", tr("Height", "Hauteur"),
-                if (t.heightMoving == true) MammotionColors.Warning else MammotionColors.GreenDeep)
+            if (!fixedHeight) {
+                LiveTile(Icons.Rounded.Height, t.bladeHeightMm?.let { "$it mm" } ?: "—", tr("Height", "Hauteur"),
+                    if (t.heightMoving == true) MammotionColors.Warning else MammotionColors.GreenDeep)
+            }
             val bits = t.sensorStatus?.let { (it shr 9) and 7 }
             LiveTile(Icons.Rounded.ContentCut, bladeBitsLabel(t.sensorStatus), tr("Blades", "Lames"),
                 when (bits) { 0 -> MammotionColors.GreenDeep; 1 -> MammotionColors.Danger; else -> MammotionColors.Warning })
@@ -128,11 +131,13 @@ private fun BladeLiveStatus(state: RobotUi) {
                 tr("done", "terminé")
             }
         } ?: tr("no feedback", "aucun retour")
-        KeyValueRow(
-            tr("Height adjustment", "Réglage de hauteur"),
-            heightAdjustment,
-            valueColor = if (t.heightMoving == true) MammotionColors.Warning else MammotionColors.TextPrimary,
-        )
+        if (!fixedHeight) {
+            KeyValueRow(
+                tr("Height adjustment", "Réglage de hauteur"),
+                heightAdjustment,
+                valueColor = if (t.heightMoving == true) MammotionColors.Warning else MammotionColors.TextPrimary,
+            )
+        }
         KeyValueRow(tr("Robot mode", "Mode robot"), robotStateLabel(t.robotState))
         KeyValueRow(tr("Battery", "Batterie"), t.battery?.let { "$it %" } ?: "—")
         val bladeSummary = if (t.knifeStatus == null && t.cutterMode == null && t.lastKnifeStatusAt == null) {

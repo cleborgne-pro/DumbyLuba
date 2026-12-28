@@ -49,8 +49,11 @@ fun MowingLiveBar(state: RobotUi, onStop: () -> Unit, onPause: () -> Unit, onDet
     val colors = MammotionColors
     val route = state.robotRoute
     val record = state.mowingRecord?.takeIf { route.cutProgress != null }
-    val stats = MowingLiveStats.of(state.telemetry, route, record?.totals?.totalSeconds, record?.forecast?.totalSeconds,
-        recharges = record?.recharges, expectedRecharges = record?.forecast?.recharges)
+    val stats = MowingLiveStats.of(
+        state.telemetry, route, record?.totals?.totalSeconds, record?.forecast?.totalSeconds,
+        recharges = record?.recharges, expectedRecharges = record?.forecast?.recharges,
+        fixedHeight = state.robotProfile.fixedCutHeight,
+    )
     // End recomputed on the measured cutting speed, battery use and charge rate of this mowing.
     val eta = record?.takeIf { route.running && route.cutProgress?.let { it < 1.0 } == true }?.let {
         LiveEta.of(it, state.telemetry.battery, route.cutProgress, Clock.now(),

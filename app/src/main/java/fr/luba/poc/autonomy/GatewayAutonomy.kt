@@ -4,7 +4,7 @@ import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.Point
 import fr.luba.poc.map.SignalSample
 import fr.luba.poc.map.TrajectoryEnvelope
-import fr.luba.poc.obstacles.RobotEnvelope
+import fr.luba.poc.obstacles.RobotProfile
 import fr.luba.poc.simulation.SimEdge
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -34,6 +34,8 @@ interface LegHost {
     fun hostFailure(): String? = null
     /** Host-specific reason to forbid the blades (battery of the phone placed on the robot too low), or null. */
     fun cuttingFailure(): String? = null
+    /** Immutable physical and control profile of the robot currently connected to this host. */
+    fun robotProfile(): RobotProfile = RobotProfile.LUBA2
     /**
      * Docking through the official Mammotion return from [approach], pilot absent ([OrphanDock]): blocking, report
      * starting with [OrphanDock.RESULT_PREFIX] if the request was written and confirmed (otherwise a reason for the gateway's
@@ -206,7 +208,7 @@ class GatewayAutonomy(
                     synchronized(lock) { routes[id] = edges; while (routes.size > MAX_KEPT) routes.remove(routes.keys.first()) }
                 }
                 if (upload.kind == LegBlobs.KIND_GUARD) {
-                    val guard = EnvelopeGuard(TrajectoryEnvelope(LegBlobs.decodeSurface(upload.data), RobotEnvelope.LUBA2))
+                    val guard = EnvelopeGuard(TrajectoryEnvelope(LegBlobs.decodeSurface(upload.data), host.robotProfile().envelope))
                     synchronized(lock) { guards[id] = guard; while (guards.size > MAX_KEPT) guards.remove(guards.keys.first()) }
                 }
                 send(LegFrames.BLOB_OK, LegFrames.blobOk(id))
@@ -255,7 +257,7 @@ class GatewayAutonomy(
             if (leg.aborted) result = LegResult(spec.legId, LegOutcome.ABORTED, spec.from, leg.abortReason)
             else try {
                 val env = environment(leg)
-                result = LegRunner(env, spec, path, guard, physical).run()
+                result = LegRunner(env, spec, path, guard, physical, host.robotProfile()).run()
             } catch (cancel: CancellationException) {
                 val atEdge = leg.progress?.index?.minus(1)?.coerceAtLeast(0) ?: spec.from
                 result = LegResult(spec.legId, LegOutcome.ABORTED, atEdge, cancel.message ?: tr("Stop requested", "Arrêt demandé"))

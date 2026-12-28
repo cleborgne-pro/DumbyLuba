@@ -2,7 +2,6 @@ package fr.luba.poc.ble
 
 import android.os.SystemClock
 import fr.luba.poc.Clock
-import fr.luba.poc.diagnostics.MapNavFollower
 import fr.luba.poc.diagnostics.MapNavGuard
 import fr.luba.poc.diagnostics.MotionProgressGuard
 import fr.luba.poc.diagnostics.NavSafety
@@ -17,6 +16,8 @@ import fr.luba.poc.simulation.PathFollower
 import fr.luba.poc.simulation.RangeArrival
 import fr.luba.poc.simulation.SimEdge
 import fr.luba.poc.simulation.SmartFeatures
+import fr.luba.poc.simulation.TrackingTolerance
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -287,21 +288,23 @@ internal class MapNavRange(
     ): Boolean {
         val edge = path[follower.index]
         val deviation = follower.deviation(position)
-        if (deviation > MapNavFollower.MAX_DEVIATION_M) {
+        val maxDeviation = TrackingTolerance.routeDeviationM(state.value.robotProfile)
+        if (deviation > maxDeviation) {
             host.event(
                 "nav_deviation",
                 tr("Stopped: deviation from the segment", "Arrêt : écart au segment"),
                 mapOf(
-                    "segment" to run.index, "deviationM" to deviation, "limitM" to MapNavFollower.MAX_DEVIATION_M,
+                    "segment" to run.index, "deviationM" to deviation, "limitM" to maxDeviation,
                     "x" to position.x, "y" to position.y, "fromX" to edge.a.x, "fromY" to edge.a.y,
                     "targetX" to edge.b.x, "targetY" to edge.b.y, "heading" to heading, "reportedHeading" to reportedHeading,
                     "headingOffset" to reckoning.headingOffset, "headingConfirmed" to headingTrusted,
                     "rawCompassHeading" to t.rawHeading, "positionAgeMs" to now - host.positionPrevious,
                 ),
             )
+            val limitCm = (maxDeviation * 100).roundToInt()
             val reason = tr(
-                "Route deviation greater than 30 cm (%.1f cm measured)",
-                "Écart au trajet supérieur à 30 cm (%.1f cm mesurés)",
+                "Route deviation greater than $limitCm cm (%.1f cm measured)",
+                "Écart au trajet supérieur à $limitCm cm (%.1f cm mesurés)",
             ).format(deviation * 100)
             if (plan.physicalGuard) { run.recovery = reason; return false }
             throw RobotBle.NavAbort(reason)

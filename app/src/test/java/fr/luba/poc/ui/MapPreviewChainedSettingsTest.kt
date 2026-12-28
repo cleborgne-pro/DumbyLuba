@@ -21,6 +21,7 @@ import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.map.CoverageMode
 import fr.luba.poc.map.MapScreen
 import fr.luba.poc.map.MapShape
+import fr.luba.poc.map.MowingTaskSettings
 import fr.luba.poc.map.OrientationRule
 import fr.luba.poc.map.Point
 import fr.luba.poc.map.Preview
@@ -161,9 +162,9 @@ class MapPreviewChainedSettingsTest {
 
         // Perimeter loops: 1 (default) -> 0 -> 2.
         assertEquals("default perimeter loops", 1, wide.outerLoops)
-        setSlider(0f, 4f, 0f, index = 0)
+        setSlider(0f, MowingTaskSettings.MAX_PASSES.toFloat(), 0f)
         assertEquals("no perimeter loop", 0, computed("perimeter 0").outerLoops)
-        setSlider(0f, 4f, 2f, index = 0)
+        setSlider(0f, MowingTaskSettings.MAX_PASSES.toFloat(), 2f)
         assertEquals("two perimeter loops", 2, computed("perimeter 2").outerLoops)
 
         // Height passes 1 -> 2, then the cutting height changed: the last pass follows it.
@@ -184,7 +185,7 @@ class MapPreviewChainedSettingsTest {
         assertEquals("Automatic", 0, guideMaps())
         tile("Manuelle")
         assertEquals("Zigzag manual", 1, guideMaps())
-        for ((label, shown) in listOf("Damier" to 1, "Zamboni" to 1, "Optimisé" to 0, "Spirale" to 0, "Zigzag" to 1)) {
+        for ((label, shown) in listOf("Damier" to 1, "Zamboni" to 1, "Optimisé" to 0, "Spirale" to 0, "Balayage" to 1, "Zigzag" to 1)) {
             tile(label)
             assertEquals("$label manual", shown, guideMaps())
         }

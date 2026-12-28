@@ -48,15 +48,25 @@ object PointPlanner {
      * [base]: known station; a robot [charging] or inside its safety zone first leaves in a straight line to the link
      * point ([BaseDeparture], [MapNavPlan.departure]) and the path starts there. Routes never cross the base safety zone.
      */
-    fun plan(map: RobotMap, robot: Point, target: Point, obstacles: List<LocalObstacle>, offMap: Boolean = false,
-             base: MapBase? = null, charging: Boolean = false, accesses: List<List<Point>> = emptyList()): MapNavPlan {
+    fun plan(
+        map: RobotMap,
+        robot: Point,
+        target: Point,
+        obstacles: List<LocalObstacle>,
+        offMap: Boolean = false,
+        base: MapBase? = null,
+        charging: Boolean = false,
+        accesses: List<List<Point>> = emptyList(),
+        envelope: RobotEnvelope = RobotEnvelope.LUBA2,
+        lateralLimitM: Double = DockExit.LATERAL_M,
+    ): MapNavPlan {
         require(map.complete && !map.source.contains("DÉMONSTRATION", true)) { tr("A complete real map is required", "Carte réelle complète obligatoire") }
         requireInterpretedLines(map)
         require(listOf(robot.x, robot.y, target.x, target.y).all { it.isFinite() }) { tr("Invalid position", "Position invalide") }
         require(robot.distance(target) > MapNavFollower.ARRIVAL_M) { tr("The robot is already at the requested point", "Le robot est déjà au point demandé") }
         require(!BaseDeparture.inSafetyZone(base, target)) { tr("Destination inside the base safety zone: use Recharge to return to the base",
             "Destination dans la zone de sécurité de la base : utiliser Recharger pour revenir à la base") }
-        val departure = BaseDeparture.required(base, robot, charging)
+        val departure = BaseDeparture.required(base, robot, charging, lateralLimitM = lateralLimitM)
         val start = departure?.approach ?: robot
         require(start.distance(target) > MapNavFollower.ARRIVAL_M) {
             tr(
@@ -72,9 +82,11 @@ object PointPlanner {
             require(zones.any { Geometry.inside(target, it.points) }) { tr("Choose a point inside a mapped zone", "Choisir un point dans une zone cartographiée") }
         }
         val passages = map.shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }
-        val margin = RobotEnvelope.LUBA2.halfWidthM + 0.05
+        val margin = envelope.halfWidthM + 0.05
         val holes = holes(map, obstacles)
-        val planner = RoutePlanning.navigation(map.copy(shapes = zones + passages), margin, holes, accesses, base = dock, recordedBoundary = true)
+        val planner = RoutePlanning.navigation(
+            map.copy(shapes = zones + passages), margin, holes, accesses, base = dock, robot = envelope, recordedBoundary = true,
+        )
         val surface = planner.navigableSurface
         val startSafe = planner.safe(start, start)
         val targetSafe = planner.safe(target, target)
@@ -110,7 +122,9 @@ object PointPlanner {
             }
             val corridors = legs.mapIndexed { i, leg -> MapShape(-1000L - i, 0, corridor(leg), tr("Beyond the map", "Hors carte")) }
             try {
-                val routes = RoutePlanning.navigation(map.copy(shapes = zones + corridors + passages), margin, holes, accesses, base = dock, recordedBoundary = true)
+                val routes = RoutePlanning.navigation(
+                    map.copy(shapes = zones + corridors + passages), margin, holes, accesses, base = dock, robot = envelope, recordedBoundary = true,
+                )
                 require(routes.safe(start, start)) { robotOutside() }
                 require(routes.safe(target, target)) { tr("Destination too close to a no-go zone or an obstacle", "Destination trop proche d’une zone interdite ou d’un obstacle") }
                 return build(zones + corridors, passages, holes, margin, routes, start, target, surface).copy(departure = departure)
@@ -123,10 +137,19 @@ object PointPlanner {
      * Surface of a move around the station: same zones, passages, accesses, exclusions and obstacles as [plan], with the
      * docking corridor; checks the straight exit from the base ([BaseDeparture]) when the path has none.
      */
-    fun stationRoutes(map: RobotMap, obstacles: List<LocalObstacle>, base: MapBase, accesses: List<List<Point>> = emptyList()): TrajectoryPlanner =
-        RoutePlanning.navigation(map.copy(shapes = map.shapes.filter {
-            (it.kind == ShapeKind.ZONE && it.points.size >= 3) || (it.kind == ShapeKind.PASSAGE && it.points.size >= 2) }),
-            RobotEnvelope.LUBA2.halfWidthM + 0.05, holes(map, obstacles), accesses, base = base, recordedBoundary = true)
+    fun stationRoutes(
+        map: RobotMap,
+        obstacles: List<LocalObstacle>,
+        base: MapBase,
+        accesses: List<List<Point>> = emptyList(),
+        robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    ): TrajectoryPlanner =
+        RoutePlanning.navigation(
+            map.copy(shapes = map.shapes.filter {
+                (it.kind == ShapeKind.ZONE && it.points.size >= 3) || (it.kind == ShapeKind.PASSAGE && it.points.size >= 2)
+            }),
+            robot.halfWidthM + 0.05, holes(map, obstacles), accesses, base = base, robot = robot, recordedBoundary = true,
+        )
 
     /** An element the moves cannot avoid as a hole (virtual wall, outline of fewer than 3 points) refuses them. */
     private fun requireInterpretedLines(map: RobotMap) { map.movesRefusal()?.let { throw IllegalArgumentException(it) } }
@@ -160,7 +183,12 @@ object PointPlanner {
      * zones and obstacles stay excluded by the planner. Empty when the robot is not in such a corridor: inside the zones
      * the borders keep applying unchanged.
      */
-    fun trailCorridors(map: RobotMap, robot: Point, trail: List<Point>): List<MapShape> {
+    fun trailCorridors(
+        map: RobotMap,
+        robot: Point,
+        trail: List<Point>,
+        envelope: RobotEnvelope = RobotEnvelope.LUBA2,
+    ): List<MapShape> {
         val zones = map.shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
         if (zones.isEmpty() || trail.size < 2 || !robot.x.isFinite() || !robot.y.isFinite()) return emptyList()
         val tail = mutableListOf(trail.last())
@@ -173,7 +201,7 @@ object PointPlanner {
         }
         if (tail.size < 2) return emptyList()
         val passages = map.shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }
-        val margin = RobotEnvelope.LUBA2.halfWidthM + 0.05
+        val margin = envelope.halfWidthM + 0.05
         return try {
             val mapped = UnaryUnionOp.union(zones.map { polygon(it.points).let { area -> if (area.isValid) area else area.buffer(0.0) } } +
                 passages.map { line(it.points).buffer(margin + 0.4) })
@@ -184,26 +212,32 @@ object PointPlanner {
         } catch (_: RuntimeException) { emptyList() }
     }
 
-    /** Inner part of the zones and passages (last map), cached: [beyondMapped] is called on every joystick / move tick. */
-    private var innerCache: Pair<List<MapShape>, org.locationtech.jts.geom.prep.PreparedGeometry?>? = null
+    private class InnerCache(
+        val shapes: List<MapShape>,
+        val robot: RobotEnvelope,
+        val geometry: org.locationtech.jts.geom.prep.PreparedGeometry?,
+    )
+
+    /** Inner part of the zones and passages (last map and robot envelope), cached: [beyondMapped] is called on every tick. */
+    private var innerCache: InnerCache? = null
 
     /**
      * True if the robot centre [p] stands beyond the zones and passages of [map], or within
      * [fr.luba.poc.protocol.OffMapLatch.INSIDE_TOLERANCE_M] inside their limits (chassis across the border). False
      * without a complete real map, without zone, or for an invalid position.
      */
-    fun beyondMapped(map: RobotMap, p: Point?): Boolean {
+    fun beyondMapped(map: RobotMap, p: Point?, robot: RobotEnvelope = RobotEnvelope.LUBA2): Boolean {
         if (p == null || !p.x.isFinite() || !p.y.isFinite() || !map.complete || map.source.contains("DÉMONSTRATION", true)) return false
         val shapes = map.shapes
-        val inner = innerCache?.takeIf { it.first === shapes }?.second ?: run {
+        val inner = innerCache?.takeIf { it.shapes === shapes && it.robot == robot }?.geometry ?: run {
             val zones = shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
             val built = if (zones.isEmpty()) null else try {
-                val margin = RobotEnvelope.LUBA2.halfWidthM + 0.05
+                val margin = robot.halfWidthM + 0.05
                 val mapped = UnaryUnionOp.union(zones.map { polygon(it.points).let { area -> if (area.isValid) area else area.buffer(0.0) } } +
                     shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }.map { line(it.points).buffer(margin + 0.4) })
                 org.locationtech.jts.geom.prep.PreparedGeometryFactory.prepare(mapped.buffer(-OffMapLatch.INSIDE_TOLERANCE_M))
             } catch (_: RuntimeException) { null }
-            innerCache = shapes to built
+            innerCache = InnerCache(shapes, robot, built)
             built
         } ?: return false
         return !inner.covers(point(p))
@@ -242,25 +276,37 @@ object PointPlanner {
      * detour would be drawn into the element. The station is not a routing exclusion here: [MapSyncPlanner] keeps the
      * outline away from it. Throws if a section leaves the safe surface or the chassis cannot pivot at a corner.
      */
-    fun tracePlan(map: RobotMap, points: List<Point>, obstacles: List<LocalObstacle>, accesses: List<List<Point>> = emptyList(),
-                  routes: TrajectoryPlanner? = null): MapNavPlan {
+    fun tracePlan(
+        map: RobotMap,
+        points: List<Point>,
+        obstacles: List<LocalObstacle>,
+        accesses: List<List<Point>> = emptyList(),
+        routes: TrajectoryPlanner? = null,
+        robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    ): MapNavPlan {
         require(points.size >= 2 && points.all { it.x.isFinite() && it.y.isFinite() }) { tr("Invalid outline", "Tracé invalide") }
-        val planner = routes ?: traceRoutes(map, obstacles, accesses)
+        val planner = routes ?: traceRoutes(map, obstacles, accesses, robot)
         val zones = map.shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
         val passages = map.shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }
-        return build(zones, passages, holes(map, obstacles), RobotEnvelope.LUBA2.halfWidthM + 0.05, planner, points.first(), points.last(),
+        return build(zones, passages, holes(map, obstacles), robot.halfWidthM + 0.05, planner, points.first(), points.last(),
             planner.navigableSurface, preset = points)
     }
 
     /** Surface of [tracePlan], built once to check several candidate outlines ([TrajectoryPlanner.requirePath]). */
-    fun traceRoutes(map: RobotMap, obstacles: List<LocalObstacle>, accesses: List<List<Point>> = emptyList()): TrajectoryPlanner {
+    fun traceRoutes(
+        map: RobotMap,
+        obstacles: List<LocalObstacle>,
+        accesses: List<List<Point>> = emptyList(),
+        robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    ): TrajectoryPlanner {
         require(map.complete && !map.source.contains("DÉMONSTRATION", true)) { tr("A complete real map is required", "Carte réelle complète obligatoire") }
         requireInterpretedLines(map)
         val zones = map.shapes.filter { it.kind == ShapeKind.ZONE && it.points.size >= 3 }
         require(zones.isNotEmpty()) { tr("No mapped zone", "Aucune zone cartographiée") }
         val passages = map.shapes.filter { it.kind == ShapeKind.PASSAGE && it.points.size >= 2 }
-        return RoutePlanning.navigation(map.copy(shapes = zones + passages), RobotEnvelope.LUBA2.halfWidthM + 0.05,
-            holes(map, obstacles), accesses, recordedBoundary = true)
+        return RoutePlanning.navigation(
+            map.copy(shapes = zones + passages), robot.halfWidthM + 0.05, holes(map, obstacles), accesses, robot = robot, recordedBoundary = true,
+        )
     }
 
     private fun build(zones: List<MapShape>, passages: List<MapShape>, holes: List<List<Point>>, margin: Double,

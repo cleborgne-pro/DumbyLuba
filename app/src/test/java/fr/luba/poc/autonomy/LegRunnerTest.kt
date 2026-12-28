@@ -3,6 +3,7 @@ package fr.luba.poc.autonomy
 import fr.luba.poc.map.Point
 import fr.luba.poc.map.TrajectoryEnvelope
 import fr.luba.poc.simulation.PathFollower
+import fr.luba.poc.simulation.ReturnCost
 import fr.luba.poc.simulation.SimEdge
 import fr.luba.poc.simulation.SpeedCap
 import fr.luba.poc.simulation.SpeedReason
@@ -428,5 +429,46 @@ class LegRunnerTest {
         val gate = env.sent.indexOfFirst { it.startsWith("ROUTE_BLADES_0_ON") }
         assertTrue(gate in 0 until firstMove)
         assertTrue(env.maxLinearSeen <= 500)
+    }
+
+    @Test fun stalledPivotRetriesTwiceAndFailsAsTurnBlocked() {
+        val path = stripes()
+        val env = SimulatedRobotEnv(path.first().a, startHeading = 90.0, degPerUnit = 0.0, headingNoise = 0.0)
+        val result = run(env, spec(), path)
+        assertEquals(result.text, LegOutcome.FAILED, result.outcome)
+        assertEquals(TurnStart.blocked(1), result.text)
+        assertEquals(TurnStart.STALL_RETRIES, env.sent.count { it == "ROUTE_TURN_RETRY" })
+        assertEquals(TurnStart.STALL_RETRIES, env.events.count { it == "route_turn_retry" })
+    }
+
+    @Test fun fixedHeightStartsCuttingWithoutWaitingForAHeightReport() {
+        val env = robotAtStart().also { it.reportHeight = false }
+        val result = run(env, spec().copy(heightMm = 60, fixedHeight = true))
+        assertEquals(result.text, LegOutcome.DONE, result.outcome)
+        assertTrue("no height wait event expected", env.events.none { it == "route_height" })
+    }
+
+    @Test fun returnCostEvaluatesThresholdFromRobotPosition() {
+        val cost = ReturnCost(low = 15, high = 90, reserve = 5, fixedPercent = 2.0, percentPerMeter = 0.4)
+        val approach = Point(-20.0, 0.0)
+        // Along x in 0..6, distance to (-20, 0) is 20..26 m: need = 10..12.4 %, + 5 % reserve => threshold 15..18 %.
+        // Battery 19 stays above the dynamic threshold (DONE) but below the frozen 20 % threshold (LOW_BATTERY).
+        val env = robotAtStart().also { it.battery = 19 }
+        val dynamic = spec(watchBattery = true, returnPercent = 20).copy(baseApproach = approach, returnCost = cost)
+        assertEquals(LegOutcome.DONE, run(env, dynamic).outcome)
+        val frozen = robotAtStart().also { it.battery = 19 }
+        assertEquals(LegOutcome.LOW_BATTERY, run(frozen, dynamic.copy(returnCost = null)).outcome)
+    }
+
+    @Test fun returnCostTravelsWithTheLegAndAnOlderPilotSendsNone() {
+        val cost = ReturnCost(low = 15, high = 90, reserve = 10, fixedPercent = 2.3, percentPerMeter = 0.13)
+        val encoded = spec().copy(fixedHeight = true, returnCost = cost).encode()
+        val decoded = LegSpec.decode(encoded)
+        assertTrue(decoded.fixedHeight)
+        assertEquals(cost, decoded.returnCost)
+        // Older gateway / pilot payload without trailing returnCost boolean:
+        val legacyWithoutBool = spec().encode().let { it.copyOf(it.size - 1) }
+        assertNull(LegSpec.decode(legacyWithoutBool).returnCost)
+        assertNull(LegSpec.decode(spec().encode()).returnCost)
     }
 }

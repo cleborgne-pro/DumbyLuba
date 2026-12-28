@@ -117,7 +117,9 @@ internal class MapNavDrive(private val host: RobotBle, private val runner: Navig
             )
         }
         host.purgeQueuedCommands(); host.send(commands.stop(), "NAV_DOCK_EXIT_PREPARE")
-        val routes = PointPlanner.stationRoutes(state.value.robotMap, state.value.obstacles, base, navAccesses)
+        val routes = PointPlanner.stationRoutes(
+            state.value.robotMap, state.value.obstacles, base, navAccesses, state.value.robotProfile.envelope,
+        )
         val result = try {
             host.dockExit.straightDockExit(exit.base, exit.approach, routes, config.heightMm, RouteRecharge.RESERVE_PERCENT,
                 obstacles = { state.value.obstacles }, live = { navExitState() }, onPosition = {},
@@ -188,7 +190,7 @@ internal class MapNavDrive(private val host: RobotBle, private val runner: Navig
             // Manual mode (state 20) carries the height: in the READY state the setpoint alone is ignored.
             // Recorded outline: the manual mode would end the recording; the recording state is checked instead.
             if (config.tracing) confirmDrawState(config) else enterNavBumperMode(config)
-            if (config.tonte) navSetHeight(config.heightMm)
+            if (config.tonte && !state.value.robotProfile.fixedCutHeight) navSetHeight(config.heightMm)
             while (index < plan.points.size) {
                 // Blades running: no automatic bypass, the test stops and cuts the blades.
                 if (config.tonte && localIncidentPending) {
@@ -320,13 +322,22 @@ internal class MapNavDrive(private val host: RobotBle, private val runner: Navig
                 val obstacles = state.value.obstacles
                 val trail = state.value.navTest.trail.map { Point(it.x, it.y) }.takeLast(400)
                 // Contact beyond the map: back-off along the corridor of the trace driven there.
-                val physical = if (config.pointDestination) RoutePlanning.backOffPhysical(state.value.robotMap, obstacles, here, trail)
-                    else RoutePlanning.physical(state.value.robotMap, obstacles)
+                val profile = state.value.robotProfile
+                val physical = if (config.pointDestination) {
+                    RoutePlanning.backOffPhysical(state.value.robotMap, obstacles, here, trail, envelope = profile.envelope)
+                } else {
+                    RoutePlanning.physical(state.value.robotMap, obstacles, robot = profile.envelope)
+                }
                 val destination = plan.points.last()
                 val options = withContext(Dispatchers.Default) {
                     ObstacleBypass.backOffCandidates(physical, here, contact.heading, trail).mapNotNull { q ->
-                        runCatching { q to RoutePlanning.point(state.value.robotMap, q, destination, obstacles,
-                            offMap = config.pointDestination, base = navBase, accesses = navAccesses) }.getOrNull()
+                        runCatching {
+                            q to RoutePlanning.point(
+                                state.value.robotMap, q, destination, obstacles,
+                                offMap = config.pointDestination, base = navBase, accesses = navAccesses,
+                                robot = profile.envelope, lateralLimitM = TrackingTolerance.dockExitLateralM(profile),
+                            )
+                        }.getOrNull()
                     }
                 }
                 val (back, next) = options.firstOrNull { (q, p) -> p.routes?.supportsPivot(q) == true } ?: options.firstOrNull()
@@ -467,7 +478,8 @@ internal class MapNavDrive(private val host: RobotBle, private val runner: Navig
                     baseApproach = null, guardId = guardId, physicalGuardId = guardId, calibration = calibration.saved(),
                     obstacles = state.value.obstacles.map { o -> LegObstacle(o.id, o.x, o.y, o.radiusM, o.exclusionRadiusM, o.id in planned) },
                     sampling = false, slideField = difficulties.slideFor(path), speedCaps = PathSpeedCaps { routes.speedZones }.of(path).take(LegSpec.MAX_SPEED_CAPS),
-                    offMapSections = if (navConfig.pointDestination && !navConfig.tonte) LegSpec.boundedSections(plan.offMap) else emptyList()).fitted()
+                    offMapSections = if (navConfig.pointDestination && !navConfig.tonte) LegSpec.boundedSections(plan.offMap) else emptyList(),
+                    fixedHeight = state.value.robotProfile.fixedCutHeight).fitted()
                 if (spec.encode().size > LegFrames.MAX_PAYLOAD) return null
                 update {
                     it.copy(

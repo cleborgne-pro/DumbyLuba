@@ -16,6 +16,7 @@ import fr.luba.poc.auth.CloudReturnUi
 import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.diagnostics.MapNavPlan
 import fr.luba.poc.i18n.tr
+import fr.luba.poc.obstacles.RobotProfile
 import fr.luba.poc.planning.PlanningResult
 import fr.luba.poc.planning.RoutePlanning
 import fr.luba.poc.planning.StartOverride
@@ -24,8 +25,11 @@ import fr.luba.poc.planning.ZoneStartStore
 import fr.luba.poc.protocol.Telemetry
 import fr.luba.poc.simulation.MapBase
 import fr.luba.poc.simulation.MissionResume
+import fr.luba.poc.simulation.MowRange
 import fr.luba.poc.simulation.MowingSimulation
 import fr.luba.poc.simulation.SpeedReason
+import fr.luba.poc.simulation.SweepJoins
+import fr.luba.poc.simulation.TrackingTolerance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -119,6 +123,17 @@ internal class MowingTaskForm(saved: MowingTaskSettings) {
     /** Zamboni mode: blocks ordered in Zamboni ([ZamboniBlocks]). */
     var zamboniBlocks by mutableStateOf(saved.zamboniBlocks)
 
+    /**
+     * Part of the route of the next new mowing ([MowRange]), in % of the cutting distance. Kept while the app is open,
+     * never written to the saved settings: a forgotten part must not shorten later mowings.
+     */
+    var rangeStart by mutableFloatStateOf(0f)
+    var rangeStop by mutableFloatStateOf(100f)
+
+    /** Part of the route set, null for the whole route. */
+    fun range(): MowRange? =
+        runCatching { MowRange(rangeStart.toDouble(), rangeStop.toDouble()) }.getOrNull()?.takeUnless { it.whole }
+
     // Not saved across a configuration change (as before).
     var margin by mutableFloatStateOf(0.6f)
     var mode by mutableStateOf(saved.mode)
@@ -126,6 +141,25 @@ internal class MowingTaskForm(saved: MowingTaskSettings) {
     var mowingMode by mutableStateOf(saved.mode)
     var borders by mutableStateOf(true)
     var cutWidth by mutableFloatStateOf(Geometry.CUT_WIDTH_M.toFloat())
+
+    /**
+     * Cutting width and spacing of [profile]. A spacing too wide for its deck (a LUBA's 25 cm on a Yuka mini) is
+     * brought back to the model's default; a narrower one is kept.
+     */
+    fun fitRobot(profile: RobotProfile) {
+        cutWidth = profile.cutWidthM.toFloat()
+        if (spacing > profile.maxSpacingM + 1e-6) spacing = profile.defaultSpacingM.toFloat()
+    }
+
+    /** Settings of the area just selected ([MowingTaskStore.readArea]); the recharge thresholds and return reserve stay. */
+    fun applyArea(s: MowingTaskSettings) {
+        spacing = s.spacingM; mowingHeight = s.heightMm; heightPasses = s.heightPasses; firstPassHeight = s.firstPassHeightMm
+        mowingSpeed = s.speedMps; borderPasses = s.borderPasses; noGoPasses = s.noGoPasses; bordersFirst = s.bordersFirst
+        nearbyNoGo = s.nearbyNoGo; turnStyle = s.turnStyle; orientation = s.orientation; manualAngle = s.manualAngleDeg
+        spiralDirection = s.spiralDirection; zamboniBlocks = s.zamboniBlocks
+        if (!mode.isSurvey) mode = s.mode
+        mowingMode = s.mode
+    }
 
     /** Settings written for the next task ([MowingTaskStore]). */
     fun settings(): MowingTaskSettings = MowingTaskSettings(heightMm = mowingHeight, speedMps = mowingSpeed, mode = mowingMode,
@@ -188,7 +222,10 @@ internal class PointTarget {
 @Composable
 internal fun PointPlanEffect(pointTarget: PointTarget, pointMove: PointMoveState, state: RobotUi, map: RobotMap, mapBase: MapBase?,
                              accesses: List<List<Point>>) {
-    LaunchedEffect(pointTarget.destination, map, state.obstacles, pointMove.pointMode, mapBase, state.telemetry.chargeState in setOf(1,2)) {
+    LaunchedEffect(
+        pointTarget.destination, map, state.obstacles, pointMove.pointMode, mapBase,
+        state.telemetry.chargeState in setOf(1, 2), state.robotProfile,
+    ) {
         pointTarget.pointPlan = null; pointTarget.pointError = ""; pointMove.pointComputing = false
         val target = pointTarget.destination
         if (pointMove.pointMode && target != null && !state.navTest.running) {
@@ -196,9 +233,13 @@ internal fun PointPlanEffect(pointTarget: PointTarget, pointMove: PointMoveState
             try {
                 val start = Point(requireNotNull(state.telemetry.x) { tr("Robot position unavailable", "Position robot indisponible") },
                     requireNotNull(state.telemetry.y) { tr("Robot position unavailable", "Position robot indisponible") })
+                val profile = state.robotProfile
                 pointTarget.pointPlan = withContext(Dispatchers.Default) {
-                    RoutePlanning.point(map,start,target,state.obstacles,offMap=true,base=mapBase,
-                        charging=state.telemetry.chargeState in setOf(1,2),accesses=accesses)
+                    RoutePlanning.point(
+                        map, start, target, state.obstacles, offMap = true, base = mapBase,
+                        charging = state.telemetry.chargeState in setOf(1, 2), accesses = accesses,
+                        robot = profile.envelope, lateralLimitM = TrackingTolerance.dockExitLateralM(profile),
+                    )
                 }
             } catch (cancel: CancellationException) { throw cancel }
             catch (e: Exception) { pointTarget.pointError = e.message ?: tr("No safe path", "Aucun chemin sûr") }
@@ -242,6 +283,8 @@ internal class RoutePreparationState {
     var estimateError by mutableStateOf("")
     /** Metres of the prepared route driven slower ([AdaptiveSpeed]), by reason; shown while a route is prepared. */
     var slowed by mutableStateOf<Map<SpeedReason, Double>>(emptyMap())
+    /** Sweep pattern: skipped/shortened passes and fallback pivot links from preparation; null otherwise. */
+    var sweepJoins by mutableStateOf<SweepJoins.Result?>(null)
 
     /** Computation of the route of [inputs] started by [launch]; the one in progress is abandoned. */
     fun begin(inputs: Any?, launch: () -> Job) {

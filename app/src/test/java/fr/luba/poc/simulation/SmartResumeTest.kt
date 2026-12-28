@@ -173,6 +173,8 @@ class SmartResumeTest {
         assertTrue(SmartResume.blockage("Blocage présumé : aucune translation depuis 3 s, contact bumper non confirmé"))
         assertTrue(SmartResume.blockage("Absence de progression depuis 15 s (arête 4)"))
         assertTrue(SmartResume.blockage("No progress for 15 s (edge 4)"))
+        assertTrue(SmartResume.blockage("Turn blocked: no rotation in 3 tries of 3 s spinning on the spot (edge 1)"))
+        assertTrue(SmartResume.blockage("Rotation bloquée : aucune rotation en 3 essais de 3 s en pivot sur place (arête 1)"))
         assertFalse(SmartResume.blockage("Écart au trajet >30 cm"))
         assertFalse(SmartResume.blockage(null))
     }

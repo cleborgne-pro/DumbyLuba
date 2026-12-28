@@ -6,7 +6,9 @@ import fr.luba.poc.alerts.*
 import fr.luba.poc.autonomy.LegFrames
 import fr.luba.poc.autonomy.LegObstacle
 import fr.luba.poc.autonomy.LegSpec
+import fr.luba.poc.autonomy.PivotStall
 import fr.luba.poc.autonomy.RemoteLegs
+import fr.luba.poc.autonomy.TurnStart
 import fr.luba.poc.diagnostics.*
 import fr.luba.poc.gateway.GatewayLink
 import fr.luba.poc.history.MowingCalibration
@@ -26,15 +28,29 @@ import kotlinx.coroutines.withContext
  * battery watch and return reserve, station trips. Extension functions of the mission, whose state they share.
  */
 
+/** Return cost as a function of robot position ([ReturnCost], [FinishPolicy]): null without a mowing measurement. */
+internal fun RouteMission.returnCost(): ReturnCost? {
+    if (intent != RouteIntent.FOLLOW) return null
+    val record = state.value.mowingRecord ?: return null
+    val autonomy = MowingCalibration.finishModel(record).first
+    return ReturnCost.of(
+        recharge.low,
+        recharge.high,
+        returnReserve,
+        autonomy,
+        record.speedMps,
+        returnDetour,
+        engine.base.distance(engine.baseApproach),
+        transitAutonomyFactor = state.value.robotProfile.transitAutonomyFactor,
+    )
+}
+
 /** Battery points needed to return from the robot's position ([FinishPolicy]); null without a mowing measurement. */
 internal fun RouteMission.returnNeed(): Double? {
-    if (intent!=RouteIntent.FOLLOW) return null
-    val record=state.value.mowingRecord ?: return null
-    val t=state.value.telemetry
-    val here=Point(t.x ?: return null, t.y ?: return null)
-    val meters=ReturnReserve.returnMeters(here.distance(engine.baseApproach), returnDetour, engine.base.distance(engine.baseApproach))
-    val (autonomy,factor)=MowingCalibration.finishModel(record)
-    return runCatching { FinishPolicy.neededPercent(FinishPolicy.restSeconds(meters,record.speedMps,factor),autonomy) }.getOrNull()
+    val cost = returnCost() ?: return null
+    val t = state.value.telemetry
+    val here = Point(t.x ?: return null, t.y ?: return null)
+    return cost.needPercent(here.distance(engine.baseApproach))
 }
 /** Threshold watched now: the low threshold raised by the return reserve (refreshed every 5 s), or the finish floor. */
 internal fun RouteMission.batteryWatch(): Int {
@@ -125,6 +141,9 @@ private class TrackedRange(mission: RouteMission, val path: List<SimEdge>, val f
     // Long range (full border): proportional budget, at least 5 cm/s on average.
     val budgetMs = 120_000L + (meters/0.05*1000).toLong()
     val motionProgress=MotionProgressGuard()
+    // First motion command of the range: rotation started progressively from standstill ([TurnStart]).
+    var motionStart = -1L
+    val pivotStall = PivotStall()
     // Slip map re-read on every range: pivots already measured during the mission are used right away.
     val follower=PathFollower(path,from,to,finalArrivalM).also { it.slide = mission.difficulties.slideVelocity(); mission.routeReckoning.slide = it.slide }
     val manoeuvreStats = ManoeuvreStats(path)
@@ -137,7 +156,7 @@ private class TrackedRange(mission: RouteMission, val path: List<SimEdge>, val f
     var bladeObserved = !blades; var keepalive = 0L; var queryAt = 0L
     val heightSince = Clock.now()
     val heightBudgetMs = HeightSequence.timeoutMs(mission.state.value.telemetry.bladeHeightMm, mission.heightMm)
-    var heightReady = !blades
+    var heightReady = !blades || mission.state.value.robotProfile.fixedCutHeight
     /** Protection raised while waiting for the contact code: time and stop reason if no contact follows. */
     var latch: Pair<Long,String>? = null
 }
@@ -200,8 +219,10 @@ private suspend fun RouteMission.followRange(range: TrackedRange): Int = with(ra
         val edge = path[follower.index]
         // Return to base: drift tolerated up to 1 m, chassis within the safe surface and outside the base zone.
         val sliding = routeSlide.update(follower.pivoting,position,follower.deviation(position))
-        ReturnDrift.failure(follower.deviation(position),follower.index,follower.index>=returnFrom,position,routeBaseZone,sliding) { p ->
-            missionRoutes.bodySafe(p) }?.let { if (DriftRecovery.recoverable(it)) throw RouteDrift(follower.index,it) else error(it) }
+        ReturnDrift.failure(
+            follower.deviation(position), follower.index, follower.index >= returnFrom, position, routeBaseZone, sliding,
+            maxDeviationM = TrackingTolerance.routeDeviationM(state.value.robotProfile),
+        ) { p -> missionRoutes.bodySafe(p) }?.let { if (DriftRecovery.recoverable(it)) throw RouteDrift(follower.index, it) else error(it) }
         if (signalSurveys.surveyContours.isNotEmpty() && shown && edge.cutting && state.value.robotRoute.phase == RoutePhase.FOLLOWING) {
             Clock.now().let { now -> SignalCoverage.sample(live,now,signalSurveys.surveyContours,RobotTilt.current(now)) }
                 ?.let(signalSurveys::recordSurveySample)
@@ -235,7 +256,29 @@ private suspend fun RouteMission.followRange(range: TrackedRange): Int = with(ra
         }
         val distance = position.distance(edge.b)
         if (follower.index > bestIndex || distance < best-0.03) { bestIndex=follower.index; best=distance; progressAt=now }
-        val (linear, angular) = command.linear to command.angular
+        val linear = command.linear
+        if (motionStart < 0 && (linear != 0 || command.angular != 0)) motionStart = now
+        val angular = TurnStart.limit(command.angular, now - motionStart)
+        when (pivotStall.update(now, linear, angular, reportedHeading)) {
+            PivotStall.Verdict.BLOCKED -> throw RouteBlocked(follower.index, TurnStart.blocked(follower.index + 1))
+            PivotStall.Verdict.RETRY -> {
+                event(
+                    "route_turn_retry",
+                    tr(
+                        "No rotation for ${TurnStart.STALL_MS / 1000} s: spin asked again (${pivotStall.retried}/${TurnStart.STALL_RETRIES})",
+                        "Aucune rotation depuis ${TurnStart.STALL_MS / 1000} s : pivot redemandé (${pivotStall.retried}/${TurnStart.STALL_RETRIES})",
+                    ),
+                    mapOf("edge" to follower.index + 1, "x" to position.x, "y" to position.y, "heading" to reportedHeading),
+                )
+                host.send(commands.movement(0, 0), "ROUTE_TURN_RETRY")
+                routeReckoning.sent(now, 0, 0)
+                delay(TurnStart.STALL_PAUSE_MS)
+                motionStart = -1L
+                progressAt = SystemClock.elapsedRealtime()
+                continue
+            }
+            PivotStall.Verdict.TURNING -> Unit
+        }
         if (linear == 0) progressAt = now
         if (now - progressAt >= 15000) {
             val msg = tr("No progress for 15 s (edge ${follower.index + 1})", "Absence de progression depuis 15 s (arête ${follower.index + 1})")
@@ -420,6 +463,8 @@ internal suspend fun RouteMission.followAllRemote(path: List<SimEdge>, from: Int
                 engine.baseApproach, guardId, physicalId,
                 calibration.saved(), knownObstacles(), sampling = shown && signalSurveys.surveyContours.isNotEmpty(), baseZone = routeBaseZone,
                 slideField = difficulties.slideFor(path), speedCaps = speedCaps.of(path).take(LegSpec.MAX_SPEED_CAPS),
+                fixedHeight = state.value.robotProfile.fixedCutHeight,
+                returnCost = if (watchBattery) returnCost() else null,
             ).fitted {
                 event(
                     "gateway_speed_caps_dropped",
@@ -439,6 +484,10 @@ internal suspend fun RouteMission.followAllRemote(path: List<SimEdge>, from: Int
             }
             return runRemoteLeg(link, spec, path, obstacles = { dockFitted(state.value.obstacles + discovered) },
                 planned = { plannedObstacles }, originOf = { index -> routeOrigins?.get(index) ?: index })
+        } catch (cut: RemoteLegs.UploadCut) {
+            // Wi-Fi cut during the upload: sent again on the new connection.
+            if (attempt >= 4) throw cut
+            event("gateway_upload_resend", tr("Gateway link cut during the upload: route sent again", "Liaison passerelle coupée pendant l'envoi : trajet renvoyé"))
         } catch (refused: RemoteLegs.RefusedLeg) {
             // Route forgotten by the gateway (restarted): a single new send.
             if (attempt >= 2) throw refused

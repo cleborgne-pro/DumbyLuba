@@ -64,6 +64,12 @@ class RemoteLegs(private val transport: LegTransport, private val uploadTimeoutM
 
     fun nextLegId(): Int = ids.incrementAndGet()
 
+    /**
+     * Gateway connection re-established after a Wi-Fi cut: an upload waiting for its receipt will never get it (frames
+     * lost with the old connection) and fails now rather than after [uploadTimeoutMs].
+     */
+    fun linkResumed() { waiters.values.forEach { it.completeExceptionally(UploadCut()) } }
+
     /** Forgets the uploads already made (gateway restarted: it no longer has them). */
     fun forgetUploads() { synchronized(this) { routeCache.clear(); guardCache.clear(); uploadGeneration++ } }
 
@@ -225,6 +231,9 @@ class RemoteLegs(private val transport: LegTransport, private val uploadTimeoutM
             else -> transport.send(LegFrames.LEG_SYNC, LegFrames.legSync(leg.spec.legId, leg.samplesHave))
         }
     }
+
+    /** Upload sent on a gateway connection that was cut before its receipt ([linkResumed]): to send again. */
+    class UploadCut : IllegalStateException(tr("Gateway link cut during the route upload", "Liaison passerelle coupée pendant l'envoi du trajet"))
 
     class RefusedLeg(message: String) : IllegalStateException(tr("Route tracking refused by the gateway: $message", "Suivi refusé par la passerelle : $message"))
 

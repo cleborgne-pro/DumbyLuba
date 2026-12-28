@@ -73,15 +73,23 @@ internal class CoverageRoutes(private val request: CoverageRequest, private val 
             // Lawn friendly: passes one in two (wide enough for a rolling U-turn), kept only if it does not cost more
             // runs and U-turns than the zigzag in this cell (long links refused along curved boundaries).
             val zigzag = join(cellLines)
-            val skipped = if (request.turnStyle != TurnStyle.LAWN || zamboni) null
-                else TurnOrder.skip(cellLines, spacing, TurnOptimizer.FOLLOW_RADIUS_M, { it.path }) { l, p -> l.copy(path = p) }
+            val skipped = if (!style.rolling || zamboni) {
+                null
+            } else {
+                ((if (style == TurnStyle.SWEEP) {
+                    Racetrack.order(cellLines, 2 * TurnOptimizer.FOLLOW_RADIUS_M, TurnOptimizer.MAX_U_LATERAL_M, ::ends, ::driven)
+                } else {
+                    null
+                }) ?: TurnOrder.skip(cellLines, spacing, TurnOptimizer.FOLLOW_RADIUS_M, { it.path }) { l, p -> l.copy(path = p) })
                     .takeIf { it != cellLines }?.let(::join)
+            }
             // Zamboni order kept unless it costs more runs or more than the zigzag order (also front-advancing) by the same
             // objective: the order search estimates its U-turns from untrimmed passes, the join drives the real ones.
             val ordered = if (!front) null else zamboniOrder(cellLines)?.let(::join)
                 ?.takeIf { it.first.size <= zigzag.first.size && it.second <= zigzag.second + 1e-9 }
             if (ordered != null) reordered++
-            val (runs, _) = ordered ?: if (skipped != null && skipped.second < zigzag.second) skipped else zigzag
+            val tolerance = if (style == TurnStyle.SWEEP) SWEEP_COST_TOLERANCE else 1.0
+            val (runs, _) = ordered ?: if (skipped != null && skipped.second < zigzag.second * tolerance) skipped else zigzag
             runs.forEach { run -> joined.add(run); groups.add(lines[i].cell) }
             connectors += cellLines.size - runs.size
             i = j + 1
@@ -96,7 +104,8 @@ internal class CoverageRoutes(private val request: CoverageRequest, private val 
             zonePhases=listOf(phase),zoneModes=listOf(applied),
             // Zamboni: cells actually driven in their front-advancing order (none: the zone keeps the zigzag order).
             // Spiral from the centre: chains driven outwards, set by [outward] (0 for the zigzag of a fallback zone).
-            zoneReorderedCells=if (zamboni) listOf(reordered) else if (request.centreSpiral) listOf(0) else emptyList())
+            zoneReorderedCells=if (zamboni) listOf(reordered) else if (request.centreSpiral) listOf(0) else emptyList(),
+            rollingLinks=style == TurnStyle.SWEEP)
     }
     /**
      * Spiral from the centre: the chains of [built] driven backwards, from their innermost ring out to their outer ring,
@@ -173,8 +182,13 @@ internal class CoverageRoutes(private val request: CoverageRequest, private val 
             catch (e: IllegalArgumentException) { null }
     }
 
+    private fun ends(line: SweepLine) = listOf(line.path.first(), line.path.last())
+    private fun driven(line: SweepLine, ends: List<Point>) = if (ends.first() == line.path.first()) line else line.copy(path = line.path.reversed())
+
     private companion object {
         /** Cost of a pass that cannot be joined to the previous one ([TurnPlan.score] units): a transit between two runs. */
         const val BREAK_COST = 60.0
+        /** Sweep pattern: racetrack order kept up to this times the zigzag cost (prefers rolling U-turns over pivots). */
+        const val SWEEP_COST_TOLERANCE = 2.0
     }
 }

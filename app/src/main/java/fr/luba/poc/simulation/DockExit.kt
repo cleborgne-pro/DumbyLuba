@@ -4,6 +4,7 @@ import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.Point
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 
 /**
  * Station exit in a slow straight line, without pivot: from the base to the link point in front of it.
@@ -14,7 +15,7 @@ import kotlin.math.atan2
  * of centimetres (jumps of 77–90° measured, ROBOT_ROUTE_BLE.md), which stopped the exit at about 20 cm. While moving,
  * the direction actually travelled is checked (beyond [TRACK_M]).
  */
-class DockExit(private val base: Point, private val approach: Point) {
+class DockExit(private val base: Point, private val approach: Point, private val lateralLimitM: Double = LATERAL_M) {
     private val length = base.distance(approach)
     private val ux = (approach.x - base.x) / length
     private val uy = (approach.y - base.y) / length
@@ -33,7 +34,10 @@ class DockExit(private val base: Point, private val approach: Point) {
         val origin = start ?: position.also { start = it }
         val along = (position.x - base.x) * ux + (position.y - base.y) * uy
         val lateral = abs((position.x - base.x) * uy - (position.y - base.y) * ux)
-        check(lateral <= LATERAL_M) { tr("Deviation from the exit corridor >10 cm (%.0f cm)", "Écart au couloir de sortie >10 cm (%.0f cm)").format(lateral * 100) }
+        val limitCm = (lateralLimitM * 100).roundToInt()
+        check(lateral <= lateralLimitM) {
+            tr("Deviation from the exit corridor >$limitCm cm (%.0f cm)", "Écart au couloir de sortie >$limitCm cm (%.0f cm)").format(lateral * 100)
+        }
         if (along >= length - 0.05) return Step(0, axis, true)
         val moved = position.distance(origin)
         val heading = when {

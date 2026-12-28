@@ -17,6 +17,7 @@ import fr.luba.poc.EventLog
 import fr.luba.poc.alerts.*
 import fr.luba.poc.autonomy.AutonomySettings
 import fr.luba.poc.autonomy.LegTransport
+import fr.luba.poc.autonomy.OrphanDock
 import fr.luba.poc.autonomy.RemoteLegs
 import fr.luba.poc.camera.ObstaclePhotoTiming
 import fr.luba.poc.camera.ObstaclePhotoUi
@@ -159,10 +160,10 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
     internal val sensorProbe = SensorProbe()
     // Automatic reconnection after an unexpected link loss: link only, commands are never resumed.
     private var unexpectedLoss = false
-    private var wantLink = false
+    internal var wantLink = false
     internal var readyAt = 0L
     private var reconnectMark = 0L
-    private var reconnectAttempts = 0
+    internal var reconnectAttempts = 0
     internal var reconnectTimer: Job? = null
     internal var watchdog = TelemetryWatchdog()
     private var started = 0L
@@ -448,6 +449,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
                 // Reception resumed at a message start: the BluFi assembler from before the cut is discarded.
                 blufi = Blufi(); watchdog.recordValidReport(SystemClock.elapsedRealtime())
                 update { it.copy(gatewayOutage = false) }
+                legs.linkResumed()
             }
         }
         override fun onLegFrame(link: RobotLink, type: Int, payload: ByteArray) = dispatch(link) { legs.onFrame(type, payload) }
@@ -666,7 +668,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         }
         requestStop(true, reason)
     }
-    internal fun requestStop(close: Boolean, reason: String, intentional: Boolean = false) {
+    internal fun requestStop(close: Boolean, reason: String, intentional: Boolean = false, willAutoResume: Boolean = false) {
         if (commandQueue.stopQueued()) {
             // A shutdown must still close a link whose non-closing STOP is already queued or in flight.
             if (close && !closing) {
@@ -686,14 +688,14 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         // Stop on a terrain difficulty (blockage, wheel slip, lift, deviation…): recorded on the map.
         if (!intentional) DifficultyClassifier.fromReason(reason)?.let { difficulties.recordDifficulty(it, reason) }
         val external = state.value.robotRoute.running
-        alerts.onRequestStop(intentional, external, reason)
-        // Manual mode held for bumper detection (obstacle test, navigation, mowing): leave it on STOP.
+        val activeOther = state.value.navTest.running || state.value.manualActive
+        val routePhase = if (external) state.value.robotRoute.phase else null
         val bumperManualMode = (state.value.teach.running && safetyTests.manualMode) || navigation.navBumperMode || state.value.telemetry.robotState == 20
-        // Captured before the route, tests and height adjustment are cancelled: their target if one owned the deck.
         val stopHeightMm = blades.holdHeightMm()
         navigation.navBumperMode = false
         confirmedHeading = null
         routes.cancelRobotRoute(reason)
+        alerts.onRequestStop(intentional, external, activeOther, routePhase, reason, willAutoResume)
         recovery.cancelMoves(reason)
         preparationJob?.cancel(); preparationJob = null
         stopManual(reason, sendStop = false)
@@ -847,7 +849,7 @@ class RobotBle(app: Application) : AndroidViewModel(app) {
         val NOTIFY: UUID = UUID.fromString("0000ff02-0000-1000-8000-00805f9b34fb")
         val CCC: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         /** Maximum distance to the approach point for handing docking over to the Mammotion return. */
-        const val NATIVE_HANDOFF_APPROACH_M = 0.20
+        const val NATIVE_HANDOFF_APPROACH_M = OrphanDock.APPROACH_M
         /** Outside working hours, the robot is brought back only if it is farther than this from the base (m). */
         const val WORK_WINDOW_OUTSIDE_M = 1.0
         /** After a stop requested during autonomous tracking, how long a dropped Wi-Fi link is still re-established to deliver the order. */

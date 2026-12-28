@@ -6,6 +6,7 @@ import fr.luba.poc.map.*
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.obstacles.ObstacleDisc
 import fr.luba.poc.obstacles.RobotEnvelope
+import fr.luba.poc.simulation.DockExit
 import fr.luba.poc.simulation.MapBase
 import fr.luba.poc.simulation.MissionAvoidance
 import fr.luba.poc.simulation.MissionCheckpoint
@@ -106,9 +107,18 @@ object RoutePlanning {
 
     /** Move to a point; [offMap]: start or destination allowed beyond the mapped zones (supervised move only);
      * [base]/[charging]: exit from the station first ([fr.luba.poc.simulation.BaseDeparture]). */
-    fun point(map: RobotMap,start: Point,target: Point,obstacles: List<LocalObstacle>,offMap: Boolean = false,
-              base: MapBase? = null,charging: Boolean = false,accesses: List<List<Point>> = emptyList()) =
-        TrajectoryPlanner.pointPlan(map,start,target,obstacles,offMap,base,charging,accesses)
+    fun point(
+        map: RobotMap,
+        start: Point,
+        target: Point,
+        obstacles: List<LocalObstacle>,
+        offMap: Boolean = false,
+        base: MapBase? = null,
+        charging: Boolean = false,
+        accesses: List<List<Point>> = emptyList(),
+        robot: RobotEnvelope = RobotEnvelope.LUBA2,
+        lateralLimitM: Double = DockExit.LATERAL_M,
+    ) = TrajectoryPlanner.pointPlan(map, start, target, obstacles, offMap, base, charging, accesses, robot, lateralLimitM)
 
     /** Same navigation and same envelope validation for all local missions.
      * Reserves stay explicit: the supervised move keeps its 0.95 m margin,
@@ -156,20 +166,29 @@ object RoutePlanning {
      * Obstacles near the docking corridor: margin adjusted by [DockClearance] (pivot at the approach point).
      * DANGER boundary portions annotated on the phone ([BorderTypeRepository.dangerLines]) are kept away from the transits.
      */
-    fun mission(map: RobotMap,obstacles: List<LocalObstacle>,accesses: List<List<Point>>,base: MapBase,
-        recordedBoundary: Boolean = true,avoidAreas: List<List<Point>> = emptyList(),
-        dangerLines: List<List<Point>> = BorderTypeRepository.dangerLines(map)): TrajectoryPlanner {
-        DockClearance.requireReachable(obstacles,base)
-        val obstacleHoles=DockClearance.fit(obstacles,base).map { obstacle ->
+    fun mission(
+        map: RobotMap,
+        obstacles: List<LocalObstacle>,
+        accesses: List<List<Point>>,
+        base: MapBase,
+        recordedBoundary: Boolean = true,
+        avoidAreas: List<List<Point>> = emptyList(),
+        dangerLines: List<List<Point>> = BorderTypeRepository.dangerLines(map),
+        robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    ): TrajectoryPlanner {
+        DockClearance.requireReachable(obstacles, base, robot)
+        val obstacleHoles = DockClearance.fit(obstacles, base, robot).map { obstacle ->
             (0 until 64).map { i ->
-                val a=i*Math.PI*2/64
-                val radius=obstacle.exclusionRadiusM/cos(Math.PI/64)
-                Point(obstacle.x+radius*cos(a),obstacle.y+radius*sin(a))
+                val a = i * Math.PI * 2 / 64
+                val radius = obstacle.exclusionRadiusM / cos(Math.PI / 64)
+                Point(obstacle.x + radius * cos(a), obstacle.y + radius * sin(a))
             }
         }
-        return navigation(map,RobotEnvelope.LUBA2.halfWidthM+0.05,
-            map.shapes.filter { it.excludes }.map { it.points }+obstacleHoles,
-            accesses,base=base,recordedBoundary=recordedBoundary,avoidAreas=avoidAreas,dangerLines=dangerLines)
+        return navigation(
+            map, robot.halfWidthM + 0.05,
+            map.shapes.filter { it.excludes }.map { it.points } + obstacleHoles,
+            accesses, base = base, robot = robot, recordedBoundary = recordedBoundary, avoidAreas = avoidAreas, dangerLines = dangerLines,
+        )
     }
 
     /** Physical navigation for escapes and back-offs: no-go zones and learnt obstacles at their physical radius
@@ -182,31 +201,56 @@ object RoutePlanning {
      * Base of the start if [base] is the same station ([fr.luba.poc.simulation.MissionCheckpoint.planningBase]): the
      * station observed when docking again no longer changes the resumed plan.
      */
-    fun resume(checkpoint: MissionCheckpoint, map: RobotMap, base: MapBase, accesses: List<List<Point>>,
-        registered: List<LocalObstacle>, difficulties: DifficultyUi, config: SimConfig,
-        recordedBoundary: Boolean = true, progress: (String) -> Unit = {}): MowingSimulation {
+    fun resume(
+        checkpoint: MissionCheckpoint,
+        map: RobotMap,
+        base: MapBase,
+        accesses: List<List<Point>>,
+        registered: List<LocalObstacle>,
+        difficulties: DifficultyUi,
+        config: SimConfig,
+        recordedBoundary: Boolean = true,
+        progress: (String) -> Unit = {},
+        robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    ): MowingSimulation {
         val avoidance = MissionAvoidance.forResume(checkpoint, difficulties, registered)
         val planningBase = checkpoint.planningBase(base)
-        val routes = mission(map, avoidance.planningObstacles(registered), accesses, planningBase, recordedBoundary, avoidance.avoidAreas)
+        val routes = mission(
+            map, avoidance.planningObstacles(registered), accesses, planningBase, recordedBoundary, avoidance.avoidAreas, robot = robot,
+        )
         return MowingSimulation(routes, planningBase.point, checkpoint.preview, map, config.copy(returnPercent = checkpoint.returnPercent.toDouble(),
             resumePercent = checkpoint.resumePercent.toDouble(), baseEntryHeadingDegrees = planningBase.entryHeadingDegrees,
             baseApproachMeters = planningBase.approachDistanceM), bladeZones = checkpoint.bladeZones, onPreparationProgress = progress)
     }
 
-    fun physical(map: RobotMap,obstacles: List<LocalObstacle>,recordedBoundary: Boolean = true): TrajectoryPlanner =
-        navigation(map,RobotEnvelope.LUBA2.halfWidthM+0.05,
+    fun physical(
+        map: RobotMap,
+        obstacles: List<LocalObstacle>,
+        recordedBoundary: Boolean = true,
+        robot: RobotEnvelope = RobotEnvelope.LUBA2,
+    ): TrajectoryPlanner =
+        navigation(
+            map, robot.halfWidthM + 0.05,
             map.shapes.filter { it.excludes }.map { it.points } +
-                obstacles.map { ObstacleBypass.circle(Point(it.x,it.y),it.radiusM) },
-            recordedBoundary=recordedBoundary)
+                obstacles.map { ObstacleBypass.circle(Point(it.x, it.y), it.radiusM) },
+            robot = robot, recordedBoundary = recordedBoundary,
+        )
 
     /**
      * [physical] for a straight back-off along [trail]: when the robot stands beyond the mapped zones, the corridor of the
      * trace it has just driven there is added ([fr.luba.poc.simulation.PointPlanner.trailCorridors]); otherwise unchanged.
      * Without it, the unlock under the collision lock (25) and the back-off after a contact were always refused off the map.
      */
-    fun backOffPhysical(map: RobotMap,obstacles: List<LocalObstacle>,robot: Point,trail: List<Point>,recordedBoundary: Boolean = true): TrajectoryPlanner {
-        val corridors = PointPlanner.trailCorridors(map,robot,trail)
-        return physical(if(corridors.isEmpty()) map else map.copy(shapes=map.shapes+corridors),obstacles,recordedBoundary)
+    fun backOffPhysical(
+        map: RobotMap,
+        obstacles: List<LocalObstacle>,
+        robot: Point,
+        trail: List<Point>,
+        recordedBoundary: Boolean = true,
+        envelope: RobotEnvelope = RobotEnvelope.LUBA2,
+    ): TrajectoryPlanner {
+        val corridors = PointPlanner.trailCorridors(map, robot, trail, envelope)
+        return physical(if (corridors.isEmpty()) map else map.copy(shapes = map.shapes + corridors), obstacles, recordedBoundary, envelope)
     }
 
     /**

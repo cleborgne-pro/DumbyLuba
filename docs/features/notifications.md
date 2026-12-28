@@ -59,6 +59,14 @@ time, the reason and a recommended action. Unknown data is shown as unknown.
   blocked by a permission or a disabled channel is kept and published as soon as it is allowed again, with the time
   of the incident.
 - Publishing runs on a dedicated thread: it never delays a STOP.
+- **Held during retries**: alerts raised while automatic recovery, auto-resume or link reconnection is still running
+  are held for 20 s (then while retries remain pending, up to 3 min more) and dropped if the incident clears by itself
+  (`alert_dropped`). Alerts requiring immediate attention (including **Move beyond the mapped zones**, detached
+  gateway, critical battery, failed return or resume, low gateway battery, weather, blade wear and reports) are always
+  posted immediately.
+- **Auto-resolved outages**: when telemetry or RTK FIX returns, active outage notifications (`BLE_LOST`, `OFFLINE`,
+  `GATEWAY_LOST`, `RTK_LOST`) and orphaned group summaries are cancelled instead of posting a separate **Link restored**
+  notification; entries remain visible in the panel.
 - Titles, reasons and actions are in the interface language ([language](interface.md#language)); channel names stay the
   same.
 
@@ -94,6 +102,8 @@ The ⚙ button opens **Settings** (back arrow to the list):
   when returning from the settings.
 - **Test reception (no movement)**: Info, Warning, Critical; each sends a **Notification test** at that level
   without any robot command.
+- **Outages**: **Notify prolonged outages** switch (on by default, `OutageAlertSettings`) to mute Bluetooth, gateway,
+  robot offline and RTK outage notifications while keeping event logging and robot safety handling unchanged.
 - A note on the background: a foreground service keeps the Bluetooth link in the background, automatic missions go
   on, the joystick and hold-to-run tests stop; the STOP of its notification stops the robot
   ([Bluetooth connection](bluetooth-connection.md#link-loss)).

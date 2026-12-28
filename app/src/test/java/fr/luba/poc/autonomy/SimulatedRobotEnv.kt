@@ -66,6 +66,8 @@ class SimulatedRobotEnv(
     var obstacleList: List<LegObstacle> = emptyList()
     /** RTK solution published (`rtk.status`): 4 FIX, 5 float. */
     var rtkStatus = 4
+    /** False: robot reports no cutting height (e.g. manual-knob model like Yuka mini). */
+    var reportHeight = true
     /** Called at each 200 ms step (virtual time): test scenarios. */
     var onTick: (SimulatedRobotEnv) -> Unit = {}
 
@@ -90,7 +92,10 @@ class SimulatedRobotEnv(
             chargeState = if (dock?.let { it.distance(Point(x, y)) < 0.08 } == true) 1 else 0,
             sensorStatus = (if (bladesOn) 1 else 0) shl 9,
             x = published.x, y = published.y, heading = (((publishedHeading + headingBias) % 360 + 360) % 360).takeUnless { dropHeading },
-            bladeHeightMm = heightMm, driverHeightMm = heightMm, lastDriverHeightAt = heightReportedAt.takeIf { it > 0 }, heightMoving = false,
+            bladeHeightMm = heightMm.takeIf { reportHeight },
+            driverHeightMm = heightMm.takeIf { reportHeight },
+            lastDriverHeightAt = heightReportedAt.takeIf { reportHeight && it > 0 },
+            heightMoving = false,
             lastPositionAt = positionWall, lastDeviceAt = wallBase + devicePrevious, lastReportAt = wallBase + devicePrevious,
             lastConnectAt = positionWall, wifiRssi = -60, bleRssi = -50, mobileRssi = -90, lastRtkAt = positionWall,
             rtkStatus = rtkStatus, positioningLevel = 1, gpsStars = 24,

@@ -17,7 +17,13 @@ enum class CoverageMode(private val en: String, private val fr: String) {
     /** Zigzag passes driven in a front-advancing order with rolling U-turns ([ZamboniOrder]). Appended: persisted by name. */
     ZAMBONI("Zamboni", "Zamboni"),
     /** Passes parallel to the contour joined into inward spirals ([SpiralSweep]), zigzag in the pockets. Appended: persisted by name. */
-    SPIRAL("Spiral", "Spirale");
+    SPIRAL("Spiral", "Spirale"),
+    /**
+     * Sweep pattern for robots that tear the lawn when they pivot: planned as [LINES] with [TurnStyle.SWEEP] (racetrack
+     * passes, spiral outer loops, orientation by pivot count). A choice of the interface only: the planner never sees
+     * it. Appended: persisted by name.
+     */
+    SWEEP("Sweep", "Balayage");
     /** Display label in the interface language. */
     val label: String get() = tr(en, fr)
     val isSurvey: Boolean get() = this == TOUR || this == SURVEY_GRID
@@ -148,5 +154,9 @@ internal class CoverageRequest(
     // Zamboni: the Lawn friendly objective (duration plus wear) whatever the toggle says, without the one-in-two order.
     val zamboni = mode == CoverageMode.ZAMBONI
     val centreSpiral = mode == CoverageMode.SPIRAL && spiralDirection == SpiralDirection.FROM_CENTRE
-    val style = if (zamboni) TurnStyle.LAWN else turnStyle
+    val style = when {
+        zamboni -> TurnStyle.LAWN
+        mode == CoverageMode.SWEEP -> TurnStyle.SWEEP
+        else -> turnStyle
+    }
 }

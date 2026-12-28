@@ -284,7 +284,7 @@ private fun ProposalEditor(robot: RobotBle, state: RobotUi, proposal: TeachPropo
             "${Format.num(proposal.contact.x, 2)} / ${Format.num(proposal.contact.y, 2)} m · ${Format.num(proposal.contact.headingDeg, 0)}°",
         )
         KeyValueRow(tr("Estimated center", "Centre estimé"), "${Format.num(estimated.x, 2)} / ${Format.num(estimated.y, 2)} m")
-        val avoided = Format.num(draft.keepOutDisc(RobotEnvelope.LUBA2).radiusM, 2)
+        val avoided = Format.num(draft.keepOutDisc(state.robotProfile.envelope).radiusM, 2)
         KeyValueRow(tr("Avoided area", "Zone évitée"), tr("$avoided m around", "$avoided m autour"))
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
             SecondaryPillButton(tr("Ignore", "Ignorer"), robot::dismissTeachProposal, Modifier.weight(1f))
@@ -381,10 +381,10 @@ private fun CourseBench(robot: RobotBle, state: RobotUi, selected: LocalObstacle
         LubaCheckRow(tr("I am supervising on site, area cleared", "Je supervise sur place, zone dégagée"), supervised, onSupervised, enabled = !running)
     }
     InfoNote(tr("Start between ${Format.num(ObstacleCourse.keepOutM(selected) + ObstacleCourse.MIN_START_GAP_M, 1)} and " +
-        "${ObstacleCourse.MAX_START_DISTANCE_M.toInt()} m from the centre. Passed if the robot's side (${Format.num(RobotEnvelope.LUBA2.halfWidthM, 2)} m) " +
+        "${ObstacleCourse.MAX_START_DISTANCE_M.toInt()} m from the centre. Passed if the robot's side (${Format.num(state.robotProfile.envelope.halfWidthM, 2)} m) " +
         "never reached the obstacle surface. Deviation from the route, footprint outside the safe area or contact: STOP.",
         "Départ entre ${Format.num(ObstacleCourse.keepOutM(selected) + ObstacleCourse.MIN_START_GAP_M, 1)} et " +
-        "${ObstacleCourse.MAX_START_DISTANCE_M.toInt()} m du centre. Réussi si le flanc du robot (${Format.num(RobotEnvelope.LUBA2.halfWidthM, 2)} m) " +
+        "${ObstacleCourse.MAX_START_DISTANCE_M.toInt()} m du centre. Réussi si le flanc du robot (${Format.num(state.robotProfile.envelope.halfWidthM, 2)} m) " +
         "n'a jamais atteint la surface de l'obstacle. Écart au trajet, emprise hors surface sûre ou contact : STOP."))
     if (nav.courseObstacleId != null && nav.results.isNotEmpty()) SettingsGroup(title = tr("Results", "Résultats")) {
         nav.results.asReversed().take(30).forEach { ResultRow(it.outcome, it.title, detail = it.detail, meta = Format.duration(it.durationMs)) }

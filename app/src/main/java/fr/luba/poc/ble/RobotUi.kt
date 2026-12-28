@@ -21,6 +21,7 @@ import fr.luba.poc.map.RobotMap
 import fr.luba.poc.map.SignalSurvey
 import fr.luba.poc.obstacles.BorderFrontalUi
 import fr.luba.poc.obstacles.LocalObstacle
+import fr.luba.poc.obstacles.RobotProfile
 import fr.luba.poc.obstacles.TeachProposal
 import fr.luba.poc.planning.ZoneOrientation
 import fr.luba.poc.protocol.CutHeightRange
@@ -196,6 +197,9 @@ data class RobotUi(
     /** Gateway phone fallen off the robot, detected by the gateway from its Bluetooth signal: where to pick it up. */
     val gatewayDrop: GatewayDrop? = null,
 ) {
+    /** Immutable physical and control profile of the selected robot (LUBA 2 by default). */
+    val robotProfile: RobotProfile get() = RobotProfile.of(selected?.name)
+
     /** Cutting heights of the connected robot, from its model code (H versions: 55–100 mm, [fr.luba.poc.protocol.CutHeightRange]). */
     val cutHeights: CutHeightRange get() =
         CutHeightRange.forRobot(selected?.name ?: lastKnown?.robotName, telemetry.productType ?: productType, telemetry.bladeHeightMm)

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,8 +32,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import fr.luba.poc.history.CoverageMap
 import fr.luba.poc.history.drawRealCoverage
+import fr.luba.poc.i18n.tr
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.simulation.MissionTrail
+import fr.luba.poc.ui.theme.LubaColors
 import fr.luba.poc.ui.theme.MammotionColors
 import java.util.IdentityHashMap
 
@@ -61,6 +64,11 @@ fun MapLive(
     routeStart: Point? = null,
     /** Point along the initial direction of the route ([routeStartAhead]): arrow at [routeStart]. */
     routeStartAhead: Point? = null,
+    /** Part of the route only ([RangePreview]): label of [routeStart], stop point and its label, cutting left out (greyed). */
+    routeStartLabel: String? = null,
+    routeStop: Point? = null,
+    routeStopLabel: String? = null,
+    leftOut: List<List<Point>> = emptyList(),
     planned: List<Point> = emptyList(),
     plannedBands: List<List<Point>> = emptyList(),
     plannedBorders: List<List<Point>> = emptyList(),
@@ -152,30 +160,28 @@ fun MapLive(
             cuttingPasses.forEach { drawPath(path(it,false), colors.BandPass, style = cuttingStroke) }
             plannedBands.forEach { drawPath(path(it,false), colors.LinePass,
                 style = Stroke(0.75.dp.toPx() / lineScale,cap = StrokeCap.Round,join = StrokeJoin.Round)) }
+            leftOut.forEach { drawLeftOut(path(it, false), cuttingStroke, 1.dp.toPx() / lineScale, colors) }
         }
         plannedBorders.forEach { drawPath(path(it,false), colors.LineBorder, style = Stroke(1.5.dp.toPx() / lineScale,cap = StrokeCap.Round,join = StrokeJoin.Round)) }
         coverage?.let { (c, image) -> drawRealCoverage(c, image, ::screen) }
-        overlays.forEach { overlay ->
-            if (overlay.points.isEmpty()) return@forEach
-            val width = overlay.widthDp.dp.toPx() / lineScale
-            if (overlay.fill != null && overlay.points.size >= 3) drawPath(path(overlay.points, true), overlay.fill)
-            if (overlay.dots) overlay.points.forEach { drawCircle(overlay.color, width * 2, screen(it)) }
-            else if (overlay.points.size >= 2) drawPath(path(overlay.points, overlay.closed), overlay.color,
-                style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-        if (trail.size >= 2) {
-            drawPath(
-                path(trail, false),
-                colors.RobotMarker.copy(alpha = 0.45f),
-                style = Stroke(3.dp.toPx() / lineScale, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-        }
-        routeStart?.let { drawRouteStart(screen(it), lineScale, camera.rotation.toFloat(), toward = routeStartAhead?.let(::screen)) }
-        start?.let { drawCircle(colors.RobotMarker.copy(alpha = 0.6f), 4.dp.toPx() / lineScale, screen(it)) }
-        signalCells.forEach { cell ->
-            drawRect(signalColor(cell),screen(Point(cell.point.x-0.5,cell.point.y+0.5)),
-                Size(scale.toFloat(),scale.toFloat()))
-        }
+        drawMapLiveOverlays(
+            overlays = overlays,
+            trail = trail,
+            routeStart = routeStart,
+            routeStartAhead = routeStartAhead,
+            routeStartLabel = routeStartLabel,
+            routeStop = routeStop,
+            routeStopLabel = routeStopLabel,
+            start = start,
+            signalCells = signalCells,
+            signalColor = signalColor,
+            lineScale = lineScale,
+            rotation = camera.rotation.toFloat(),
+            scale = scale.toFloat(),
+            path = path,
+            screen = ::screen,
+            colors = colors,
+        )
         drawZoneOrder(map,zoneOrder,::screen,1.dp.toPx() / lineScale,camera.rotation.toFloat())
         geometry.end()
     }
@@ -187,6 +193,56 @@ fun MapLive(
     }
     // Only interactive maps rotate: compass at the top left ("Recenter" takes the right corner).
     if (interactive || onPaint != null) LiveCompass(cameraHolder, Modifier.align(Alignment.TopStart).padding(8.dp))
+    }
+}
+
+private fun DrawScope.drawMapLiveOverlays(
+    overlays: List<MapOverlay>,
+    trail: List<Point>,
+    routeStart: Point?,
+    routeStartAhead: Point?,
+    routeStartLabel: String?,
+    routeStop: Point?,
+    routeStopLabel: String?,
+    start: Point?,
+    signalCells: List<SignalCell>,
+    signalColor: (SignalCell) -> Color,
+    lineScale: Float,
+    rotation: Float,
+    scale: Float,
+    path: (List<Point>, Boolean) -> Path,
+    screen: (Point) -> Offset,
+    colors: LubaColors,
+) {
+    overlays.forEach { overlay ->
+        if (overlay.points.isEmpty()) return@forEach
+        val width = overlay.widthDp.dp.toPx() / lineScale
+        if (overlay.fill != null && overlay.points.size >= 3) drawPath(path(overlay.points, true), overlay.fill)
+        if (overlay.dots) overlay.points.forEach { drawCircle(overlay.color, width * 2, screen(it)) }
+        else if (overlay.points.size >= 2) {
+            drawPath(
+                path(overlay.points, overlay.closed),
+                overlay.color,
+                style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    }
+    if (trail.size >= 2) {
+        drawPath(
+            path(trail, false),
+            colors.RobotMarker.copy(alpha = 0.45f),
+            style = Stroke(3.dp.toPx() / lineScale, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+    routeStart?.let {
+        drawRouteStart(screen(it), lineScale, rotation, label = routeStartLabel ?: tr("Start", "Départ"), toward = routeStartAhead?.let(screen))
+    }
+    routeStop?.let {
+        drawRouteStart(screen(it), lineScale, rotation, label = routeStopLabel ?: tr("Stop", "Arrêt"), purple = colors.Danger)
+    }
+    start?.let { drawCircle(colors.RobotMarker.copy(alpha = 0.6f), 4.dp.toPx() / lineScale, screen(it)) }
+    signalCells.forEach { cell ->
+        drawRect(signalColor(cell), screen(Point(cell.point.x - 0.5, cell.point.y + 0.5)), Size(scale, scale))
     }
 }
 

@@ -78,6 +78,7 @@ internal class RouteStartValidator(private val host: RobotBle) {
             engine.map,
             s.planningObstacles,
             recordedBoundary = !engine.map.source.contains("DÉMONSTRATION", true),
+            robot = s.robotProfile.envelope,
         )
         return ValidatedRouteStart(robotId, engineFingerprint, savedResume, skippedNow, recharge, returnReserve, t, initiallyDocked, physicalRoutes)
     }

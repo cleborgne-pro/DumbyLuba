@@ -115,7 +115,7 @@ class GatewaySession(
                     report(tr("Pilot silent for ${silenceMs / 1000.0} s", "Pilote muet depuis ${silenceMs / 1000.0} s")); break
                 }
                 when (frame.type) {
-                    GatewayProtocol.PING -> Unit
+                    GatewayProtocol.PING -> GatewayProtocol.pingTime(frame)?.let { PilotClock.sample(it) }
                     GatewayProtocol.SCAN -> scan()
                     GatewayProtocol.OPEN -> {
                         val (address, name) = GatewayProtocol.parseOpen(frame)
@@ -137,6 +137,7 @@ class GatewaySession(
             if (authenticated) report(tr("Pilot disconnected: ${error.message ?: error.javaClass.simpleName}",
                 "Pilote déconnecté : ${error.message ?: error.javaClass.simpleName}"))
         } finally {
+            if (authenticated) PilotClock.reset()
             finished = true
             if (attached) {
                 val detached = robot.detachWithResult(pilot, emergency = !intentional)

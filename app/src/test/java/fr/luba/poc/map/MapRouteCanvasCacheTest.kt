@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.protocol.Telemetry
+import fr.luba.poc.simulation.MowRange
 import fr.luba.poc.simulation.RobotRouteUi
 import fr.luba.poc.simulation.SimulationUi
 import fr.luba.poc.ui.theme.LubaTheme
@@ -56,6 +57,7 @@ class MapRouteCanvasCacheTest {
         var camera by mutableStateOf(MapCamera(zoom = 1.0))
         var selected by mutableStateOf(setOf(1L))
         var preview by mutableStateOf<Preview?>(null)
+        var range by mutableStateOf<MowRange?>(null)
         var staticDraws = 0
 
         compose.setContent {
@@ -94,6 +96,7 @@ class MapRouteCanvasCacheTest {
                         routeGeometry = geometry,
                         coverageLayer = null,
                         paint = null,
+                        range = range,
                         onStaticDraw = { staticDraws++ },
                     )
                 }
@@ -136,6 +139,12 @@ class MapRouteCanvasCacheTest {
             mode = CoverageMode.LINES,
         )
         renderFrame()
-        assertTrue("Expected static redraw on preview change", staticDraws > afterSelect)
+        val afterPreview = staticDraws
+        assertTrue("Expected static redraw on preview change", afterPreview > afterSelect)
+
+        // Changing MowRange draws only in the dynamic layer; MapStaticLayer stays cached.
+        range = MowRange(25.0, 75.0)
+        renderFrame()
+        assertEquals(afterPreview, staticDraws)
     }
 }

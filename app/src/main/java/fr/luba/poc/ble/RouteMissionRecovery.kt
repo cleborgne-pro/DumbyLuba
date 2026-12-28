@@ -414,8 +414,12 @@ internal suspend fun RouteMission.recoverDrift(drift: RouteDrift, protection: Bo
     val trail=state.value.robotRoute.trail.takeLast(400)
     val pathNow=routeEdges; val originsNow=routeOrigins; val routesNow=missionRoutes
     val plan=runUp ?: try { withContext(Dispatchers.Default) {
-        DriftRecovery.plan(routesNow,physical,pathNow,originsNow,drift.index.coerceIn(pathNow.indices),position,heading,trail,
-            skipM=if (protection) 0.0 else driftStreak*DriftRecovery.SAME_SPOT_M) } }
+        DriftRecovery.plan(
+            routesNow, physical, pathNow, originsNow, drift.index.coerceIn(pathNow.indices), position, heading, trail,
+            skipM = if (protection) 0.0 else driftStreak * DriftRecovery.SAME_SPOT_M,
+            // Front casters: back off before turning, its front corners swing wide in a pivot.
+            backOffFirst = ModelSupport.casterFront(state.value.selected?.name),
+        ) } }
         catch (error: IllegalArgumentException) { throw IllegalStateException(tr("${drift.message}: ${error.message}", "${drift.message} : ${error.message}")) }
     event(
         if (runUp != null) "route_stall_retry" else "route_drift_recovery",
@@ -481,7 +485,7 @@ internal suspend fun RouteMission.pauseForProtection(pause: RouteProtection): In
         // At the limit of the task area, [avoidObstacle] classifies it as a border contact ([EdgeContact]):
         // back-off and resume, logged as route_edge_contact.
         if (!OffMapLatch.ignored(latched.selfCheck,latched.sensorStatus,
-                PointPlanner.beyondMapped(state.value.robotMap,Point(requireNotNull(latched.x),requireNotNull(latched.y)))))
+                PointPlanner.beyondMapped(state.value.robotMap,Point(requireNotNull(latched.x),requireNotNull(latched.y)),state.value.robotProfile.envelope)))
             event("route_latch_contact",tr("Collision lock without a contact code: handled as a contact", "Verrou de collision sans code de contact : traité comme un contact"),
                 mapOf("edge" to pause.index,"x" to latched.x,"y" to latched.y,"heading" to heading))
         return try { avoidObstacle(ObstacleEncounter(pause.index,RouteContact(CollisionLatch.VALUE.toInt(),requireNotNull(latched.x),
@@ -531,20 +535,48 @@ internal suspend fun RouteMission.pauseForProtection(pause: RouteProtection): In
  * exit, from the real pose and without skipped cutting. Returns the resume edge.
  */
 internal suspend fun RouteMission.recoverLostLeg(lost: RouteLegLost): Int {
-    check(lostLegRecoveries < MAX_LOST_LEG_RECOVERIES) {
-        tr(
-            "${lost.message}: $MAX_LOST_LEG_RECOVERIES resumes already done, link too unstable",
-            "${lost.message} : $MAX_LOST_LEG_RECOVERIES reprises déjà faites, liaison trop instable",
+    if (lost.stall) {
+        // Congested gateway Bluetooth with the robot stop confirmed: own budget, and a pause for the queue to drain.
+        check(linkStallRecoveries < LinkStall.MAX_RESUMES) {
+            tr(
+                "${lost.message}: ${LinkStall.MAX_RESUMES} resumes already done, link too unstable",
+                "${lost.message} : ${LinkStall.MAX_RESUMES} reprises déjà faites, liaison trop instable",
+            )
+        }
+        linkStallRecoveries++
+        event(
+            "route_link_stall_recovery",
+            tr(
+                "Gateway Bluetooth congested, robot stopped: resuming from the robot's real position",
+                "Bluetooth de la passerelle saturé, robot arrêté : reprise depuis la position réelle du robot",
+            ),
+            mapOf("edge" to lost.index, "count" to linkStallRecoveries, "reason" to lost.message, "settleMs" to LinkStall.SETTLE_MS),
+        )
+        routeStatus(
+            RoutePhase.FOLLOWING,
+            tr(
+                "${lost.message} · robot stopped, resuming in ${LinkStall.SETTLE_MS / 1000} s",
+                "${lost.message} · robot arrêté, reprise dans ${LinkStall.SETTLE_MS / 1000} s",
+            ),
+        )
+        delay(LinkStall.SETTLE_MS)
+    } else {
+        check(lostLegRecoveries < MAX_LOST_LEG_RECOVERIES) {
+            tr(
+                "${lost.message}: $MAX_LOST_LEG_RECOVERIES resumes already done, link too unstable",
+                "${lost.message} : $MAX_LOST_LEG_RECOVERIES reprises déjà faites, liaison trop instable",
+            )
+        }
+        lostLegRecoveries++
+        event(
+            "route_lost_leg_recovery",
+            tr(
+                "Tracking lost by the gateway: resuming from the robot's real position",
+                "Suivi perdu par la passerelle : reprise depuis la position réelle du robot",
+            ),
+            mapOf("edge" to lost.index, "count" to lostLegRecoveries),
         )
     }
-    lostLegRecoveries++
-    event(
-        "route_lost_leg_recovery",
-        tr(
-            "Tracking lost by the gateway: resuming from the robot's real position",
-            "Suivi perdu par la passerelle : reprise depuis la position réelle du robot",
-        ),
-        mapOf("edge" to lost.index,"count" to lostLegRecoveries))
     // Robot reports resumed after reconnection: waited for (10 s at most) before the confirmed stop and the link.
     val deadline=SystemClock.elapsedRealtime()+10_000
     while (gatewayOutageSince!=0L || runCatching { freshState() }.isFailure) {

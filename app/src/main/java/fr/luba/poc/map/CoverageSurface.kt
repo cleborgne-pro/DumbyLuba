@@ -80,10 +80,28 @@ internal class CoverageSurface(request: CoverageRequest) {
         }
     }
 
+    /** Sweep pattern: outer loops driven as one spiral, without the pivots between rings. Coverage keeps using [outerRings]. */
+    val drivenOuterLoops: List<List<Point>> =
+        if (request.style == TurnStyle.SWEEP && mode != CoverageMode.TOUR && mode != CoverageMode.ZAMBONI && mode != CoverageMode.SPIRAL) {
+            SpiralLoops.chain(outerRings, envelope, valid = ::validSpiralDrift)
+        } else {
+            outerRings
+        }
+
     /** Border loops: the [outer] loops of the boundary first, then the [inner] loops of the no-go zones. */
-    val borders = outerRings + noGoRings
-    val outer = outerRings.size
+    val borders = drivenOuterLoops + noGoRings
+    val outer = drivenOuterLoops.size
     val inner = noGoRings.size
+
+    private fun validSpiralDrift(path: List<Point>): Boolean = path.zipWithNext().all { (a, b) ->
+        if (recordedBoundary) {
+            val segment = factory.createLineString(arrayOf(Coordinate(a.x, a.y), Coordinate(b.x, b.y)))
+            area.covers(segment) && holes.none { polygon(it).intersects(segment) } &&
+                obstacles.none { disc -> Geometry.distance(Point(disc.x, disc.y), a, b) < disc.radiusM }
+        } else {
+            Geometry.safe(a, b, zone, allHoles, clearance)
+        }
+    }
 
     init {
         if (recordedBoundary && mode != CoverageMode.TOUR) inset = recordedCoverage()
@@ -258,8 +276,8 @@ internal class CoverageSurface(request: CoverageRequest) {
      * Use the loops actually drivable, including their manoeuvre offsets.
      */
     private fun recordedCoverage(): JtsGeometry {
-        val overlapInset = CoveragePlanner.ZIGZAG_LOOP_INSET_M
-        val noGoOverlapInset = Geometry.CUT_WIDTH_M / 4
+        val overlapInset = robot.cutWidthM / 2
+        val noGoOverlapInset = robot.cutWidthM / 4
         val bareInset = outerOffset + overlapInset
         val outerPolygons = outerRings.map(::polygon)
         val innermost = outerPolygons.filter { p -> outerPolygons.none { q ->

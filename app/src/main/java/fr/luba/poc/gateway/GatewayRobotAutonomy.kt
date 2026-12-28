@@ -14,6 +14,7 @@ import fr.luba.poc.ble.RobotLink
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.PhoneGravity
 import fr.luba.poc.map.Point
+import fr.luba.poc.obstacles.RobotProfile
 import fr.luba.poc.protocol.Commands
 import fr.luba.poc.protocol.CutHeightRange
 import fr.luba.poc.protocol.ModelSupport
@@ -221,6 +222,7 @@ internal class GatewayRobotAutonomy(private val host: GatewayRobot) {
                 else -> null
             }
         }
+        override fun robotProfile(): RobotProfile = RobotProfile.of(lock.withLock { host.name })
         override fun hostFailure(): String? = host.hostCheck()
         override fun cuttingFailure(): String? = host.cuttingCheck()
     }

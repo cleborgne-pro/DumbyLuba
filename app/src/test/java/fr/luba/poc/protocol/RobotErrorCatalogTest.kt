@@ -2,6 +2,7 @@ package fr.luba.poc.protocol
 
 import fr.luba.poc.diagnostics.LiftGuard
 import fr.luba.poc.i18n.I18n
+import fr.luba.poc.protocol.SelfCheck
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,5 +110,9 @@ class RobotErrorCatalogTest {
         assertEquals("Le niveau de batterie actuel est trop bas", RobotErrorCatalog.describe(1005).label)
         // No French solution upstream for 2801: the French category action is shown.
         assertEquals(RobotErrorCategory.LIFT.action, RobotErrorCatalog.describe(2801).advice)
+    }
+
+    @Test fun `charging station moved explains what to do`() {
+        assertTrue(SelfCheck.refusal(SelfCheck.STATION_MOVED).contains("Mammotion"))
     }
 }

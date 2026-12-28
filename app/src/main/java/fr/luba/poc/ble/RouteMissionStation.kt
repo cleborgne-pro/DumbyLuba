@@ -76,7 +76,8 @@ internal suspend fun RouteMission.dockHeld() {
         host.send(commands.stop(),"ROUTE_DOCK_ZERO")
         host.send(commands.returnToDock(),"ROUTE_NATIVE_DOCK",nativeReturn=true)
     }
-    val requestedAt=SystemClock.elapsedRealtime()
+    var attempt = 1
+    var requestedAt = SystemClock.elapsedRealtime()
     update { it.copy(nativeReturnStatus=tr("Docking through the Mammotion return requested", "Accostage par le retour Mammotion demandé")) }
     if (!alreadyDocking) {
         event(
@@ -89,7 +90,7 @@ internal suspend fun RouteMission.dockHeld() {
             "approachDistanceM" to position.distance(engine.baseApproach)))
     }
     // Already in progress: NativeDocking requires a later report, so the request is dated just before.
-    val watch=NativeDocking(if (alreadyDocking) requestedAt-1 else requestedAt)
+    var watch = NativeDocking(if (alreadyDocking) requestedAt - 1 else requestedAt)
     while (true) {
         check(state.value.ready && !closing && log.healthy) {
             tr(
@@ -107,8 +108,16 @@ internal suspend fun RouteMission.dockHeld() {
             NativeDocking.Step.Returning -> update { it.copy(nativeReturnStatus=tr("Mammotion docking in progress", "Accostage Mammotion en cours")) }
             NativeDocking.Step.Waiting -> Unit
             is NativeDocking.Step.Failed -> {
-                event("native_return_failed",step.reason,mapOf("robotState" to current.robotState,"chargeState" to current.chargeState))
-                error(step.reason)
+                val away = current.x?.let { x -> current.y?.let { y -> Point(x, y).distance(engine.baseApproach) } }
+                event(
+                    "native_return_failed",
+                    step.reason,
+                    mapOf("robotState" to current.robotState, "chargeState" to current.chargeState, "attempt" to attempt, "approachDistanceM" to away),
+                )
+                if (!NativeDocking.retry(step, attempt, away)) error(step.reason)
+                attempt++
+                requestedAt = requestDockRetry(attempt, away)
+                watch = NativeDocking(requestedAt)
             }
         }
         delay(300)
@@ -148,6 +157,33 @@ internal suspend fun RouteMission.dock() {
     if (link!=null) link.holdUntil=Long.MAX_VALUE
     try { dockHeld() }
     finally { if (link!=null) link.holdUntil=if (gatewayOutageSince!=0L) Clock.now()+RobotBle.ABORT_HOLD_MS else 0L }
+}
+
+private suspend fun RouteMission.requestDockRetry(attempt: Int, away: Double?): Long {
+    routeStatus(
+        RoutePhase.DOCKING,
+        tr(
+            "Docking failed · trying again ($attempt/${NativeDocking.MAX_ATTEMPTS})",
+            "Accostage échoué · nouvel essai ($attempt/${NativeDocking.MAX_ATTEMPTS})",
+        ),
+    )
+    delay(NativeDocking.RETRY_PAUSE_MS)
+    check(state.value.ready && !closing && log.healthy) {
+        tr(
+            "Link lost during Mammotion docking: check the robot",
+            "Liaison perdue pendant l'accostage Mammotion : vérifier le robot",
+        )
+    }
+    host.purgeQueuedCommands()
+    host.send(commands.stop(), "ROUTE_DOCK_ZERO")
+    host.send(commands.returnToDock(), "ROUTE_NATIVE_DOCK", nativeReturn = true)
+    val requestedAt = SystemClock.elapsedRealtime()
+    event(
+        "native_return_retry",
+        tr("Docking through the official Mammotion return asked again", "Accostage par le retour officiel Mammotion redemandé"),
+        mapOf("attempt" to attempt, "approachDistanceM" to away),
+    )
+    return requestedAt
 }
 /** High threshold reached: slow straight forward drive to the link point, without pivoting. */
 internal suspend fun RouteMission.leaveDockStraight() {

@@ -217,6 +217,7 @@ internal class RouteMission(
     var driftStreak=0
     var protectionPauses=0
     var lostLegRecoveries=0
+    var linkStallRecoveries=0
     suspend fun run() {
         // Contacts at the limit of the task area ([EdgeContact]): drawn border, count and bumper points of the mission.
         routeEdgeBorder = EdgeContact.border(engine.map)

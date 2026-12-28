@@ -27,6 +27,8 @@ enum class RobotModel(val label: String, private val photoName: String? = null) 
     LUBA_MINI_2("LUBA mini 2 AWD", "robot_photo_luba_mini2"),
     /** Identified Luba with no trade name or dedicated photo (recent model). */
     LUBA_OTHER("LUBA"),
+    /** Yuka mini (`Yuka-MN…`): rear drive wheels and front casters, project illustration (no Mammotion photo). */
+    YUKA_MINI("Yuka mini", "robot_illustration_yuka_mini"),
     /** Yuka family (mowers with a grass collector), generic label and illustration. */
     YUKA("Yuka"),
     /** No known robot: generic illustration. */
@@ -36,7 +38,7 @@ enum class RobotModel(val label: String, private val photoName: String? = null) 
      * Headlamp the app can switch ([fr.luba.poc.protocol.Commands.headlamp]): the Yuka family (Yuka mini 600 tested
      * 2026-11-29). Other models count once the robot has answered a headlamp read.
      */
-    val headlamp: Boolean get() = this == YUKA
+    val headlamp: Boolean get() = this == YUKA || this == YUKA_MINI
 
     /** Model with an established trade name: its label is shown under the robot name. */
     val named: Boolean get() = photoName != null
@@ -61,7 +63,7 @@ enum class RobotModel(val label: String, private val photoName: String? = null) 
             "Luba-LS" to LUBA_MINI_2, "Luba-MS" to LUBA_MINI_2,
             "Luba-HM" to LUBA_OTHER, "Luba-MH" to LUBA_OTHER, "Luba-ME" to LUBA_OTHER,
             "Luba-TR" to LUBA_OTHER, "Luba-SP" to LUBA_OTHER,
-            "Yuka" to YUKA, "Ezy-" to YUKA,
+            "Yuka-MN" to YUKA_MINI, "Yuka" to YUKA, "Ezy-" to YUKA,
         )
 
         private val productKeys: Map<String, RobotModel> = buildMap {

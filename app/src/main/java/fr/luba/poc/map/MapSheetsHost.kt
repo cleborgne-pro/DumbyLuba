@@ -91,7 +91,7 @@ internal fun MapSignalsSheet(
             }
             if (state.robotRoute.started) SettingsGroup(title = tr("Local mowing", "Tonte locale")) {
                 KeyValueRow(tr("State", "État"), state.robotRoute.status)
-                KeyValueRow(tr("Height", "Hauteur"), "${state.robotRoute.heightMm} mm")
+                if (!state.robotProfile.fixedCutHeight) KeyValueRow(tr("Height", "Hauteur"), "${state.robotRoute.heightMm} mm")
                 KeyValueRow(
                     tr("Recharge", "Recharge"),
                     tr(

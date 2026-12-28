@@ -66,8 +66,11 @@ internal class ManualDrive(private val host: RobotBle) {
      * lift clear ([fr.luba.poc.protocol.OffMapLatch]).
      */
     internal fun offMapLatchIgnored(t: Telemetry): Boolean =
-        OffMapLatch.ignored(t.selfCheck, host.guardSensors(t.sensorStatus),
-            PointPlanner.beyondMapped(state.value.robotMap, t.x?.let { x -> t.y?.let { y -> Point(x, y) } }))
+        OffMapLatch.ignored(
+            t.selfCheck,
+            host.guardSensors(t.sensorStatus),
+            PointPlanner.beyondMapped(state.value.robotMap, t.x?.let { x -> t.y?.let { y -> Point(x, y) } }, state.value.robotProfile.envelope),
+        )
 
     /**
      * Self-check 25 ignored for the joystick: robot beyond the mapped zones or at a no-go zone, bumper and lift clear
@@ -75,8 +78,15 @@ internal class ManualDrive(private val host: RobotBle) {
      * pivot, back-off impossible, joystick refused: the only way out was forward, by hand.
      */
     internal fun edgeLatchIgnored(t: Telemetry): Boolean =
-        OffMapLatch.ignored(t.selfCheck, host.guardSensors(t.sensorStatus),
-            OffMapLatch.atEdge(state.value.robotMap, t.x?.let { x -> t.y?.let { y -> Point(x, y) } }))
+        OffMapLatch.ignored(
+            t.selfCheck,
+            host.guardSensors(t.sensorStatus),
+            OffMapLatch.atEdge(
+                state.value.robotMap,
+                t.x?.let { x -> t.y?.let { y -> Point(x, y) } },
+                state.value.robotProfile.envelope,
+            ),
+        )
 
     fun manualInput(linear: Int, angular: Int): Boolean {
         if (state.value.robotRoute.running) return false

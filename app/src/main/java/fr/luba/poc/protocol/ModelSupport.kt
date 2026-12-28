@@ -40,6 +40,29 @@ object ModelSupport {
      */
     fun isMower(name: String?, productKey: String?): Boolean = isMower(name) || RobotModel.fromProductKey(productKey) != null
 
+    /**
+     * Driven rear wheels with front casters (Yuka mini, `Yuka-MN…`) instead of four-wheel drive: the casters swing and
+     * the front corners sweep wide in a pivot, so drift recovery backs off before turning.
+     */
+    fun casterFront(name: String?): Boolean = name?.trim()?.startsWith("Yuka-MN", ignoreCase = true) == true
+
+    /**
+     * Cutting height set by hand on the robot (Yuka mini: physical knob, no height motor): no height to wait for before
+     * cutting, none to send or show.
+     */
+    fun fixedCutHeight(name: String?): Boolean = casterFront(name)
+
+    /** Cutting width (m) of the robot named [name]: 19 cm for Yuka mini (single disc), 40 cm for LUBA 2 AWD. */
+    fun cutWidthM(name: String?): Double = if (casterFront(name)) YUKA_MINI_CUT_WIDTH_M else LUBA_CUT_WIDTH_M
+    const val LUBA_CUT_WIDTH_M = 0.40
+    const val YUKA_MINI_CUT_WIDTH_M = 0.19
+
+    /** Default pass spacing for [name] (~62 % of cutting width: 25 cm on LUBA 2, 12 cm on Yuka mini). */
+    fun defaultSpacingM(name: String?): Double = if (casterFront(name)) 0.12 else 0.25
+
+    /** Widest sensible spacing for [name]: 13 cm on Yuka mini (6 cm overlap), unbounded on LUBA. */
+    fun maxSpacingM(name: String?): Double = if (casterFront(name)) 0.13 else Double.MAX_VALUE
+
     /** True when [name] is a validated model: motion and blade commands may be sent. */
     fun motionValidated(name: String?): Boolean =
         name?.trim()?.let { n -> VALIDATED_PREFIXES.any { n.startsWith(it, ignoreCase = true) } } == true
@@ -199,11 +222,8 @@ object ReadOnlyPolicy {
             }
             LubaMsg.LubaSubMsgCase.MUL -> when (message.mul.subMulCase) {
                 SocMul.SubMulCase.SET_VIDEO, SocMul.SubMulCase.REQ_ENCODE, SocMul.SubMulCase.GET_LAMP -> true
-                // Headlamp: manual on/off only (no automatic night mode, no brightness).
-                SocMul.SubMulCase.SET_LAMP -> message.mul.setLamp.let {
-                    it.lampPowerCtrl == 2 && !it.ctrlLampBright &&
-                        it.setIds in setOf(Commands.HEADLAMP_ON_IDS, Commands.HEADLAMP_OFF_IDS)
-                }
+                // Headlamp: manual on/off (with its brightness) only, no automatic night mode.
+                SocMul.SubMulCase.SET_LAMP -> Commands.manualHeadlamp(message.mul.setLamp)
                 else -> false
             }
             else -> false

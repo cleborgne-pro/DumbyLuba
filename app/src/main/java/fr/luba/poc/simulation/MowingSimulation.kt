@@ -7,42 +7,6 @@ import fr.luba.poc.planning.RoutePlanning
 import java.util.UUID
 import kotlin.math.*
 
-/** [cutting]: planned mowing pass; [bladesOn]: blades running on the edge (passes, and links internal to a zone, see
- * [BladeContinuity]). [heightMm]: cutting height of the successive pass the edge belongs to
- * ([fr.luba.poc.map.CutPasses]); null: height of the task, or that of the previous range. */
-data class SimEdge(val a: Point, val b: Point, val cutting: Boolean, val escape: Boolean = false, val bladesOn: Boolean = cutting,
-                   val heightMm: Int? = null) { val meters get()=a.distance(b) }
-data class SimConfig(
-    val initialProgress: Double = 0.0,
-    val initialBattery: Double = 100.0,
-    val autonomyMinutes: Double = 60.0,
-    val speedMps: Double = 0.3,
-    val returnPercent: Double = 20.0,
-    val resumePercent: Double = 90.0,
-    val chargeMinutes: Double = 30.0,
-    val turnDegreesPerSecond: Double = 45.0,
-                     val baseEntryHeadingDegrees: Double?=null, val baseApproachMeters: Double=1.5, val dockingSpeedMps: Double=0.1, val instantCharging: Boolean=false,
-                     /** Battery aimed for on arrival by the dynamic return ([ReturnReserve]). */
-                     val returnReservePercent: Double=ReturnReserve.DEFAULT_PERCENT.toDouble())
-enum class SimPhase(private val labelEn: String, private val labelFr: String) {
-    LEAVING_DOCK("Leaving the base · slow forward", "Sortie de base · marche avant lente"), DEPARTING("Start / resume", "Départ / reprise"),
-    MOWING("Mowing", "Tonte"), RETURNING("Return to base", "Retour à la base"), ALIGNING("Alignment before recharge", "Alignement avant recharge"),
-    DOCKING("Recharge return · reversing", "Retour recharge · marche arrière"), CHARGING("Recharge", "Recharge"),
-    COMPLETE("Mowing finished · at the base", "Tonte terminée · à la base"), BLOCKED("Simulation blocked", "Simulation bloquée");
-
-    /** Display label in the current language. */
-    val label: String get() = tr(labelEn, labelFr)
-}
-data class SimState(val position: Point, val battery: Double, val phase: SimPhase, val edge: Int=0, val offset: Double=0.0,
-                    val covered: Double=0.0, val elapsed: Double=0.0, val cycles: Int=0, val completedReturn: Boolean=false,
-                    val transit: List<Point> = emptyList(), val transitIndex: Int=0, val transitOffset: Double=0.0,
-                    val log: List<String> = emptyList(), val trail: List<Point> = emptyList(), val heading: Double=0.0,
-                    val resumeTransit: List<Point> = emptyList(), val signalSamples: List<SignalSample> = emptyList(), val surveyId: String = "", val surveyStartedAt: Long = 0,
-                    /** End of mowing below the return threshold, without recharge ([FinishPolicy]). */
-                    val finishing: Boolean = false,
-                    /** While charging: points needed to finish from the base ([FinishPolicy]), computed once per recharge. */
-                    val chargeNeed: Double? = null)
-
 /** Deterministic local engine. No link with RobotBle or the commands. */
 class MowingSimulation private constructor(
     val routes: TrajectoryPlanner,
@@ -75,6 +39,8 @@ class MowingSimulation private constructor(
         }
     val edges: List<SimEdge>
     val total: Double
+    /** Sweep pattern: how the passes were arranged to avoid pivots ([SweepJoins]); null otherwise. */
+    val sweepJoins: SweepJoins.Result?
     /** Slowed stretches of the mission ([AdaptiveSpeed]), driven slower here as by the tracking; none when switched off. */
     val speedCaps: List<SpeedCap> by lazy { if (SmartFeatures.adaptiveSpeed) routes.speedZones.caps(edges) else emptyList() }
     private data class Checkpoint(val edge: Int, val departure: List<Point>, val returning: List<Point>)
@@ -89,7 +55,7 @@ class MowingSimulation private constructor(
                 config.baseEntryHeadingDegrees == prepared.config.baseEntryHeadingDegrees &&
                     config.baseApproachMeters == prepared.config.baseApproachMeters,
             ) { tr("Recompute the route after changing the base", "Recalculez le trajet après une modification de la base") }
-            edges=prepared.edges; total=prepared.total
+            edges=prepared.edges; total=prepared.total; sweepJoins=prepared.sweepJoins
             baseApproach=prepared.baseApproach; dockEntryHeading=prepared.dockEntryHeading
             checkpoints=prepared.checkpoints; nextCheckpoint=prepared.nextCheckpoint
             departureShortcuts=prepared.departureShortcuts; returnShortcuts=prepared.returnShortcuts
@@ -98,11 +64,26 @@ class MowingSimulation private constructor(
             // and heading checks; otherwise full search.
             val planned=preview.links.orEmpty().filter { it.size>=2 }.groupBy { it.first() to it.last() }
             fun link(a:Point,b:Point,incoming:Double?,outgoing:Double?):List<Point> =
-                planned[a to b]?.firstOrNull { path ->
+                // Sweep: a rolling link first, pivots in place only when none fits ([RollingLink]).
+                (if (preview.rollingLinks && incoming != null && outgoing != null) {
+                    RollingLink.between(a, incoming, b, outgoing) { path -> routes.pathSafe(path, incoming, outgoing) }
+                } else {
+                    null
+                }) ?: planned[a to b]?.firstOrNull { path ->
                     routes.pathSafe(path,incoming,outgoing)
                 } ?: routes.between(a,b,incoming,outgoing)
+            val cutting = preview.cuttingPaths.filter { it.size >= 2 }
+            // Sweep: passes entered later, reversed or left out rather than joined by a pivot ([SweepJoins]).
+            val sweep = if (preview.rollingLinks && !preview.mode.isSurvey) {
+                SweepJoins.arrange(cutting) { a, incoming, b, outgoing ->
+                    RollingLink.between(a, incoming, b, outgoing) { path -> routes.pathSafe(path, incoming, outgoing) } != null
+                }
+            } else {
+                null
+            }
+            sweepJoins = sweep
             val mission=requireNotNull(RoutePlanning.assemble(
-                preview.cuttingPaths.filter { it.size>=2 },::link,
+                sweep?.paths ?: cutting,::link,
                 progress={ index,total -> onPreparationProgress(tr("Checking the links · $index/$total", "Vérification des liaisons · $index/$total")) })) {
                 tr("First create a preview with non-degenerate passes", "Créez d'abord un aperçu avec des passes non dégénérées")
             }
@@ -114,8 +95,9 @@ class MowingSimulation private constructor(
             val legHeights=if(preview.pathHeights.isEmpty()) List(mission.size) { null } else {
                 val cuttingIndex=mission.runningFold(-1) { k,leg -> if(leg.cutting) k+1 else k }.drop(1)
                 mission.indices.map { index ->
-                    val path=if(mission[index].cutting) cuttingIndex[index] else cuttingIndex[index]+1
-                    preview.pathHeights.getOrNull(path.coerceAtMost(preview.pathHeights.lastIndex))
+                    val path = if (mission[index].cutting) cuttingIndex[index] else cuttingIndex[index] + 1
+                    val plannedIndex = sweep?.indices?.getOrNull(path) ?: path
+                    preview.pathHeights.getOrNull(plannedIndex.coerceAtMost(preview.pathHeights.lastIndex))
                 }
             }
             val all=mission.flatMapIndexed { index,leg -> leg.path.zipWithNext().mapNotNull { (a,b) ->

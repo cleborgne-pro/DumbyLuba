@@ -210,7 +210,15 @@ firmware 0.3.0, without the overheating stop (no temperature on the board, see [
   connection drops anyway during this cycle, mowing resumes on its own once the robot is charging and the gateway is
   back ([resume](mowing-resume.md#automatic-resume-after-losing-the-gateway-during-recharging)).
 - **Failing Bluetooth link** during tracking: the gateway stops the robot and names the cause, "BLE interrupted:"
-  connection closed, write rejected (code), write unconfirmed for N s, or queue full.
+  connection closed, write rejected (code), write unconfirmed for N s, or queue full. For a congested queue or an
+  unconfirmed write with the robot stop confirmed (`LinkStall`), the pilot pauses 5 s for the queue to drain and resumes
+  from the robot's real position (up to 8 times per mission); closed links and refused writes still stop the mission.
+  An upload cut by Wi-Fi fails immediately on reconnection (`UploadCut`) and is resent (up to 3 times).
+- **Wi-Fi roaming and gateway log**: the Android gateway reopens its listener and mDNS announcement after a Wi-Fi
+  network change or repeated accept failures (`GatewayRelisten`), keeps its Wi-Fi and multicast locks held while
+  running, probes the router every 10 s and writes a capped `gateway-log.jsonl` (without collecting BSSID or asking for
+  background location). Pilot pings carry the pilot's wall clock (`PilotClock`, clamped to ±10 min and reset on
+  disconnect) so gateway-built robot commands stay aligned with the pilot's time.
 - **Gateway fallen off the robot** (1.3.0): during tracking, the gateway reads its Bluetooth signal to the robot every
   second. Lying on the robot it is strong and steady; fallen on the lawn, it fades as the robot drives away. When the
   signal drops 15 dB below its usual level for 3 readings in a row while the robot is at least 1.5 m from where the

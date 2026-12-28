@@ -4,7 +4,6 @@ import fr.luba.poc.diagnostics.MapNavFollower
 import fr.luba.poc.diagnostics.MapNavPlan
 import fr.luba.poc.diagnostics.TestResult
 import fr.luba.poc.i18n.tr
-import fr.luba.poc.map.CoveragePlanner
 import fr.luba.poc.map.Geometry
 import fr.luba.poc.map.MapShape
 import fr.luba.poc.map.Point
@@ -118,8 +117,8 @@ object BorderFrontal {
         require(outerOffsetM.isFinite() && outerOffsetM >= 0) { tr("Invalid margin", "Marge invalide") }
         val loop = RecordedBoundary.centerInsetM(robot) + outerOffsetM
         return when (kind) {
-            BorderKind.OUTER -> loop + CoveragePlanner.ZIGZAG_LOOP_INSET_M
-            BorderKind.NO_GO -> max(loop + Geometry.CUT_WIDTH_M / 4, robot.turnClearanceM + outerOffsetM + 0.01)
+            BorderKind.OUTER -> loop + robot.cutWidthM / 2
+            BorderKind.NO_GO -> max(loop + robot.cutWidthM / 4, robot.turnClearanceM + outerOffsetM + 0.01)
         }
     }
 

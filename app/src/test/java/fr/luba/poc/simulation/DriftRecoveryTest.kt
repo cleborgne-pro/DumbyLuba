@@ -175,4 +175,17 @@ class DriftRecoveryTest {
             DriftRecovery.plan(routes, routes, edges, null, 8, corner, 0.0, listOf(Point(0.45, 3.0), corner), afterContact = true)
         }
     }
+
+    @Test fun casterRobotBacksOffBeforeTurningEvenWhenInside() {
+        val position = Point(6.0, 1.32)
+        val trail = listOf(Point(4.0, 1.32), Point(5.0, 1.32), position)
+        assertNull(DriftRecovery.plan(routes, routes, edges, null, 0, position, 0.0, trail).backOff)
+        val plan = DriftRecovery.plan(routes, routes, edges, null, 0, position, 0.0, trail, backOffFirst = true)
+        val back = requireNotNull(plan.backOff) { "back-off expected" }
+        assertTrue(position.distance(back) >= DriftRecovery.CASTER_BACK_OFF_M - 1e-9)
+        assertEquals(1.32, back.y, 1e-9)
+        assertTrue("straight back, heading kept", back.x < position.x)
+        assertEquals(back, plan.edges.first().a)
+        assertNull(DriftRecovery.plan(routes, routes, edges, null, 0, position, 0.0, emptyList(), backOffFirst = true).backOff)
+    }
 }

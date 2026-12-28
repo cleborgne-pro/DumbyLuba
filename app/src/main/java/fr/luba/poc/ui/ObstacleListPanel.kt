@@ -69,7 +69,7 @@ private fun ObstacleListBench(robot: RobotBle, state: RobotUi, openSimulation: (
     var incidentFor by remember { mutableStateOf<LocalObstacle?>(null) }
     SettingsGroup(title = tr("Map", "Carte")) {
         ObstacleMap(state, state.obstacles)
-        val clearance = Format.num(RobotEnvelope.LUBA2.turnClearanceM, 2)
+        val clearance = Format.num(state.robotProfile.envelope.turnClearanceM, 2)
         InfoNote(
             tr(
                 "Avoided by all local routes at radius + margin + robot turning ($clearance m).",
@@ -106,7 +106,9 @@ private fun ObstacleListBench(robot: RobotBle, state: RobotUi, openSimulation: (
         ),
     )
     deleting?.let { obstacle -> DeleteObstacleDialog(robot, state, obstacle) { deleting = null } }
-    editing?.let { obstacle -> ObstacleEditor(obstacle, onDismiss = { editing = null }) { robot.saveObstacle(it); editing = null } }
+    editing?.let { obstacle ->
+        ObstacleEditor(obstacle, state.robotProfile.envelope, onDismiss = { editing = null }) { robot.saveObstacle(it); editing = null }
+    }
     incidentFor?.let { obstacle -> IncidentDialog(robot, state, obstacle) { incidentFor = null } }
 }
 
@@ -212,7 +214,12 @@ private fun IncidentDialog(robot: RobotBle, state: RobotUi, obstacle: LocalObsta
 }
 
 @Composable
-private fun ObstacleEditor(obstacle: LocalObstacle, onDismiss: () -> Unit, onSave: (LocalObstacle) -> Unit) {
+private fun ObstacleEditor(
+    obstacle: LocalObstacle,
+    robot: RobotEnvelope,
+    onDismiss: () -> Unit,
+    onSave: (LocalObstacle) -> Unit,
+) {
     var dx by remember(obstacle) { mutableFloatStateOf(0f) }
     var dy by remember(obstacle) { mutableFloatStateOf(0f) }
     var radius by remember(obstacle) { mutableFloatStateOf(obstacle.radiusM.toFloat()) }
@@ -225,7 +232,7 @@ private fun ObstacleEditor(obstacle: LocalObstacle, onDismiss: () -> Unit, onSav
         KeyValueRow(tr("New position", "Nouvelle position"), "${Format.num(obstacle.x + dx, 2)} / ${Format.num(obstacle.y + dy, 2)} m")
         SliderRow(tr("Obstacle radius", "Rayon de l'obstacle"), radius, { radius = it }, 0.05f..2f, valueLabel = "${Format.num(radius.toDouble(), 2)} m", steps = 38)
         SliderRow(tr("Safety margin", "Marge de sécurité"), margin, { margin = it }, 0f..2f, valueLabel = "${Format.num(margin.toDouble(), 2)} m", steps = 39)
-        val avoided = Format.num(radius.toDouble() + margin.toDouble() + RobotEnvelope.LUBA2.turnClearanceM, 2)
+        val avoided = Format.num(radius.toDouble() + margin.toDouble() + robot.turnClearanceM, 2)
         KeyValueRow(tr("Avoided area", "Zone évitée"), tr("$avoided m around", "$avoided m autour"))
     }, footer = {
         PrimaryPillButton(tr("Save", "Enregistrer"), {

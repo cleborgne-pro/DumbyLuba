@@ -387,5 +387,12 @@ object SmartResume {
         val text = reason ?: return false
         return BLOCKAGE_PREFIXES.any { text.startsWith(it) }
     }
-    private val BLOCKAGE_PREFIXES = listOf("Presumed blockage", "Blocage présumé", "No progress for", "Absence de progression")
+    private val BLOCKAGE_PREFIXES = listOf(
+        "Presumed blockage",
+        "Blocage présumé",
+        "No progress for",
+        "Absence de progression",
+        "Turn blocked",
+        "Rotation bloquée",
+    )
 }

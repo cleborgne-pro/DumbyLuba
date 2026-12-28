@@ -84,7 +84,8 @@ internal class DockExitRunner(private val host: RobotBle) {
             }
             return DockExitResult(true, null)
         }
-        val exit=DockExit(base, approach)
+        val profile = host.state.value.robotProfile
+        val exit = DockExit(base, approach, TrackingTolerance.dockExitLateralM(profile))
         val motionProgress=MotionProgressGuard()
         var overlapLogged=false
         while (true) {
@@ -115,7 +116,7 @@ internal class DockExitRunner(private val host: RobotBle) {
             check(
                 obstacles().none { obstacle ->
                     Geometry.distance(Point(obstacle.x, obstacle.y), position, next.position) <
-                        obstacle.exclusionRadiusM + RobotEnvelope.LUBA2.turnClearanceM
+                        obstacle.exclusionRadiusM + profile.envelope.turnClearanceM
                 },
             ) { tr("Obstacle on the station exit", "Obstacle sur la sortie de station") }
             host.send(commands.movement(step.linear,0),stopLabel)

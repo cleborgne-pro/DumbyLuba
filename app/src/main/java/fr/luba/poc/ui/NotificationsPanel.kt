@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +51,7 @@ import fr.luba.poc.alerts.AlertEntry
 import fr.luba.poc.alerts.AlertJournal
 import fr.luba.poc.alerts.AlertKind
 import fr.luba.poc.alerts.NotificationUi
+import fr.luba.poc.alerts.OutageAlertSettings
 import fr.luba.poc.alerts.Severity
 import fr.luba.poc.alerts.label
 import fr.luba.poc.i18n.I18n
@@ -63,6 +65,7 @@ import fr.luba.poc.ui.components.SecondaryPillButton
 import fr.luba.poc.ui.components.SettingsGroup
 import fr.luba.poc.ui.components.StatusNote
 import fr.luba.poc.ui.components.TextAction
+import fr.luba.poc.ui.components.ToggleRow
 import fr.luba.poc.ui.theme.Dimens
 import fr.luba.poc.ui.theme.MammotionColors
 import java.text.SimpleDateFormat
@@ -211,6 +214,19 @@ private fun NotificationSettings(alerts: NotificationUi, onTest: (Severity) -> U
                 value = when (alerts.channels[level]) { true -> tr("On", "Activé"); false -> tr("Off", "Coupé"); null -> null },
                 onClick = { onChannelSettings(level) })
         }
+    }
+    SettingsGroup(title = tr("Outages", "Coupures")) {
+        val context = LocalContext.current
+        var outages by remember { mutableStateOf(OutageAlertSettings.enabled(context)) }
+        ToggleRow(
+            tr("Notify prolonged outages", "Notifier les coupures prolongées"),
+            outages,
+            { outages = it; OutageAlertSettings.set(context, it) },
+            subtitle = tr(
+                "Bluetooth, gateway, robot offline, RTK. Removed by themselves once the link or the FIX is back.",
+                "Bluetooth, passerelle, robot hors ligne, RTK. Retirées d'elles-mêmes au retour de la liaison ou du FIX.",
+            ),
+        )
     }
     SettingsGroup(title = tr("Test reception (no movement)", "Tester la réception (sans mouvement)")) {
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {

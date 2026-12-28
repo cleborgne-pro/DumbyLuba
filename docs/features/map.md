@@ -104,7 +104,8 @@ receiver only, at most 40 per reading), and the counts per kind in `map_hash_lis
     or gateway, local mode included), turns green once the robot reports it on, and reads the state when the map opens.
     Always enabled on models with a headlamp (Yuka family, or any robot that has already answered a headlamp read; taps
     without a robot link report "Headlamp: robot not connected"), enabled once the link is ready on other models, off
-    on the demo map. Only the manual on/off switch is allowed by the read-only policy; headlamp writes share the
+    on the demo map. Only the manual on/off switch (with brightness up to 255, sent when turning on so models that stay
+    dim while ready light fully) is allowed by the read-only policy; headlamp writes share the
     gateway keep-alive timeout and never stop a mission.
   - always visible: the bottom panels (protection alert, layer bar, mowing resume, zone selection, action bar…)
     keep the full width below the bar; a panel that rises up to it is narrowed to its left, never covering its
@@ -408,7 +409,12 @@ is not cut automatically (disable or edit the DumbyLuba zone).
 - Robot silhouette centered on its **center of rotation**: the LUBA 2 publishes a point 8 cm behind that center.
   Drawn on that point (before 0.48.1), it turned during a pivot around a point in front of it, with the rear
   appearing to skid. A pivot on the spot is now motionless, on the full-screen map as on the reduced maps; the trail
-  followed live by the gateway uses the same center.
+  followed live by the gateway uses the same center. While charging within 40 cm of a base whose entry axis is known,
+  the silhouette is drawn along the exit axis (`DockedHeading`) so models publishing a stored dock pose still line up
+  with their station.
+- Part of the route preview: when a partial mowing range is set, the skipped cutting is drawn greyed and dashed with
+  **Start X %** and **Stop Y %** markers in the dynamic map layer (`MapDynamicLayer`), leaving the cached static layer
+  untouched.
 - During a [simulation](simulation.md), the real robot stays visible next to the simulated silhouette, and the
   bottom bar shows the simulation progress.
 

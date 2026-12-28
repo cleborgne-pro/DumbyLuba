@@ -196,7 +196,10 @@ internal class RecoveryActions(private val host: RobotBle) {
                     .filter { it.isNotEmpty() && it.last().distance(here) <= 0.5 }.minByOrNull { it.last().distance(here) }
                 // Beyond the mapped zones, the trace driven there is the only known ground ([RoutePlanning.backOffPhysical]).
                 val physical = withContext(Dispatchers.Default) {
-                    RoutePlanning.backOffPhysical(state.value.robotMap, obstacles, here, recorded ?: emptyList()) }
+                    RoutePlanning.backOffPhysical(
+                        state.value.robotMap, obstacles, here, recorded ?: emptyList(), envelope = state.value.robotProfile.envelope,
+                    )
+                }
                 // No trace (app restarted): straight line behind the robot, checked against the map like the trace.
                 val rad = Math.toRadians(heading)
                 val trail = recorded ?: listOf(Point(here.x - 0.6 * cos(rad), here.y - 0.6 * sin(rad)), here)
@@ -328,8 +331,11 @@ internal class RecoveryActions(private val host: RobotBle) {
                 val heading = requireNotNull(t.heading)
                 val obstacles = state.value.planningObstacles
                 val (physical, planned) = withContext(Dispatchers.Default) {
-                    RoutePlanning.physical(state.value.robotMap, obstacles,
-                        recordedBoundary = !engine.map.source.contains("DÉMONSTRATION", true)) to
+                    RoutePlanning.physical(
+                        state.value.robotMap, obstacles,
+                        recordedBoundary = !engine.map.source.contains("DÉMONSTRATION", true),
+                        robot = state.value.robotProfile.envelope,
+                    ) to
                         (checkpoint?.let { ResumeBackOff.plannedBefore(engine.edges, it.edge, it.point) } ?: emptyList())
                 }
                 val (guide, trail) = ResumeBackOff.guide(here, heading, state.value.robotRoute.trail, planned)

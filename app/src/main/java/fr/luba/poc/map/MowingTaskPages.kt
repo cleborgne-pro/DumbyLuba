@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,12 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.history.MowingText
 import fr.luba.poc.i18n.tr
-import fr.luba.poc.mowing.WorkWindow
-import fr.luba.poc.mowing.WorkWindowSetting
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.planning.*
 import fr.luba.poc.protocol.CutHeightRange
@@ -119,7 +115,12 @@ internal fun MowingTaskPages(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
                         ChoiceTile(Icons.Rounded.Waves, "Zamboni", form.mode == CoverageMode.ZAMBONI, { form.mode = CoverageMode.ZAMBONI }, Modifier.weight(1f))
                         ChoiceTile(Icons.Rounded.TrackChanges, tr("Spiral", "Spirale"), form.mode == CoverageMode.SPIRAL, { form.mode = CoverageMode.SPIRAL }, Modifier.weight(1f))
-                        Spacer(Modifier.weight(1f))
+                        // Sweep: its turns use the band of the outer loops, so at least 8 when it is chosen (still adjustable).
+                        ChoiceTile(Icons.Rounded.Gesture, tr("Sweep", "Balayage"), form.mode == CoverageMode.SWEEP, {
+                            form.mode = CoverageMode.SWEEP
+                            form.borders = true
+                            if (form.borderPasses < SWEEP_LOOPS) form.borderPasses = SWEEP_LOOPS
+                        }, Modifier.weight(1f))
                     }
                 }
                 RouteModeOptions(form)
@@ -144,7 +145,11 @@ internal fun MowingTaskPages(
                         valueLabel = "${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
                 }
             }
-            if (!form.mode.isSurvey) MowingSettingsGroups(form, sheets, planningMap, selected, passHeights, cuttingHeight, cutHeights)
+            if (!form.mode.isSurvey) {
+                MowingSettingsGroups(
+                    form, sheets, planningMap, selected, passHeights, cuttingHeight, cutHeights, state.robotProfile.fixedCutHeight,
+                )
+            }
             if (prep.error.isNotBlank()) StatusNote(prep.error, tone = NoteTone.DANGER)
         }
         else -> MowingPreviewPage(
@@ -219,6 +224,8 @@ private fun MowingPreviewPage(
                     "Départ : touchez un point d'une zone choisie, hors zone interdite",
                 ) else { start.startOverride = StartOverride.Chosen(p); onCompute() }
             } else null,
+            range = form.range().takeUnless { form.mode.isSurvey },
+            sweepJoins = if (prepared) prep.sweepJoins else null,
         )
         StartPointGroup(
             planningMap, start.previewStart, selected.firstOrNull(), zoneStarts.starts, sheets.pickingStart,
@@ -251,14 +258,41 @@ private fun MowingPreviewDetails(
                 CoverageMode.OPTIMIZED -> tr("Optimized", "Optimisé")
                 CoverageMode.ZAMBONI -> tr("Zamboni (experimental)", "Zamboni (expérimental)")
                 CoverageMode.SPIRAL -> spiralSummary(form.spiralDirection)
+                CoverageMode.SWEEP -> tr("Sweep", "Balayage")
                 else -> "Zigzag"
             }
-            val heightLabel = preview?.cutHeights?.takeIf { it.size > 1 }?.let { "${it.size} passes " + CutPasses.label(it) } ?: "$cuttingHeight mm"
-            "$modeLabel · $heightLabel · ${(form.spacing * 100).roundToInt()} cm · ${Format.num(form.mowingSpeed.toDouble(), 2)} m/s"
+            val heightLabel = if (state.robotProfile.fixedCutHeight) {
+                ""
+            } else {
+                " · " + (preview?.cutHeights?.takeIf { it.size > 1 }?.let { "${it.size} passes " + CutPasses.label(it) } ?: "$cuttingHeight mm")
+            }
+            "$modeLabel$heightLabel · ${(form.spacing * 100).roundToInt()} cm · ${Format.num(form.mowingSpeed.toDouble(), 2)} m/s"
         }
         KeyValueRow(tr("Settings", "Réglages"), settingsSummary)
         preview?.let { p -> directionLine(planningMap, p, form.spacing.toDouble())?.let { KeyValueRow(tr("Direction", "Direction"), it) } }
         preview?.let { p -> zoneModeWarnings(planningMap, p).forEach { StatusNote(it, tone = NoteTone.WARNING) } }
+        if (form.mode == CoverageMode.SWEEP) {
+            val joins = prep.sweepJoins
+            preview?.let { p ->
+                val value = if (joins != null) {
+                    tr("${PivotCount.of(p)} · ${joins.pivotLinks} fallback links", "${PivotCount.of(p)} · ${joins.pivotLinks} raccords avec pivot")
+                } else {
+                    tr("${PivotCount.of(p)} · ${p.runs.size} runs", "${PivotCount.of(p)} · ${p.runs.size} parcours")
+                }
+                KeyValueRow(tr("Pivots in place", "Pivots sur place"), value)
+            }
+            if (joins != null && (joins.skippedM > 0.05 || joins.shortenedM > 0.05)) {
+                StatusNote(
+                    tr(
+                        "Sweep left ${Format.num(joins.skippedM, 1)} m skipped and ${Format.num(joins.shortenedM, 1)} m shortened " +
+                            "to avoid pivots (greyed on the map).",
+                        "Balayage : ${Format.num(joins.skippedM, 1)} m sautés et ${Format.num(joins.shortenedM, 1)} m raccourcis " +
+                            "pour éviter les pivots (grisés sur la carte).",
+                    ),
+                    tone = NoteTone.WARNING,
+                )
+            }
+        }
         if (prep.estimateError.isNotBlank()) InfoNote(prep.estimateError)
     }
     if (!form.mode.isSurvey) MowingRainWarning(prep.estimate?.totalSeconds)
@@ -313,7 +347,7 @@ private fun MowingLiveContent(state: RobotUi, onTrajectorySpeed: (Int) -> Unit) 
     val colors = MammotionColors
     if (state.robotRoute.running) {
         SettingsGroup(title = tr("Progress", "Avancement")) {
-            val live = MowingLiveStats.of(state.telemetry, state.robotRoute)
+            val live = MowingLiveStats.of(state.telemetry, state.robotRoute, fixedHeight = state.robotProfile.fixedCutHeight)
             Text(state.robotRoute.status, style = MaterialTheme.typography.titleMedium)
             live.fraction?.let { done ->
                 Text(live.progress.orEmpty(), style = MaterialTheme.typography.headlineSmall, color = colors.GreenDeep)
@@ -326,7 +360,9 @@ private fun MowingLiveContent(state: RobotUi, onTrajectorySpeed: (Int) -> Unit) 
             live.height?.let { KeyValueRow(tr("Reported height", "Hauteur rapportée"), it.removePrefix(tr("Height ", "Hauteur "))) }
         }
         SettingsGroup(title = tr("Settings", "Réglages")) {
-            KeyValueRow(tr("Cutting height", "Hauteur de coupe"), CutPasses.progress(state.robotRoute.cutHeights, state.robotRoute.heightMm))
+            if (!state.robotProfile.fixedCutHeight) {
+                KeyValueRow(tr("Cutting height", "Hauteur de coupe"), CutPasses.progress(state.robotRoute.cutHeights, state.robotRoute.heightMm))
+            }
             KeyValueRow(
                 tr("Recharge", "Recharge"),
                 tr(
@@ -356,40 +392,52 @@ private fun MowingLiveContent(state: RobotUi, onTrajectorySpeed: (Int) -> Unit) 
 
 /** Mowing settings of the task (direction, height passes, borders, speed, recharge…), hidden for a survey route. */
 @Composable
-private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planningMap: RobotMap, selected: Set<Long>,
-    passHeights: List<Int>, cuttingHeight: Int, cutHeights: CutHeightRange) {
+private fun MowingSettingsGroups(
+    form: MowingTaskForm,
+    sheets: MapSheets,
+    planningMap: RobotMap,
+    selected: Set<Long>,
+    passHeights: List<Int>,
+    cuttingHeight: Int,
+    cutHeights: CutHeightRange,
+    fixedHeight: Boolean,
+) {
     val colors = MammotionColors
     OrientationGroup(form, planningMap, selected)
     SettingsGroup(title = tr("Mowing", "Tonte")) {
-        SliderRow(tr("Cutting height", "Hauteur de coupe"), cuttingHeight.toFloat(), { form.mowingHeight = it }, cutHeights.floatRange(),
-            valueLabel = "$cuttingHeight mm", steps = cutHeights.sliderSteps)
-        // Tall grass: several passes lower and lower, the last one at the cutting height.
-        val maxPasses = CutPasses.maxPasses(cuttingHeight, cutHeights)
-        SliderRow(tr("Cutting passes", "Passes de hauteur"), passHeights.size.toFloat(), { form.heightPasses = it.roundToInt() }, 1f..CutPasses.MAX_PASSES.toFloat(),
-            valueLabel = if (passHeights.size == 1) tr("1 pass", "1 passe") else "${passHeights.size} passes", steps = CutPasses.MAX_PASSES - 2,
-            enabled = maxPasses > 1)
-        if (passHeights.size > 1) {
-            val firstRange = CutPasses.firstRange(cuttingHeight, passHeights.size, cutHeights)
-            if (firstRange.first < firstRange.last)
-                SliderRow(tr("First pass height", "Hauteur de la première passe"), passHeights.first().toFloat(), { form.firstPassHeight = it.roundToInt().toFloat() },
-                    firstRange.first.toFloat()..firstRange.last.toFloat(), valueLabel = "${passHeights.first()} mm",
-                    steps = firstRange.last - firstRange.first - 1)
-            InfoNote(tr("Tall grass: ${CutPasses.label(passHeights)}. Every other pass is driven in reverse; " +
-                "duration multiplied by ${passHeights.size}.",
-                "Herbe haute : ${CutPasses.label(passHeights)}. Une passe sur deux est parcourue en sens inverse ; " +
-                "durée multipliée par ${passHeights.size}."))
-        } else if (maxPasses == 1 && form.heightPasses > 1)
-            InfoNote(
-                tr(
-                    "Cutting height too high for several passes (at least 5 mm apart, ${cutHeights.maxMm} mm at most).",
-                    "Hauteur de coupe trop haute pour plusieurs passes (5 mm d'écart au moins, ${cutHeights.maxMm} mm au plus).",
-                ),
-            )
+        // Yuka mini: deck height set by hand with a knob, nothing to set or show here.
+        if (!fixedHeight) {
+            SliderRow(tr("Cutting height", "Hauteur de coupe"), cuttingHeight.toFloat(), { form.mowingHeight = it }, cutHeights.floatRange(),
+                valueLabel = "$cuttingHeight mm", steps = cutHeights.sliderSteps)
+            // Tall grass: several passes lower and lower, the last one at the cutting height.
+            val maxPasses = CutPasses.maxPasses(cuttingHeight, cutHeights)
+            SliderRow(tr("Cutting passes", "Passes de hauteur"), passHeights.size.toFloat(), { form.heightPasses = it.roundToInt() }, 1f..CutPasses.MAX_PASSES.toFloat(),
+                valueLabel = if (passHeights.size == 1) tr("1 pass", "1 passe") else "${passHeights.size} passes", steps = CutPasses.MAX_PASSES - 2,
+                enabled = maxPasses > 1)
+            if (passHeights.size > 1) {
+                val firstRange = CutPasses.firstRange(cuttingHeight, passHeights.size, cutHeights)
+                if (firstRange.first < firstRange.last)
+                    SliderRow(tr("First pass height", "Hauteur de la première passe"), passHeights.first().toFloat(), { form.firstPassHeight = it.roundToInt().toFloat() },
+                        firstRange.first.toFloat()..firstRange.last.toFloat(), valueLabel = "${passHeights.first()} mm",
+                        steps = firstRange.last - firstRange.first - 1)
+                InfoNote(tr("Tall grass: ${CutPasses.label(passHeights)}. Every other pass is driven in reverse; " +
+                    "duration multiplied by ${passHeights.size}.",
+                    "Herbe haute : ${CutPasses.label(passHeights)}. Une passe sur deux est parcourue en sens inverse ; " +
+                    "durée multipliée par ${passHeights.size}."))
+            } else if (maxPasses == 1 && form.heightPasses > 1)
+                InfoNote(
+                    tr(
+                        "Cutting height too high for several passes (at least 5 mm apart, ${cutHeights.maxMm} mm at most).",
+                        "Hauteur de coupe trop haute pour plusieurs passes (5 mm d'écart au moins, ${cutHeights.maxMm} mm au plus).",
+                    ),
+                )
+        }
         SliderRow(tr("Task speed", "Vitesse de la tâche"), form.mowingSpeed, { form.mowingSpeed = it }, 0.2f..0.6f,
             valueLabel = "${Format.num(form.mowingSpeed.toDouble(), 2)} m/s")
         // Perimeter offset (5 cm to 1 m) with the height and the speed; settings kept.
         OuterOffsetSetting.Slider(form.borderPasses > 0)
     }
+    RouteRangeGroup(form)
     WorkWindowGroup()
     SmartFeaturesGroup()
     SettingsGroup {
@@ -406,8 +454,14 @@ private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planni
         if (sheets.advancedOpen) {
             SliderRow(tr("Pass spacing", "Espacement des passes"), form.spacing, { form.spacing = (it * 100).roundToInt() / 100f }, 0.05f..0.35f,
                 valueLabel = "${(form.spacing * 100).roundToInt()} cm", steps = 29)
-            SliderRow(tr("Perimeter loops", "Tours du périmètre"), form.borderPasses.toFloat(), { form.borderPasses = it.roundToInt() }, 0f..4f,
-                valueLabel = "${form.borderPasses}", steps = 3)
+            SliderRow(
+                tr("Perimeter loops", "Tours du périmètre"),
+                form.borderPasses.toFloat(),
+                { form.borderPasses = it.roundToInt() },
+                0f..MowingTaskSettings.MAX_PASSES.toFloat(),
+                valueLabel = "${form.borderPasses}",
+                steps = MowingTaskSettings.MAX_PASSES - 1,
+            )
             SliderRow(tr("Loops around no-go zones", "Tours autour des zones interdites"), form.noGoPasses.toFloat(), { form.noGoPasses = it.roundToInt() }, 0f..4f,
                 valueLabel = "${form.noGoPasses}", steps = 3)
             ToggleRow(tr("Perimeter first", "Périmètre d'abord"), form.bordersFirst, { form.bordersFirst = it },
@@ -417,9 +471,20 @@ private fun MowingSettingsGroups(form: MowingTaskForm, sheets: MapSheets, planni
             // rings). The saved choice is kept for the other modes.
             val zamboni = form.mode == CoverageMode.ZAMBONI
             val spiral = form.mode == CoverageMode.SPIRAL
-            ToggleRow(TurnStyle.LAWN.label, zamboni || !spiral && form.turnStyle == TurnStyle.LAWN, { form.turnStyle = if (it) TurnStyle.LAWN else TurnStyle.FAST },
-                subtitle = if (zamboni) zamboniLawnNote() else if (spiral) spiralLawnNote() else if (form.turnStyle == TurnStyle.LAWN) TurnStyle.LAWN.hint else TurnStyle.FAST.hint,
-                enabled = !form.mode.isSurvey && !zamboni && !spiral)
+            val sweep = form.mode == CoverageMode.SWEEP
+            ToggleRow(
+                TurnStyle.LAWN.label,
+                zamboni || sweep || !spiral && form.turnStyle == TurnStyle.LAWN,
+                { form.turnStyle = if (it) TurnStyle.LAWN else TurnStyle.FAST },
+                subtitle = when {
+                    zamboni -> zamboniLawnNote()
+                    spiral -> spiralLawnNote()
+                    sweep -> tr("Always on with Sweep.", "Toujours actif avec Balayage.")
+                    form.turnStyle == TurnStyle.LAWN -> TurnStyle.LAWN.hint
+                    else -> TurnStyle.FAST.hint
+                },
+                enabled = !form.mode.isSurvey && !zamboni && !spiral && !sweep,
+            )
             ToggleRow(tr("No-go zones on the way", "Zones interdites au passage"), form.nearbyNoGo, { form.nearbyNoGo = it },
                 subtitle = if (form.nearbyNoGo) tr(
                     "Their loop is done when the route passes nearby, then mowing resumes.",
@@ -460,87 +525,8 @@ private fun OrientationGroup(form: MowingTaskForm, map: RobotMap, selected: Set<
     }
 }
 
-/** Note of the Zamboni mode: what it does, and that its rolling U-turns are not validated on the robot yet. */
-internal fun zamboniNote(): String = tr(
-    "Experimental. Passes taken a few rows apart with rolling U-turns, while the mowed part advances as one block: " +
-        "a stop leaves no isolated stripe. Relies on 0.35 m turns not yet validated on the robot.",
-    "Expérimental. Passes prises à quelques rangs d'écart avec des demi-tours en roulant, la partie tondue avançant d'un seul bloc : " +
-        "un arrêt ne laisse pas de bande isolée. Repose sur des virages de 0,35 m pas encore validés sur le robot.",
-)
-
-/** Options and note of the chosen mowing mode: Optimized note, Zamboni blocks, Spiral direction (kept while another mode
- * is chosen). */
-@Composable
-private fun RouteModeOptions(form: MowingTaskForm) {
-    if (form.mode == CoverageMode.OPTIMIZED) InfoNote(
-        tr(
-            "Zigzag fitted to the shape: each part takes the direction needing the fewest U-turns.",
-            "Zigzag adapté à la forme : chaque partie prend la direction qui demande le moins de demi-tours.",
-        ),
-    )
-    if (form.mode == CoverageMode.ZAMBONI) {
-        InfoNote(zamboniNote())
-        // Blocks ordered in Zamboni, kept while another mode is chosen.
-        Column(verticalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-            Text(tr("Zamboni blocks", "Blocs en Zamboni"), style = MaterialTheme.typography.bodyLarge)
-            Segmented(ZamboniBlocks.entries.map { it to it.label }, form.zamboniBlocks, { form.zamboniBlocks = it })
-        }
-        InfoNote(zamboniBlocksNote(form.zamboniBlocks, form.spacing.toDouble()))
-    }
-    if (form.mode == CoverageMode.SPIRAL) {
-        // Direction of the spiral, kept while another mode is chosen.
-        Column(verticalArrangement = Arrangement.spacedBy(Dimens.Sm)) {
-            Text(tr("Spiral direction", "Sens de la spirale"), style = MaterialTheme.typography.bodyLarge)
-            Segmented(SpiralDirection.entries.map { it to it.label }, form.spiralDirection, { form.spiralDirection = it })
-        }
-        InfoNote(spiralNote(form.spiralDirection))
-    }
-}
-
-/** Note of the Zamboni blocks setting: the fewest passes (and width) of a block ordered in Zamboni at this [spacing]. */
-internal fun zamboniBlocksNote(blocks: ZamboniBlocks, spacing: Double): String {
-    val passes = blocks.minPasses(TurnOrder.step(spacing.coerceAtLeast(0.05), TurnOptimizer.FOLLOW_RADIUS_M))
-    val width = Format.num(passes * spacing, 2)
-    return tr(
-        "Uneven borders and no-go zones cut the zone into blocks: blocks of at least $passes passes ($width m) are mowed in Zamboni, " +
-            "smaller ones in zigzag. Smaller blocks follow the uneven borders, with more short runs.",
-        "Les bordures irrégulières et les zones interdites découpent la zone en blocs : les blocs d'au moins $passes passes ($width m) " +
-            "sont tondus en Zamboni, les plus petits en zigzag. Des blocs plus petits suivent les bordures irrégulières, avec plus de courtes séries.",
-    )
-}
-
-/** Note of the Spiral mode in its [direction]: what it does, its zigzag parts and fallback, and that its turns are not
- * validated on the robot yet. */
-internal fun spiralNote(direction: SpiralDirection = SpiralDirection.FROM_EDGE): String = if (direction == SpiralDirection.FROM_CENTRE) tr(
-    "Experimental. Passes parallel to the boundary, joined into a spiral driven from the centre out to the boundary without U-turns; " +
-        "the centre is mowed in zigzag first, the tight corners in zigzag too, the border laps last. " +
-        "A zone where the spiral would mow less is mowed in zigzag (shown in the preview). Relies on 0.35 m turns not yet validated on the robot.",
-    "Expérimental. Passes parallèles au contour, reliées en spirale parcourue du centre vers le contour sans demi-tour ; " +
-        "le centre est d'abord tondu en zigzag, les coins serrés aussi, les tours de bordure en dernier. " +
-        "Une zone où la spirale tondrait moins est tondue en zigzag (signalé dans l'aperçu). Repose sur des virages de 0,35 m pas encore validés sur le robot.",
-) else tr(
-    "Experimental. Passes parallel to the boundary, joined into an inward spiral without U-turns; " +
-        "the centre and the tight corners are finished in zigzag. " +
-        "A zone where the spiral would mow less is mowed in zigzag (shown in the preview). Relies on 0.35 m turns not yet validated on the robot.",
-    "Expérimental. Passes parallèles au contour, reliées en spirale vers l'intérieur sans demi-tour ; " +
-        "le centre et les coins serrés sont finis en zigzag. " +
-        "Une zone où la spirale tondrait moins est tondue en zigzag (signalé dans l'aperçu). Repose sur des virages de 0,35 m pas encore validés sur le robot.",
-)
-
-/** Spiral mode and its [direction] in the summary of the route preview. */
-internal fun spiralSummary(direction: SpiralDirection): String = if (direction == SpiralDirection.FROM_CENTRE)
-    tr("Spiral from the centre (experimental)", "Spirale depuis le centre (expérimental)")
-    else tr("Spiral from the edge (experimental)", "Spirale depuis le bord (expérimental)")
-
-/** Subtitle of the Lawn friendly toggle in Spiral mode, where it does not apply. */
-internal fun spiralLawnNote(): String = tr(
-    "Not used by Spiral: no U-turns between its rings.",
-    "Non utilisé par Spirale : pas de demi-tours entre ses anneaux.")
-
-/** Subtitle of the Lawn friendly toggle in Zamboni mode, where it cannot be turned off. */
-internal fun zamboniLawnNote(): String = tr(
-    "Always on in Zamboni: the order weighs duration and lawn wear.",
-    "Toujours actif en Zamboni : l'ordre tient compte de la durée et de l'usure du gazon.")
+/** Outer loops set when Sweep is chosen: the band its rolling turns use. */
+private const val SWEEP_LOOPS = 8
 
 private fun durationText(seconds: Double): String {
     val minutes = ceil(seconds / 60).toInt()
@@ -553,89 +539,6 @@ private fun ZoneOrderGroup(count: Int, zoneLine: String, onEdit: () -> Unit) {
     SettingsGroup(title = "Zones") {
         NavRow(Format.plural(count, "zone", "zones") + tr(" · mowing order", " · ordre de tonte"), subtitle = zoneLine, icon = Icons.Rounded.Grass,
             onClick = onEdit)
-    }
-}
-
-/** Working hours ([fr.luba.poc.mowing.WorkWindowSetting]): setting shared by all tasks. */
-@Composable
-private fun WorkWindowGroup() {
-    val colors = MammotionColors
-    val window by WorkWindowSetting.flow.collectAsStateWithLifecycle()
-    SettingsGroup(title = tr("Working hours", "Plage horaire de travail")) {
-        ToggleRow(
-            tr("Limit mowing hours", "Limiter les heures de tonte"),
-            window.enabled,
-            { WorkWindowSetting.set(window.copy(enabled = it)) },
-            subtitle = if (window.enabled) tr("Mowing allowed ${window.label}", "Tonte permise de ${window.label}")
-            else tr("Mowing allowed at any time", "Tonte permise à toute heure"),
-        )
-        if (window.enabled) {
-            Row(Modifier.fillMaxWidth()) {
-                Text(tr("Working hours", "Heures de travail"), style = MaterialTheme.typography.bodyMedium, color = colors.TextSecondary, modifier = Modifier.weight(1f))
-                Text(window.label, style = MaterialTheme.typography.titleSmall, color = colors.TextPrimary)
-            }
-            val step = WorkWindow.STEP
-            LubaRangeSlider(value = window.startMinutes.toFloat()..window.endMinutes.toFloat(), onValueChange = { range ->
-                val start = (range.start / step).roundToInt() * step
-                val end = (range.endInclusive / step).roundToInt() * step
-                if (end - start >= WorkWindow.MIN_SPAN)
-                    WorkWindowSetting.set(window.copy(startMinutes = start, endMinutes = end))
-            }, valueRange = 0f..WorkWindow.DAY.toFloat(), steps = WorkWindow.DAY / step - 1)
-            InfoNote(tr("Outside: no mowing starts; a mowing in progress stops and the robot returns to base, blades stopped " +
-                "(resume possible afterwards from the interrupted point); a robot left outside is brought back to base.",
-                "En dehors : aucune tonte ne démarre ; une tonte en cours s'arrête et le robot rentre à la base, lames arrêtées " +
-                "(reprise possible ensuite depuis le point interrompu) ; un robot resté dehors est ramené à la base."))
-        }
-        InfoNote(tr("Working hours set in the Mammotion app add to these: outside that range, the robot flatly refuses " +
-            "to work (self-check 23), without return to base or resume. Better disable it and keep this one.",
-            "Une plage horaire réglée dans l'app Mammotion s'ajoute à celle-ci : hors de cette plage, le robot refuse " +
-            "net de travailler (autodiagnostic 23), sans retour à la base ni reprise. Mieux vaut la désactiver et garder celle-ci."))
-    }
-}
-
-/** Recharge thresholds: return to base then resume, minimum gap of 5 %. */
-@Composable
-private fun ChargeRangeRow(low: Float, high: Float, onChange: (Float, Float) -> Unit) {
-    val colors = MammotionColors
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.Xs)) {
-        Row(Modifier.fillMaxWidth()) {
-            Text(
-                tr("Battery: return / resume", "Batterie : retour / reprise"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.TextSecondary,
-                modifier = Modifier.weight(1f),
-            )
-            Text("${low.toInt()} % – ${high.toInt()} %", style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"), color = colors.TextPrimary)
-        }
-        LubaRangeSlider(value = low..high, onValueChange = { range ->
-            val l = range.start.roundToInt().coerceAtMost(80).toFloat()
-            val h = range.endInclusive.roundToInt().toFloat()
-            if (h - l >= 5f) onChange(l, h)
-        }, valueRange = 10f..100f, steps = 89)
-        InfoNote(
-            tr(
-                "Mowing stops at ${low.toInt()} % to recharge, then resumes at the interrupted point at ${high.toInt()} %.",
-                "La tonte s'arrête à ${low.toInt()} % pour recharger, puis reprend au point interrompu à ${high.toInt()} %.",
-            ),
-        )
-    }
-}
-
-/**
- * Return reserve ("Never Die Outside"): the robot heads back as soon as its battery nears the return cost plus this
- * reserve, even above the low threshold; bounded by [fr.luba.poc.simulation.ReturnReserve.range].
- */
-@Composable
-private fun ReturnReserveRow(reserve: Float, low: Float, onChange: (Float) -> Unit) {
-    val range = ReturnReserve.range(low.roundToInt())
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.Xs)) {
-        SliderRow(tr("Return reserve", "Réserve au retour"), reserve.coerceIn(range.first.toFloat(), range.last.toFloat()),
-            { onChange(it.roundToInt().toFloat()) }, range.first.toFloat()..range.last.toFloat(), valueLabel = "${reserve.roundToInt()} %",
-            steps = (range.last - range.first - 1).coerceAtLeast(0), enabled = range.last > range.first)
-        InfoNote(tr("Far from the base, the robot returns as soon as its battery nears the cost of the return plus ${reserve.roundToInt()} %, even above ${low.roundToInt()} %. " +
-            "Between ${range.first} and ${range.last} % (never above the low threshold).",
-            "Loin de la base, le robot rentre dès que sa batterie approche du coût du retour plus ${reserve.roundToInt()} %, même au-dessus de ${low.roundToInt()} %. " +
-            "Entre ${range.first} et ${range.last} % (jamais au-dessus du seuil bas)."))
     }
 }
 

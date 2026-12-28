@@ -8,6 +8,7 @@ import fr.luba.poc.map.Point
 import fr.luba.poc.map.RobotPose
 import fr.luba.poc.map.SignalCoverage
 import fr.luba.poc.obstacles.FollowObstacleGuard
+import fr.luba.poc.obstacles.RobotProfile
 import fr.luba.poc.protocol.CollisionLatch
 import fr.luba.poc.protocol.Commands
 import fr.luba.poc.protocol.OffMapLatch
@@ -28,6 +29,7 @@ import fr.luba.poc.simulation.RouteBladeGate
 import fr.luba.poc.simulation.RouteRecharge
 import fr.luba.poc.simulation.SimEdge
 import fr.luba.poc.simulation.SlideSample
+import fr.luba.poc.simulation.TrackingTolerance
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
@@ -53,11 +55,28 @@ class LegRunner(
     private val guard: EnvelopeGuard?,
     /** Physical surface for escapes (`escape` edges); null: the main surface. */
     private val physicalGuard: EnvelopeGuard?,
+    private val profile: RobotProfile = RobotProfile.LUBA2,
 ) {
     private val commands = Commands()
     private val reckoning = DeadReckoning(commandDelayMs = DeadReckoning.ROUTE_COMMAND_DELAY_MS, calibration = spec.calibration,
         publishedBehindM = DeadReckoning.PUBLISHED_POINT_BEHIND_M)
     private val recharge = RouteRecharge(maxOf(spec.returnPercent, 10), maxOf(spec.returnPercent + 5, 15))
+    private var watchedReturnPercent = recharge.low
+
+    /** Return threshold last watched: evaluated from the robot's position with [LegSpec.returnCost], else frozen. */
+    private fun returnThreshold(live: Telemetry): Int {
+        val cost = spec.returnCost
+        val approach = spec.baseApproach
+        val x = live.x
+        val y = live.y
+        val threshold = if (cost != null && approach != null && x != null && y != null) {
+            cost.threshold(Point(x, y), approach)
+        } else {
+            recharge.low
+        }
+        watchedReturnPercent = threshold
+        return threshold
+    }
     private val trail = ArrayDeque<Point>()
     /** Pivot slide on a slope, tracked from one range of the route tracking to the next. */
     private val slide = PivotSlide()
@@ -114,7 +133,7 @@ class LegRunner(
                 spec.legId,
                 LegOutcome.LOW_BATTERY,
                 reached,
-                tr("Low battery threshold ${recharge.low} %", "Seuil bas de batterie ${recharge.low} %"),
+                tr("Low battery threshold $watchedReturnPercent %", "Seuil bas de batterie $watchedReturnPercent %"),
                 calibration = calibration(),
             )
         } catch (encounter: LegEncounter) {
@@ -140,7 +159,7 @@ class LegRunner(
      */
     private suspend fun exitDock(): LegResult {
         check(path.size == 1) { tr("Station exit: a single edge expected (${path.size})", "Sortie de station : une seule arête attendue (${path.size})") }
-        val exit = DockExit(path[0].a, path[0].b)
+        val exit = DockExit(path[0].a, path[0].b, TrackingTolerance.dockExitLateralM(profile))
         val begin = env.now()
         val motionProgress = MotionProgressGuard()
         var exitOverlapLogged = false
@@ -248,7 +267,7 @@ class LegRunner(
             val start = env.view(); val startAt = env.now()
             val live = start.telemetry
             NavSafety.tickFailure(startAt - start.devicePrevious, live.battery, live.sensorStatus, true, RouteRecharge.RESERVE_PERCENT)?.let { error(it) }
-            if (recharge.returnRequired(requireNotNull(live.battery))) return from
+            if (requireNotNull(live.battery) <= returnThreshold(live)) return from
         }
         val blades = spec.cutting && path[from].bladesOn
         check((from until to).all { (spec.cutting && path[it].bladesOn) == blades }) { tr("Inconsistent blade range", "Plage de lames incohérente") }
@@ -298,6 +317,9 @@ class LegRunner(
         // Long range (full border): proportional budget, at least 5 cm/s on average.
         val budgetMs = 120_000L + (meters / 0.05 * 1000).toLong()
         val motionProgress = MotionProgressGuard()
+        // First motion command of the range: rotation started progressively from standstill ([TurnStart]).
+        var motionStart = -1L
+        val pivotStall = PivotStall()
         val follower = PathFollower(path, from, to, finalArrivalM).also { it.slide = slideVelocity }
         val returnFrom = ReturnDrift.returnFrom(path, spec.baseApproach)
         // End of range confirmed by a position measured after the stop (except the base approach, followed by docking).
@@ -311,7 +333,7 @@ class LegRunner(
         var nextSync = begin; var nextReports = begin
         val heightSince = env.wall()
         val heightBudgetMs = HeightSequence.timeoutMs(env.view().telemetry.bladeHeightMm, heightMm)
-        var heightReady = !blades
+        var heightReady = !blades || spec.fixedHeight || profile.fixedCutHeight
         /** Protection raised while waiting for the contact code: time and stop reason if no contact follows. */
         var latch: Pair<Long, String>? = null
     }
@@ -343,7 +365,7 @@ class LegRunner(
                 val reportedHeading = requireNotNull(live.heading).also { check(it.isFinite()) }
                 val bladeBits = (requireNotNull(live.sensorStatus) shr 9) and 7
                 if (waitBladesAndHeight(now, live, view, bladeBits)) continue
-                if (spec.watchBattery && recharge.returnRequired(requireNotNull(live.battery))) {
+                if (spec.watchBattery && requireNotNull(live.battery) <= returnThreshold(live)) {
                     env.purge(); env.send(commands.stop(), "ROUTE_LOW_BATTERY_STOP")
                     return@with follower.index
                 }
@@ -358,8 +380,10 @@ class LegRunner(
                 // Return to base: drift tolerated up to 1 m, chassis inside the safe surface and outside the base zone.
                 // Pivot on a slope: slide tolerated up to 60 cm during the pivot and the reconvergence (2026-10-15).
                 val sliding = slide.update(follower.pivoting, position, follower.deviation(position))
-                ReturnDrift.failure(follower.deviation(position), follower.index, follower.index >= returnFrom, position, spec.baseZone, sliding) { p ->
-                    guard?.bodySafe(p) ?: false }?.let { error(it) }
+                ReturnDrift.failure(
+                    follower.deviation(position), follower.index, follower.index >= returnFrom, position, spec.baseZone, sliding,
+                    maxDeviationM = TrackingTolerance.routeDeviationM(profile),
+                ) { p -> guard?.bodySafe(p) ?: false }?.let { error(it) }
                 if (spec.sampling && spec.shown && edge.cutting) {
                     val near = (maxOf(from, follower.index - 1)..minOf(to - 1, follower.index + 1)).map { path[it] }.filter { it.cutting }.map { listOf(it.a, it.b) }
                     SignalCoverage.sample(live, env.wall(), near, env.tilt())?.let { sample -> env.sample(sample) }
@@ -378,7 +402,29 @@ class LegRunner(
                 }
                 val distance = position.distance(edge.b)
                 if (follower.index > bestIndex || distance < best - 0.03) { bestIndex = follower.index; best = distance; progressAt = now }
-                val (linear, angular) = command.linear to command.angular
+                val linear = command.linear
+                if (motionStart < 0 && (linear != 0 || command.angular != 0)) motionStart = now
+                val angular = TurnStart.limit(command.angular, now - motionStart)
+                when (pivotStall.update(now, linear, angular, reportedHeading)) {
+                    PivotStall.Verdict.BLOCKED -> error(TurnStart.blocked(follower.index + 1))
+                    PivotStall.Verdict.RETRY -> {
+                        env.event(
+                            "route_turn_retry",
+                            tr(
+                                "No rotation for ${TurnStart.STALL_MS / 1000} s: spin asked again (${pivotStall.retried}/${TurnStart.STALL_RETRIES})",
+                                "Aucune rotation depuis ${TurnStart.STALL_MS / 1000} s : pivot redemandé (${pivotStall.retried}/${TurnStart.STALL_RETRIES})",
+                            ),
+                            mapOf("edge" to follower.index + 1, "x" to position.x, "y" to position.y, "heading" to reportedHeading),
+                        )
+                        env.send(commands.movement(0, 0), "ROUTE_TURN_RETRY")
+                        reckoning.sent(now, 0, 0)
+                        env.delay(TurnStart.STALL_PAUSE_MS)
+                        motionStart = -1L
+                        progressAt = env.now()
+                        continue
+                    }
+                    PivotStall.Verdict.TURNING -> Unit
+                }
                 if (linear == 0) progressAt = now
                 check(now - progressAt < 15000) { tr("No progress for 15 s (edge ${follower.index + 1})", "Absence de progression depuis 15 s (arête ${follower.index + 1})") }
                 check(now - begin < budgetMs) {
@@ -387,7 +433,7 @@ class LegRunner(
                 check(!motionProgress.blocked(position, view.positionPrevious, now, linear)) {
                     tr("Presumed blockage: no translation for 3 s, bumper contact not confirmed", "Blocage présumé : aucune translation depuis 3 s, contact bumper non confirmé")
                 }
-                checkForwardGuards(position, heading, headingTrusted, command)
+                checkForwardGuards(position, heading, headingTrusted, command.copy(angular = angular))
                 sendKeepAliveAndErrors(now)
                 val moveLabel = "ROUTE_MOVE ${follower.index} $linear $angular #${++moveSeq}"
                 synchronized(queuedMoves) { queuedMoves[moveLabel] = now; while (queuedMoves.size > 50) queuedMoves.remove(queuedMoves.keys.first()) }

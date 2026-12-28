@@ -128,7 +128,7 @@ internal class PlanningTerrain(val request: PlanningRequest) {
                 // (pivot radius); without an outer loop, pass ends at this loop's distance + half a cut
                 // (at least at the chassis pivot radius, tolerated overhang deducted). No-go loops at the same margin (2026-10-14).
                 val loopCenter = RecordedBoundary.centerInsetM(robot) + config.outerOffsetM
-                val bare = maxOf(loopCenter + CoveragePlanner.ZIGZAG_LOOP_INSET_M,
+                val bare = maxOf(loopCenter + robot.cutWidthM / 2,
                     robot.turnClearanceM + 0.02 - RecordedBoundary.PHYSICAL_TOLERANCE_M)
                 val inset = if (config.borders && config.borderPasses > 0) loopCenter else bare
                 val noGoInset = if (config.borders && config.noGoPasses > 0) loopCenter else bare

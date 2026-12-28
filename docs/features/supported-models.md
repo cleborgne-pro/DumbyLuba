@@ -28,7 +28,8 @@ the Mammotion app table reproduced by [PyMammotion](https://github.com/mikey0000
 | LUBA mini AWD | `Luba-MN…`, `Luba-LD…` | 🔒 read-only, tester wanted |
 | LUBA mini 2 AWD | `Luba-LA…`, `Luba-MD…`, `Luba-MB…`, `Luba-LS…`, `Luba-MS…` | 🔒 read-only, tester wanted |
 | Other recent Luba | `Luba-HM…`, `Luba-MH…`, `Luba-ME…`, `Luba-TR…`, `Luba-SP…` | 🔒 read-only, tester wanted |
-| Yuka family | `Yuka…`, `Ezy-…` | 🔒 read-only, tester wanted; commands known to differ (blade height, cutting width) |
+| Yuka mini | `Yuka-MN…` | 🔒 read-only, tester wanted; dedicated `RobotProfile` (413 × 670 mm padded envelope, 19 cm cut width, 12 cm default spacing, manual height knob, 1.5× tracking tolerance, 4.0× transit autonomy factor, project illustration) |
+| Other Yuka family | `Yuka…`, `Ezy-…` | 🔒 read-only, tester wanted; commands known to differ (blade height, cutting width) |
 | Other Mammotion mowers | `Kumar…`, `Maston…` | 🔒 read-only, listed by the scan, no model page yet |
 
 Pool cleaners (`Spino…`) and RTK reference stations are not mowers and are not listed.

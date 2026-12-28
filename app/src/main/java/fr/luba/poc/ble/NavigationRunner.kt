@@ -283,12 +283,16 @@ internal class NavigationRunner(private val host: RobotBle) {
             navBase = runCatching { store.resolve(navMap) }.getOrNull()
             navAccesses = runCatching { store.accesses() }.getOrDefault(emptyList())
             // Robot on its base or in its safety zone: straight exit to the link point, the path starts there.
-            val departure = BaseDeparture.required(navBase, here, charging)
+            val profile = state.value.robotProfile
+            val departure = BaseDeparture.required(navBase, here, charging, lateralLimitM = TrackingTolerance.dockExitLateralM(profile))
             if (departure != null) require(preset == null) { tr("Robot on its base: leave the station first (Charging station → Leave the station)",
                 "Robot sur sa base : sortir d'abord de la station (Station de charge → Sortir de la station)") }
             navMapPlan = preset ?: if (target == null) MapNavPlanner.plan(navMap, departure?.approach ?: here, config.maxRadiusM, state.value.obstacles).copy(departure = departure)
-                else RoutePlanning.point(navMap, here, target, state.value.obstacles,
-                    offMap = config.pointDestination, base = navBase, charging = charging, accesses = navAccesses)
+                else RoutePlanning.point(
+                    navMap, here, target, state.value.obstacles,
+                    offMap = config.pointDestination, base = navBase, charging = charging, accesses = navAccesses,
+                    robot = profile.envelope, lateralLimitM = TrackingTolerance.dockExitLateralM(profile),
+                )
             navPlanObstacles = state.value.obstacles.toSet()
             navStarted = SystemClock.elapsedRealtime()
             navTestId = UUID.randomUUID().toString()
@@ -406,7 +410,7 @@ internal class NavigationRunner(private val host: RobotBle) {
                 tr(
                     "Minimum observed gap %.2f m between the robot reference point and the surface (robot flank: %.2f m)",
                     "Écart minimal observé %.2f m entre le repère robot et la surface (flanc du robot : %.2f m)",
-                ).format(it, RobotEnvelope.LUBA2.halfWidthM)
+                ).format(it, state.value.robotProfile.envelope.halfWidthM)
             } ?: tr("No position observed", "Aucune position observée"),
         )
         val courseOutcome = if (course != null && outcome == "PASS" && !ObstacleCourse.passed(courseGap)) "FAILED" else outcome

@@ -2,6 +2,7 @@ package fr.luba.poc.simulation
 
 import fr.luba.poc.map.*
 import fr.luba.poc.obstacles.RobotEnvelope
+import fr.luba.poc.obstacles.RobotProfile
 import fr.luba.poc.planning.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -26,6 +27,72 @@ class ReturnReserveTest {
         assertNotNull(ReturnReserve.refusal(25, 20, 90))
         assertNotNull(ReturnReserve.refusal(3, 20, 90))
         assertNotNull(ReturnReserve.refusal(10, 20, 22))
+    }
+
+    @Test fun costModelMatchesTheRuleAtEveryDistance() {
+        val cost = requireNotNull(ReturnCost.of(15, 90, 10, autonomyMinutes = 56.0, speedMps = 0.3, detour = 1.07, approachM = 0.6))
+        listOf(0.0, 5.0, 21.5, 30.0, 120.0).forEach { d ->
+            val rule = FinishPolicy.neededPercent(
+                FinishPolicy.restSeconds(ReturnReserve.returnMeters(d, 1.07, 0.6), 0.3, ReturnReserve.RETURN_TIME_FACTOR),
+                56.0 * ReturnReserve.TRANSIT_AUTONOMY_FACTOR,
+            )
+            assertEquals("at $d m", rule, cost.needPercent(d), 1e-9)
+        }
+        assertNull(ReturnCost.of(15, 90, 10, autonomyMinutes = 0.0, speedMps = 0.3, detour = 1.07, approachM = 0.6))
+    }
+
+    @Test fun thresholdDependsOnWhereTheRobotIs() {
+        val approach = Point(0.0, 0.0)
+        val cost = requireNotNull(ReturnCost.of(15, 90, 10, autonomyMinutes = 20.0, speedMps = 0.3, detour = 1.066, approachM = 0.5))
+        val far = cost.threshold(Point(30.16, 0.0), approach)
+        val nearer = cost.threshold(Point(21.43, 0.0), approach)
+        assertTrue("far $far, nearer $nearer", far > nearer && nearer > 15)
+        assertEquals(15, cost.threshold(approach, approach))
+    }
+
+    @Test fun aShortReturnIsPricedAtADriveNotAtTheMowingPace() {
+        val meters = ReturnReserve.returnMeters(22.84, 1.066, 1.0)
+        val transitAutonomy = 73.19 * ReturnReserve.TRANSIT_AUTONOMY_FACTOR
+        val drive = FinishPolicy.neededPercent(FinishPolicy.restSeconds(meters, 0.3, ReturnReserve.RETURN_TIME_FACTOR), transitAutonomy)
+        val mowingPace = FinishPolicy.neededPercent(FinishPolicy.restSeconds(meters, 0.3, 3.93), 73.19)
+        assertTrue("drive $drive", drive < 5.0)
+        assertTrue("mowing pace $mowingPace", mowingPace > 10.0)
+        assertEquals(15, ReturnReserve.threshold(15, 90, drive, 10))
+        assertEquals(22, ReturnReserve.threshold(15, 90, mowingPace, 10))
+    }
+
+    @Test fun conservativeTransitFactorKeepsMarginOnLongLuba2Return() {
+        assertEquals(1.5, ReturnReserve.TRANSIT_AUTONOMY_FACTOR, 1e-9)
+        val cost = requireNotNull(ReturnCost.of(15, 90, 10, autonomyMinutes = 60.0, speedMps = 0.3, detour = 1.3, approachM = 1.5))
+        // 150 m straight (196.5 m return at 0.3 m/s = 655 s + 60 s dock = 715 s = 11.9 min).
+        // With 1.5x transit autonomy and 1.25x energy margin: needPercent = 16.55 % -> threshold = 27 %
+        // (+7.1 points above bare worst-case 19.86 %, vs 17 % at factor 4.0).
+        val threshold = cost.threshold(Point(150.0, 0.0), Point(0.0, 0.0))
+        val worstCaseDrivePct = FinishPolicy.restSeconds(ReturnReserve.returnMeters(150.0, 1.3, 1.5), 0.3, 1.0) / 60.0 / 60.0 * 100.0
+        assertEquals(27, threshold)
+        assertTrue("threshold $threshold must stay well above bare worst-case $worstCaseDrivePct", threshold >= worstCaseDrivePct + 7.0)
+    }
+
+    @Test fun perModelTransitFactorMatchesYukaMiniMeasurements() {
+        val luba = requireNotNull(
+            ReturnCost.of(15, 90, 10, autonomyMinutes = 60.0, speedMps = 0.3, detour = 1.3, approachM = 1.5,
+                transitAutonomyFactor = RobotProfile.LUBA2.transitAutonomyFactor),
+        )
+        val yuka = requireNotNull(
+            ReturnCost.of(15, 90, 10, autonomyMinutes = 60.0, speedMps = 0.3, detour = 1.3, approachM = 1.5,
+                transitAutonomyFactor = RobotProfile.YUKA_MINI.transitAutonomyFactor),
+        )
+        listOf(0.0, 20.0, 150.0).forEach { d ->
+            val rule = FinishPolicy.neededPercent(
+                FinishPolicy.restSeconds(ReturnReserve.returnMeters(d, 1.3, 1.5), 0.3, ReturnReserve.RETURN_TIME_FACTOR),
+                60.0 * RobotProfile.YUKA_MINI.transitAutonomyFactor,
+            )
+            assertEquals("yuka at $d m", rule, yuka.needPercent(d), 1e-9)
+        }
+        assertEquals(27, luba.threshold(Point(150.0, 0.0), Point(0.0, 0.0)))
+        assertEquals(17, yuka.threshold(Point(150.0, 0.0), Point(0.0, 0.0)))
+        assertNull(ReturnCost.of(15, 90, 10, 60.0, 0.3, 1.3, 1.5, transitAutonomyFactor = 0.0))
+        assertNull(ReturnCost.of(15, 90, 10, 60.0, 0.3, 1.3, 1.5, transitAutonomyFactor = Double.NaN))
     }
 
     @Test fun returnDistanceUsesTheDetourOfTheRealPath() {

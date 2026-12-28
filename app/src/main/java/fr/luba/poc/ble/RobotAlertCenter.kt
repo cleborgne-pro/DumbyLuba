@@ -30,6 +30,7 @@ import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,6 +79,8 @@ internal class RobotAlertCenter(private val host: RobotBle) {
     private var alertRtkAt: Long? = null
     private var alertCommunicationExpected = false
     private var alertLinkFault = false
+    /** Alerts held while the app is still retrying ([holdDuringRetries]). */
+    private val heldAlerts = mutableMapOf<AlertKind, Job>()
 
     internal fun onConnect(address: String) {
         val recovering = alertLinkFault && state.value.selected?.address == address
@@ -98,7 +101,7 @@ internal class RobotAlertCenter(private val host: RobotBle) {
         if (!accepted) return
         alertMonitor.report()
         alertLastTelemetryAt = now
-        if (alertLinkFault && !alertMonitor.communicationLost) alert(AlertKind.RECOVERY, Severity.INFO)
+        if (alertLinkFault && !alertMonitor.communicationLost || alertMonitor.severity(AlertKind.GATEWAY_LOST) != null) linkRestored()
         alertMonitor.condition(AlertKind.GATEWAY_LOST, null) { _, _ -> }
         alertLinkFault = false
         alertCommunicationExpected = true
@@ -111,13 +114,20 @@ internal class RobotAlertCenter(private val host: RobotBle) {
         }
     }
 
-    internal fun onRequestStop(intentional: Boolean, external: Boolean, reason: String) {
+    internal fun onRequestStop(
+        intentional: Boolean,
+        external: Boolean,
+        activeOther: Boolean,
+        routePhase: RoutePhase?,
+        reason: String,
+        autoResuming: Boolean = false,
+    ) {
         if (intentional) intentionalAlertStop()
         if (!alertLinkFault) alertCommunicationExpected = false
-        if (!intentional && (external || state.value.navTest.running || state.value.manualActive)) {
-            alertRouteFailure(reason)
-            alertMotionFailure(reason)
-            alert(AlertKind.UNEXPECTED_STOP, Severity.CRITICAL, reason)
+        if (!intentional && (external || activeOther)) {
+            if (external && routePhase != null) RouteAlertPolicy.failure(routePhase)?.let { alert(it, Severity.CRITICAL, reason, holding = autoResuming) }
+            alertMotionFailure(reason, holding = autoResuming)
+            alert(AlertKind.UNEXPECTED_STOP, Severity.CRITICAL, reason, holding = autoResuming)
         }
     }
 
@@ -146,19 +156,96 @@ internal class RobotAlertCenter(private val host: RobotBle) {
             )
         }
 
-    internal fun alert(kind: AlertKind, severity: Severity, detail: String = kind.title, photo: String? = null) {
+    /**
+     * Holds an alert while the app is still retrying (mowing recovery, automatic resume, link reconnection).
+     * Uses [Clock.elapsed] so hold timing is deterministic under tests. Immediate alerts ([IMMEDIATE_ALERTS],
+     * including [AlertKind.OFF_MAP]) are never held.
+     */
+    private fun holdDuringRetries(kind: AlertKind, severity: Severity, detail: String, photo: String?, holding: Boolean): Boolean {
+        if (kind in IMMEDIATE_ALERTS || (!holding && !retrying() && kind !in OutageAlertSettings.LINK_KINDS)) return false
+        val mowing = state.value.robotRoute.running || state.value.autoResumeStatus.isNotBlank() || holding
+        synchronized(heldAlerts) {
+            heldAlerts.remove(kind)?.cancel()
+            heldAlerts[kind] = host.viewModelScope.launch {
+                delay(ALERT_HOLD_MS)
+                val until = Clock.elapsed() + RETRY_HOLD_MAX_MS
+                while ((retrying() || kind in OutageAlertSettings.LINK_KINDS) && !over(kind, mowing) && Clock.elapsed() < until) {
+                    if (kind in OutageAlertSettings.LINK_KINDS && !retrying()) break
+                    delay(1_000)
+                }
+                synchronized(heldAlerts) { heldAlerts.remove(kind) }
+                if (over(kind, mowing)) {
+                    event(
+                        "alert_dropped",
+                        tr("Alert not notified: recovered by itself (${kind.title})", "Alerte non notifiée : rétablie seule (${kind.title})"),
+                        mapOf("kind" to kind.name, "detail" to detail),
+                    )
+                } else {
+                    post(kind, severity, detail, photo)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun linkRetryPending(): Boolean = host.wantLink && !closing && !state.value.ready &&
+        (host.reconnectTimer?.isActive == true || gatt != null || host.scanner.gatewayFailures > 0) &&
+        host.reconnectAttempts <= MAX_RECONNECTS
+
+    private fun retrying(): Boolean {
+        val s = state.value
+        return s.robotRoute.running || s.autoResumeStatus.isNotBlank() || linkRetryPending()
+    }
+
+    private fun over(kind: AlertKind, mowing: Boolean): Boolean {
+        val s = state.value
+        if (kind in OutageAlertSettings.LINK_KINDS) return s.ready
+        if (kind in OutageAlertSettings.KINDS) return alertMonitor.severity(kind) == null && (!mowing || s.robotRoute.running)
+        return mowing && s.robotRoute.running
+    }
+
+    internal fun alert(kind: AlertKind, severity: Severity, detail: String = kind.title, photo: String? = null, holding: Boolean = false) {
+        if (holdDuringRetries(kind, severity, detail, photo, holding)) return
+        post(kind, severity, detail, photo)
+    }
+
+    private fun post(kind: AlertKind, severity: Severity, detail: String, photo: String?) {
+        if (kind in OutageAlertSettings.KINDS && !OutageAlertSettings.enabled(host.getApplication())) {
+            event(
+                "alert_muted",
+                tr("Outage alert not notified (turned off): ${kind.title}", "Alerte de coupure non notifiée (désactivée) : ${kind.title}"),
+                mapOf("kind" to kind.name, "severity" to severity.name, "detail" to detail),
+            )
+            return
+        }
         val ui = state.value
         val known = ui.lastKnown?.takeIf { ui.selected == null || it.robotId == ui.selected.address }
         val point = known?.last
         val position = point?.let { tr("x=%.2f m, y=%.2f m · %s (last FIX)", "x=%.2f m, y=%.2f m · %s (dernier FIX)").format(I18n.locale, it.x, it.y,
             SimpleDateFormat("dd/MM HH:mm:ss", I18n.locale).format(Date(it.at))) }
         notifications.emit(RobotAlert(kind, severity, Clock.now(), AlertContext(
-            ui.selected?.address ?: known?.robotId ?: tr("unknown", "inconnu"), ui.selected?.name ?: known?.robotName ?: "Robot",
+            alertRobotId(), ui.selected?.name ?: known?.robotName ?: "Robot",
             tr(
                 "${ui.connection.label} · state ${ui.telemetry.robotState ?: known?.robotState ?: "unknown"} · ${ui.robotRoute.phase}",
                 "${ui.connection.label} · état ${ui.telemetry.robotState ?: known?.robotState ?: "inconnu"} · ${ui.robotRoute.phase}",
             ),
             ui.telemetry.battery ?: known?.battery, position), detail, photo = photo))
+    }
+
+    private fun alertRobotId(): String {
+        val ui = state.value
+        val known = ui.lastKnown?.takeIf { ui.selected == null || it.robotId == ui.selected.address }
+        return ui.selected?.address ?: known?.robotId ?: tr("unknown", "inconnu")
+    }
+
+    /**
+     * Telemetry back after a link outage: removes Bluetooth, offline and gateway notifications instead of posting
+     * a "Link restored" notification.
+     */
+    internal fun linkRestored() {
+        synchronized(heldAlerts) { OutageAlertSettings.LINK_KINDS.forEach { heldAlerts.remove(it)?.cancel() } }
+        event("alert_resolved", tr("Link back: outage notifications removed", "Liaison revenue : notifications de coupure retirées"))
+        notifications.resolve(alertRobotId(), OutageAlertSettings.LINK_KINDS)
     }
     /**
      * "Obstacle encountered" notification for a bumper contact followed by a back-off (local route, move to a point),
@@ -208,6 +295,17 @@ internal class RobotAlertCenter(private val host: RobotBle) {
                 alert(AlertKind.ROBOT_ERROR, Severity.WARNING, "${info.summary} — ${info.advice}")
             }
             RobotErrorResponse.STOP -> {
+                // "Recharge has failed" while docking (the docking watch retries) or dated before this route: not a stop.
+                if (state.value.robotRoute.running && NativeDocking.ignoredRouteError(
+                        error.code,
+                        error.timestamp,
+                        host.routes.routeStartedAt,
+                        state.value.robotRoute.phase == RoutePhase.DOCKING,
+                    )
+                ) {
+                    host.status(tr("Robot: ${info.summary} (left to the docking)", "Robot : ${info.summary} (laissé à l'accostage)"))
+                    return false
+                }
                 val active = motionActive()
                 // Route, navigation and manual control already get the "Unexpected stop" alert from requestStop.
                 val alerted = active && (state.value.robotRoute.running || state.value.navTest.running || state.value.manualActive)
@@ -225,12 +323,19 @@ internal class RobotAlertCenter(private val host: RobotBle) {
         val ui = state.value
         val now = SystemClock.elapsedRealtime()
         val t = ui.telemetry
+        val rtkLost = alertMonitor.severity(AlertKind.RTK_LOST) != null
         alertMonitor.tick(now, if(alertCommunicationExpected) alertLastTelemetryAt else now, t.battery,
             ui.ready && alertDeviceAt?.let { now-it in 0..5000 } == true,
             // RTK loss: watched only during movement (route, mowing, manual control, test), never with the robot idle at the base.
             RtkAlertPolicy.watched(ui.ready, motionActive(), alertLinkFault),
-            RtkAlertPolicy.freshFix(t, alertRtkAt, now),
-            ::alert)
+            RtkAlertPolicy.freshFix(t, alertRtkAt, now)) { kind, severity ->
+            if (kind == AlertKind.RECOVERY) linkRestored() else alert(kind, severity)
+        }
+        // FIX back: remove the "Prolonged RTK loss" notification rather than leaving it in the shade.
+        if (rtkLost && alertMonitor.severity(AlertKind.RTK_LOST) == null) {
+            synchronized(heldAlerts) { heldAlerts.remove(AlertKind.RTK_LOST)?.cancel() }
+            notifications.resolve(alertRobotId(), setOf(AlertKind.RTK_LOST))
+        }
         // Rain observed or forecast within 30 min during a mowing: alert only, no command to the robot.
         val weather = WeatherService.flow.value
         val rain = if (weather.monitoring && weather.location != null && ui.robotRoute.running)
@@ -392,15 +497,32 @@ internal class RobotAlertCenter(private val host: RobotBle) {
         if (confirmed) alert(AlertKind.RECOVERY, Severity.INFO, tr("$text (confirmed by GATT, not mechanically)", "$text (confirmé par GATT, pas mécaniquement)"))
         else alert(AlertKind.UNEXPECTED_STOP, Severity.CRITICAL, tr("$text: check that the robot has physically stopped", "$text : vérifier l'arrêt physique du robot"))
     }
-    internal fun intentionalAlertStop() { alertMonitor.disarm(); alertCommunicationExpected=false; alertLinkFault=false }
+    internal fun intentionalAlertStop() {
+        synchronized(heldAlerts) {
+            heldAlerts.values.forEach { it.cancel() }
+            heldAlerts.clear()
+        }
+        alertMonitor.disarm(); alertCommunicationExpected=false; alertLinkFault=false
+    }
     internal fun alertRouteFailure(detail: String) {
         if(!state.value.robotRoute.running) return
         RouteAlertPolicy.failure(state.value.robotRoute.phase)?.let { alert(it, Severity.CRITICAL, detail) }
     }
-    internal fun alertMotionFailure(detail: String) {
+    internal fun alertMotionFailure(detail: String, holding: Boolean = false) {
         val blocked = detail.contains(tr("block", "bloqu"), ignoreCase=true) || detail.contains(tr("progress", "progression"), ignoreCase=true)
-        if(blocked) alert(AlertKind.BLOCKED, Severity.CRITICAL, detail)
+        if(blocked) alert(AlertKind.BLOCKED, Severity.CRITICAL, detail, holding = holding)
     }
     /** Automatic return of a robot left outside already attempted for this out-of-hours period. */
     private var workWindowReturnTried = false
 }
+
+/**
+ * Alerts posted immediately (never held while retries run). OFF_MAP stays immediate because moving beyond mapped
+ * zones drops border checks and requires immediate operator supervision.
+ */
+private val IMMEDIATE_ALERTS = setOf(
+    AlertKind.GATEWAY_DETACHED, AlertKind.BATTERY, AlertKind.RETURN_FAILED, AlertKind.RESUME_FAILED,
+    AlertKind.GATEWAY_BATTERY, AlertKind.OFF_MAP, AlertKind.MOWING_REPORT, AlertKind.RAIN, AlertKind.BLADE_WEAR, AlertKind.TEST,
+)
+private const val RETRY_HOLD_MAX_MS = 180_000L
+private const val ALERT_HOLD_MS = 20_000L

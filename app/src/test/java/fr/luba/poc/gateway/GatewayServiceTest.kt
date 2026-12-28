@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.net.ConnectException
 import java.net.Socket
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -88,12 +89,27 @@ class GatewayServiceTest {
         val channel = GatewayChannel.open("127.0.0.1", port, code)
         assertTrue(waitFor { GatewayService.status.value.pilot != null })
         assertTrue(GatewayService.status.value.message.startsWith("Pilote connecté : "))
-        // Wi-Fi kept active during the session.
+        // Wi-Fi lock stays held while the gateway runs, including after the pilot disconnects.
         assertTrue(waitFor { shadowOf(wifi).activeLockCount > 0 })
         channel.send(GatewayProtocol.CLOSE); channel.close()
         assertTrue(waitFor { GatewayService.status.value.pilot == null })
         assertEquals("En attente du téléphone de pilotage", GatewayService.status.value.message)
-        assertTrue(waitFor { shadowOf(wifi).activeLockCount == 0 })
+        assertTrue(shadowOf(wifi).activeLockCount > 0)
+    }
+
+    @Test fun `Wi-Fi change reopens the listener after settling`() {
+        start()
+        val firstPort = GatewayService.boundPort!!
+        GatewayService.wifiReport("net1", listOf("192.0.2.10"))
+        shadowOf(Looper.getMainLooper()).idleFor(GatewayRelisten.SETTLE_MS + 100L, TimeUnit.MILLISECONDS)
+        // First report records the initial state without reopening.
+        assertEquals(firstPort, GatewayService.boundPort)
+        assertTrue(GatewayService.status.value.lastEvents.none { it.contains("Wi-Fi changed") || it.contains("Wi-Fi changé") })
+
+        GatewayService.wifiReport("net2", listOf("192.0.2.10"))
+        shadowOf(Looper.getMainLooper()).idleFor(GatewayRelisten.SETTLE_MS + 100L, TimeUnit.MILLISECONDS)
+        assertTrue(waitFor { GatewayService.status.value.lastEvents.any { it.contains("Wi-Fi changed") || it.contains("Wi-Fi changé") } })
+        assertTrue(waitFor { (GatewayService.boundPort ?: -1) > 0 })
     }
 
     @Test fun `search requested by the pilot, gateway Bluetooth off, reason sent to the pilot`() {

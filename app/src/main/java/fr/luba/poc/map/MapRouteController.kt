@@ -17,7 +17,6 @@ import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.history.MowingForecaster
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.obstacles.LocalObstacle
-import fr.luba.poc.planning.BoundaryMeaning
 import fr.luba.poc.planning.DockClearance
 import fr.luba.poc.planning.PlanningConfig
 import fr.luba.poc.planning.PlanningNavigation
@@ -31,10 +30,8 @@ import fr.luba.poc.simulation.MapBase
 import fr.luba.poc.simulation.MissionCheckpoint
 import fr.luba.poc.simulation.MissionProgress
 import fr.luba.poc.simulation.MowingSimulation
-import fr.luba.poc.simulation.SimConfig
 import fr.luba.poc.simulation.SimulationSession
 import fr.luba.poc.simulation.SimulationUi
-import fr.luba.poc.simulation.TrajectoryPlanner
 import fr.luba.poc.ui.components.latestAction
 import fr.luba.poc.ui.components.latestAction1
 import kotlinx.coroutines.CancellationException
@@ -94,29 +91,6 @@ internal class MapRouteController(
     val onResume: () -> Unit,
     val onBackOff: () -> Unit,
     val onOpenSkip: () -> Unit,
-)
-
-internal fun mapSimulationConfig(form: MowingTaskForm, base: MapBase): SimConfig = SimConfig(
-    form.initialProgress.toDouble(),
-    form.initialBattery.toDouble(),
-    form.autonomy.toDouble(),
-    speedMps = form.mowingSpeed.toDouble(),
-    chargeMinutes = form.chargeTime.toDouble(),
-    instantCharging = true,
-    returnPercent = form.chargeLow.toDouble(),
-    resumePercent = form.chargeHigh.toDouble(),
-    returnReservePercent = form.returnReserve.toDouble(),
-    baseEntryHeadingDegrees = base.entryHeadingDegrees,
-    baseApproachMeters = base.approachDistanceM,
-)
-
-internal fun buildMissionRoutes(ctx: MapPlanningContext, base: MapBase): TrajectoryPlanner = RoutePlanning.mission(
-    ctx.map,
-    ctx.localObstacles,
-    ctx.accesses,
-    base,
-    recordedBoundary = !ctx.mapView.demo,
-    avoidAreas = ctx.transitAvoid,
 )
 
 private fun buildMowingSimulation(
@@ -293,6 +267,7 @@ private fun MapPreparationEffects(
                 }.also { prep.slowed = AdaptiveSpeed.slowedMeters(it.edges, it.speedCaps) }
             }
             onPrepared(built)
+            prep.sweepJoins = built.sweepJoins
             val preparationMs = prep.preparationStartedNanos.takeIf { it > 0 }
                 ?.let { (SystemClock.elapsedRealtimeNanos() - it) / 1_000_000.0 }
             ctx.args.onSimulationPreparation(
@@ -421,6 +396,7 @@ private fun withResumeEngine(
                     ctx.state.difficulties,
                     mapSimulationConfig(ctx.form, base),
                     recordedBoundary = !ctx.mapView.demo,
+                    robot = ctx.state.robotProfile.envelope,
                 )
             }.also(onCached)
             action(checkpoint, engine)
@@ -479,7 +455,7 @@ private fun startMowingPreviewComputation(
         .put("baseHeading", ctx.mapBase?.entryHeadingDegrees).put("startSource", startRequest.source.name).toString()
     Log.i("PathPreparationTiming", JSONObject(prep.preparationTimingInputs).put("event", "BEGIN").toString())
     val planSpacing = if (form.mode == CoverageMode.SURVEY_GRID) form.signalGridSpacing.toDouble() else form.spacing.toDouble()
-    val planMode = form.mode
+    val planMode = if (form.mode == CoverageMode.SWEEP) CoverageMode.LINES else form.mode
     val planMapBase = ctx.mapBase
     // Start nearest to the robot (fresh BLE position); base if it is charging or unknown.
     val planRobot = if (ctx.mapView.demo || ctx.args.cloud) null else ctx.marker?.takeIf { it.fresh && it.source == "BLE" }?.point
@@ -496,6 +472,7 @@ private fun startMowingPreviewComputation(
     prep.estimate = null
     prep.estimateError = ""
     prep.planningReport = null
+    prep.sweepJoins = null
     val requestConfig = buildPlanningConfig(form, planMode, planSpacing, ctx.minimumCoverage, ctx.mapView.demo)
     val zoneIds = zones.map { it.id }
     prep.begin(calculationInputs) {
@@ -549,38 +526,6 @@ private fun startMowingPreviewComputation(
     }
 }
 
-private fun buildPlanningConfig(
-    form: MowingTaskForm,
-    planMode: CoverageMode,
-    planSpacing: Double,
-    minimumCoverage: Float,
-    demo: Boolean,
-): PlanningConfig = PlanningConfig(
-    spacingM = planSpacing.coerceAtLeast(0.05),
-    marginM = form.margin.toDouble(),
-    cutWidthM = form.cutWidth.toDouble(),
-    minimumCoverage = minimumCoverage.toDouble(),
-    speedMps = form.mowingSpeed.toDouble(),
-    borders = form.borders,
-    borderPasses = form.borderPasses,
-    noGoPasses = form.noGoPasses,
-    bordersFirst = form.bordersFirst,
-    nearbyNoGo = form.nearbyNoGo,
-    boundary = if (demo) BoundaryMeaning.PHYSICAL else BoundaryMeaning.RECORDED_TRACE,
-    outerOffsetM = if (planMode.isSurvey) SurveyOffsetSetting.meters else OuterOffsetSetting.meters,
-    // Zamboni always weighs duration and wear, Spiral has no U-turns between its rings (their toggle is disabled):
-    // the configuration says so too (the zigzag of the Spiral pockets and fallback zones takes the fast U-turns).
-    turnStyle = when {
-        planMode.isSurvey || planMode == CoverageMode.SPIRAL -> TurnStyle.FAST
-        planMode == CoverageMode.ZAMBONI -> TurnStyle.LAWN
-        else -> form.turnStyle
-    },
-    orientation = if (planMode.usesOrientation) form.orientation else OrientationMode.AUTOMATIC,
-    manualAngleDeg = foldAngle(form.manualAngle),
-    spiralDirection = if (planMode == CoverageMode.SPIRAL) form.spiralDirection else SpiralDirection.FROM_EDGE,
-    zamboniBlocks = if (planMode == CoverageMode.ZAMBONI) form.zamboniBlocks else ZamboniBlocks.LARGE,
-)
-
 private suspend fun computePreviewResult(
     ctx: MapPlanningContext,
     calculationMap: RobotMap,
@@ -602,7 +547,10 @@ private suspend fun computePreviewResult(
     val result = withContext(Dispatchers.Default) {
         val coroutine = currentCoroutineContext()
         val startRoutes = planMapBase?.let { b ->
-            RoutePlanning.mission(ctx.map, calculationObstacles, calculationNavigation.accesses, b, recordedBoundary = !ctx.mapView.demo, avoidAreas = ctx.transitAvoid)
+            RoutePlanning.mission(
+                ctx.map, calculationObstacles, calculationNavigation.accesses, b,
+                recordedBoundary = !ctx.mapView.demo, avoidAreas = ctx.transitAvoid, robot = ctx.state.robotProfile.envelope,
+            )
         }
         // Chosen or saved start: nearest free point where the robot can pivot.
         val robotStart = startRequest.point?.let { requested ->
@@ -625,7 +573,8 @@ private suspend fun computePreviewResult(
                 zoneIds,
                 start,
                 config = requestConfig,
-                obstacles = DockClearance.planning(calculationObstacles, planMapBase),
+                robot = ctx.state.robotProfile.envelope,
+                obstacles = DockClearance.planning(calculationObstacles, planMapBase, ctx.state.robotProfile.envelope),
                 navigation = calculationNavigation,
                 end = planMapBase?.point?.takeIf { it != start },
                 orientationMemory = planOrientationMemory,
@@ -640,7 +589,9 @@ private suspend fun computePreviewResult(
             ctx.prep.planningReport = planned.report
         }
         // Height passes: same route repeated, every other pass in reverse.
-        CutPasses.expand(planned.preview, planHeights)
+        CutPasses.expand(planned.preview, planHeights).let { p ->
+            if (requestConfig.turnStyle == TurnStyle.SWEEP) p.copy(rollingLinks = true) else p
+        }
     }
     if (inputsChanged()) throw CancellationException("planning inputs changed")
     return result

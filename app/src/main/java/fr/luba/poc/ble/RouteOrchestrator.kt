@@ -257,11 +257,22 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             routePhysicalRoutes = physicalRoutes
             val routeStart = if (initiallyDocked) engine.baseApproach else Point(requireNotNull(t.x), requireNotNull(t.y))
             val resume = resolveSmartResume(engine, setup.savedResume, skipTo, initiallyDocked)
+            // New mowing limited to a part of the route ([MowRange]): linked blades OFF to its start, return after its stop.
+            val range = if (intent == RouteIntent.FOLLOW && saved == null && !engine.preview.mode.isSurvey) {
+                MowRange.of(engine.config).takeUnless { it.whole }
+            } else {
+                null
+            }
+            val rangeStart = range?.resume(engine.edges)
             val dockCorridor = DockClearance.corridor(engine.base, engine.config.baseEntryHeadingDegrees, engine.config.baseApproachMeters)
-            fun dockFitted(obstacles: List<LocalObstacle>) = DockClearance.fit(obstacles, dockCorridor)
+            val robotEnvelope = state.value.robotProfile.envelope
+            fun dockFitted(obstacles: List<LocalObstacle>) = DockClearance.fit(obstacles, dockCorridor, robotEnvelope)
             logDockMarginAdjustments(dockFitted(state.value.obstacles))
             val missionPlan = if (intent == RouteIntent.FOLLOW) {
-                RobotRoute.missionEdges(engine, routeStart, requireNotNull(t.heading), physicalRoutes, resume?.let { MissionResume.of(it, overlap = skipTo == null) }, returnLanes)
+                RobotRoute.missionEdges(
+                    engine, routeStart, requireNotNull(t.heading), physicalRoutes,
+                    resume?.let { MissionResume.of(it, overlap = skipTo == null) } ?: rangeStart, returnLanes,
+                )
             } else {
                 null
             }
@@ -293,7 +304,7 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                     "returnPercent" to recharge.low, "resumePercent" to recharge.high, "heightMm" to heightMm, "edges" to edgesLog,
                 ),
             )
-            saveInitialCheckpoint(engine, setup, missionPlan, resume, heightMm, cutting, planningAvoidance)
+            saveInitialCheckpoint(engine, setup, missionPlan, resume, heightMm, cutting, planningAvoidance, range)
             host.send(host.reportsCommand(false, periodMs = 200), "ROUTE_REPORTS")
             routeIntent = intent; workWindowEnding = false
             launchRouteMission(
@@ -349,7 +360,7 @@ internal class RouteOrchestrator(private val host: RobotBle) {
     }
 
     private fun saveInitialCheckpoint(engine: MowingSimulation, setup: ValidatedRouteStart, missionPlan: MissionEdges?, resume: MissionCheckpoint?,
-                                      heightMm: Int, cutting: Boolean, planningAvoidance: MissionAvoidance?) {
+                                      heightMm: Int, cutting: Boolean, planningAvoidance: MissionAvoidance?, range: MowRange?) {
         routeCheckpoint = null; routePlan = null
         if (missionPlan == null) return
         // New coverage task: an interrupted move to a point no longer needs to be resumed.
@@ -362,7 +373,20 @@ internal class RouteOrchestrator(private val host: RobotBle) {
             ?: MissionCheckpoint(setup.robotId, MissionProgress.mapKey(engine.map), setup.engineFingerprint, engine.edges.size, engine.preview,
                 cutting, heightMm, setup.recharge.low, setup.recharge.high, totalMeters = MissionProgress.totalCuttingMeters(engine.edges),
                 startedAt = now, avoidance = planningAvoidance ?: MissionAvoidance.of(state.value.difficulties),
-                bladeZones = engine.bladeZones, base = missionBase(engine))
+                bladeZones = engine.bladeZones, base = missionBase(engine)).let { fresh -> range?.checkpoint(engine.edges, fresh) ?: fresh }
+        range?.let { r ->
+            event(
+                "mission_range",
+                tr(
+                    "Part of the route: ${Math.round(r.startPercent)} % to ${Math.round(r.stopPercent)} %",
+                    "Partie du trajet : ${Math.round(r.startPercent)} % à ${Math.round(r.stopPercent)} %",
+                ),
+                mapOf(
+                    "startPercent" to r.startPercent, "stopPercent" to r.stopPercent, "edge" to checkpoint.edge,
+                    "endEdge" to checkpoint.activeEnd?.edge, "skippedMeters" to checkpoint.skippedMeters, "totalMeters" to checkpoint.totalMeters,
+                ),
+            )
+        }
         routeCheckpoint = checkpoint; routePlan = missionPlan; routeEngineEdges = engine.edges
         checkpointEngine = engine; routeTrailMission = checkpoint.startedAt
         persistCheckpoint(checkpoint, force = true)
@@ -386,8 +410,9 @@ internal class RouteOrchestrator(private val host: RobotBle) {
                 val dockResume = (state.value.viaGateway || dockResumeAnyLink) &&
                     DockResume.wanted(rechargeCycle, state.value.robotRoute.running, routeCheckpoint != null) &&
                     DockResume.linkCause(error.message, gatewayOutageSince != 0L)
-                host.requestStop(false, tr("Route interrupted: ${error.message}", "Trajet interrompu : ${error.message}"))
-                if (dockResume && resumeEngine != null) planDockResume(resumeEngine, error.message ?: tr("gateway link", "liaison passerelle"))
+                val willDockResume = dockResume && resumeEngine != null
+                host.requestStop(false, tr("Route interrupted: ${error.message}", "Trajet interrompu : ${error.message}"), willAutoResume = willDockResume)
+                if (willDockResume && resumeEngine != null) planDockResume(resumeEngine, error.message ?: tr("gateway link", "liaison passerelle"))
             }
         }
     }

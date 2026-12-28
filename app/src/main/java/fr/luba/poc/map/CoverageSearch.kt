@@ -169,9 +169,10 @@ internal class CoverageSearch(private val request: CoverageRequest, private val 
     // Length + section penalty heuristic; not a guaranteed mathematical optimum.
     // Optimized mode without an evaluator: U-turns count, otherwise only length decides.
     // Lawn friendly: the wear of the U-turns weighs on the orientation too (longer passes, rolling U-turns).
-    private fun cost(p: Preview) = (request.candidateCost?.invoke(p) ?: (p.meters + p.runs.size*10 +
+    private fun cost(p: Preview) = (request.candidateCost?.invoke(p) ?: (p.meters + p.runs.size * 10 +
         if (mode == CoverageMode.OPTIMIZED) p.connectors * MixedSweep.TURN_COST_M else 0.0)) +
-        if (request.style == TurnStyle.LAWN) p.runs.sumOf { TurnOptimizer.drive(it, request.speedMps).wear } * LAWN_WEAR_COST_M else 0.0
+        (if (request.style.rolling) p.runs.sumOf { TurnOptimizer.drive(it, request.speedMps).wear } * LAWN_WEAR_COST_M else 0.0) +
+        (if (request.style == TurnStyle.SWEEP) (PivotCount.of(p) + 2 * (p.runs.size - 1).coerceAtLeast(0)) * SWEEP_PIVOT_COST_M else 0.0)
 
     private class Evaluated(val candidates: List<Pair<Preview,Double>>, val sweepFailure: IllegalArgumentException?,
                             val routeFailure: IllegalArgumentException? = null)
@@ -179,5 +180,7 @@ internal class CoverageSearch(private val request: CoverageRequest, private val 
     private companion object {
         /** Lawn friendly: equivalent in metres of one degree of wear ([TurnOptimizer.Drive.wear]): 9 m for a U of two pivots. */
         const val LAWN_WEAR_COST_M = 0.05
+        /** Sweep pattern: a pivot weighs like this many metres of driving when the orientation is chosen. */
+        const val SWEEP_PIVOT_COST_M = 5.0
     }
 }

@@ -1921,3 +1921,85 @@ stop that closes the link. See [real mowing](docs/features/real-mowing.md). Test
   [code guidelines](docs/CODE_GUIDELINES.md). Tests: `JoystickPanelStatusTest`, `WirelessDebugKeeperTest`,
   `SweepBarProbeTest`, `MapRouteCanvasCacheTest`, `LiveGeometryTest`, `CodeGuardrailsTest`, `BilingualTextGuardTest`,
   PlatformIO `native` (249 cases), `s3lipo`, and `tcall`.
+
+Version 1.21.0 (191): **Sweep mowing mode, immutable RobotProfile for Yuka mini, gateway Wi-Fi resilience, partial mowing range, and quieter notifications** (community PRs #11 & #12). Gateway Wi-Fi roaming relisten/locks/journal, upload resend and BLE queue stall resume, pilot clock offset, docking retry, progressive turn ramp and spin-stall retry, MowRange partial mowing and per-area remembered settings, OutageAlertSettings and retry-held notifications, SelfCheck.STATION_MOVED, DockedHeading, front-caster drift back-off, immutable RobotProfile for Yuka mini (motion still locked) with per-model transit autonomy factor (1.5x LUBA 2 AWD / 4.0x Yuka mini) and dynamic gateway ReturnCost, and Sweep route mode (Racetrack, SpiralLoops, RollingLink, SweepJoins) with faithful preview of skipped/shortened passes; ESP32 gateway firmware unchanged (gateway-0.6.1).
+
+**Gateway resilience and docking retry (GitHub PR #11, lot 1)**:
+- **Wi-Fi roaming, locks and gateway Wi-Fi journal**: `GatewayService` watches Wi-Fi networks (`GatewayRelisten`) and
+  reopens its listener and mDNS announcement after a network/address change or repeated accept failures, keeps its
+  Wi-Fi and multicast locks held while running, and writes a capped journal (`gateway-log.jsonl`, rotated to
+  `gateway-log.1.jsonl`, 2 MB each) with `GatewayWifiWatch` samples (IPv4, RSSI, channel/frequency, screen, Doze,
+  listener, pilot and router reachability probes every 10 s). Does not read access point BSSID and adds no background
+  location permission. Tests: `GatewayRelistenTest`, `GatewayWifiWatchTest`, `GatewayServiceTest`.
+- **Upload cut by Wi-Fi resent immediately**: on gateway reconnection (`RemoteLegs.linkResumed`), any route or guard
+  upload still waiting for its receipt fails at once with `UploadCut` instead of waiting 60 s and is resent on the new
+  connection (`gateway_upload_resend`, up to 3 times). Tests: `RemoteLegsUploadTest`.
+- **Resume after congested gateway BLE queue**: when the gateway stops tracking on write-queue saturation or an
+  unconfirmed write with the robot stop confirmed (`LinkStall`), the pilot pauses 5 s for the queue to drain and resumes
+  from the real pose (`route_link_stall_recovery`, up to 8 times per mission). Closed links and refused writes still
+  stop the mission. Tests: `LinkStallTest`.
+- **Pilot clock propagated to the phone gateway**: pilot pings carry the pilot's wall clock (8-byte payload, ignored by
+  older gateways and the ESP32); the phone gateway stamps commands with it (`PilotClock`, `Clock.commandNow`, fastest
+  ping in the last 10 s, ignoring offsets beyond ±10 min, reset on clock jumps and disconnect). Tests: `PilotClockTest`.
+- **Docking retry after -1203 ("Recharge has failed")**: the official Mammotion return is retried up to 3 times, 3 s
+  apart, while the robot remains within 1 m of the approach point (`NativeDocking.retry`; timeouts are not retried),
+  and `-1203` errors during docking or dated before the route started no longer stop the mission
+  (`recharge_error_handled`). Tests: `NativeDockingTest`.
+
+**UX, safety, mowing range, and notification improvements (GitHub PRs #11 & #12, lot 2)**:
+- **Charging station moved (self-check 29)**: `SelfCheck.STATION_MOVED` explains the condition and the protection
+  panel shows **Charging station moved** with guidance to re-set the station position in the Mammotion app.
+  Tests: `RobotErrorCatalogTest`.
+- **Docked robot heading**: while charging within 40 cm of a base with a known entry axis, the map draws the robot
+  along the exit line (`DockedHeading`) instead of a stored pose. Tests: `DockedHeadingTest`.
+- **Back-off before turning for front-caster models**: `DriftRecovery.plan(..., backOffFirst)` prefers backing off at
+  least 30 cm along the trail before pivoting on front-caster models (`ModelSupport.casterFront`).
+  Tests: `DriftRecoveryTest`.
+- **Progressive turn start and pivot stall detection**: pure pivots ramp angular speed from 150 over 800 ms
+  (`TurnStart.limit`) and stop/retry twice when heading moves less than 10° in 3 s before reporting a blocked turn
+  (`PivotStall`, handled as a blockage on both local tracking and gateway legs).
+  Tests: `TurnStartTest`, `LegRunnerTest`, `SmartResumeTest`.
+- **Headlamp full brightness**: turning the headlamp on now also sets `lamp_ctrl = power_on`,
+  `ctrl_lamp_bright = true`, and `lamp_bright = 255` (`Commands.manualHeadlamp` in `ReadOnlyPolicy`), keeping the
+  existing map button and gateway keep-alive handling. Tests: `HeadlampTest`.
+- **Partial mowing range and per-area remembered settings**: `MowRange` limits a new mowing to a percentage range of
+  the cutting distance (session-only, excluded from duration estimates, shown greyed with Start/Stop % markers in
+  `MapLive` and `MapRouteCanvas`'s dynamic layer without invalidating `MapStaticLayer` caching). `MowingTaskStore`
+  remembers task settings per selected zone set while sharing battery thresholds.
+  Tests: `MowRangeTest`, `RangePreviewTest`, `MowingTaskAreaTest`, `MapRouteCanvasCacheTest`.
+- **Quieter notifications with immediate off-map alerts**: `OutageAlertSettings` adds a toggle for prolonged outage
+  notifications; `LocalNotifications.resolve` cancels resolved outage notifications and orphaned summaries instead of
+  posting **Link restored**; `RobotAlertCenter.holdDuringRetries` (using `Clock.elapsed()`) holds recoverable alerts
+  for 20 s (+ pending retries up to 3 min) while keeping `AlertKind.OFF_MAP` immediate.
+  Tests: `LocalNotificationsTest`, `RobotAlertHoldTest`, `RobotBleDiversTest`.
+
+**Immutable `RobotProfile` for Yuka mini and calibrated return model (GitHub PRs #11 & #12, lot 3a)**:
+- **Immutable `RobotProfile` instead of shared mutable globals**: adds `RobotModel.YUKA_MINI` with an original
+  illustration (`robot_illustration_yuka_mini.xml`), top-down map drawing (`drawYukaMini`), and `RobotProfile`
+  (413 × 670 mm padded envelope, `frontM = 0.41`, 19 cm cut width, 12 cm default / 13 cm max spacing,
+  `fixedCutHeight = true`, `casterFront = true`, 1.5× stateless `TrackingTolerance`). Threaded explicitly through
+  planning, `PointPlanner` (cache keyed on both shapes and robot envelope), autonomy (`LegSpec.fixedHeight` flag 64),
+  BLE runners, gateway, map, and UI; fixed cutting height controls are hidden on manual-knob models. Motion stays
+  locked in `ModelSupport.VALIDATED_PREFIXES` until validated.
+  Tests: `RobotProfileTest`, `TrackingToleranceTest`, `RobotModelTest`, `LegRunnerTest`.
+- **Calibrated transit return model and dynamic gateway `ReturnCost`**: prices blades-OFF return drives with
+  `RETURN_TIME_FACTOR = 1.0` and a per-model `RobotProfile.transitAutonomyFactor` (conservative `1.5×` default for 4WD
+  LUBA 2 AWD until field-measured, `4.0×` for Yuka mini from field measurements), wired into `ReturnCost.of(...)` and
+  `RouteMission.returnCost()` and sent as an optional trailing field on `LegSpec` so the gateway re-evaluates the
+  return threshold from the robot's live position.
+  Tests: `ReturnReserveTest`, `RobotProfileTest`, `LegRunnerTest`.
+- **Docking approach tolerance widened to 40 cm**: `OrphanDock.APPROACH_M` (reused by
+  `RobotBle.NATIVE_HANDOFF_APPROACH_M`) increases from 20 cm to 40 cm so a final pivot slide does not refuse official
+  Mammotion docking, which plans its own path to the base. Tests: `OrphanDockTest`.
+
+**Sweep mowing mode (GitHub PR #11, lot 3b)**:
+- **Sweep route mode with racetrack passes, spiral outer loops, and Dubins rolling links**: appends
+  `CoverageMode.SWEEP` and `TurnStyle.SWEEP` (mapped onto `LINES` with `TurnStyle.SWEEP`), adds Warnsdorff `Racetrack`
+  pass ordering, `SpiralLoops` outer loop chaining (validated against border and obstacle constraints), `PivotCount`
+  orientation scoring, `RollingLink` Dubins curves across radii 0.8 / 0.6 / 0.45 / 0.35 m, and `SweepJoins` link
+  reordering/trimming; keeps `TurnStyle.LAWN` locked on for Sweep and raises perimeter loops up to 10 (defaulting to 8
+  when Sweep is picked; no-go loops stay capped at 4).
+- **Faithful Sweep preview**: records every skipped or trimmed pass piece in `SweepJoins.Result.omittedPaths`, greys
+  them out in `MowingPreview` and `MapRouteCanvas`'s dynamic layer (over the white center line), updates the default
+  Start marker and `fxRoute` to the adjusted paths, and shows skipped/shortened metres and fallback pivot link counts.
+  Tests: `SweepPatternTest`, `RollingLinkTest`, `SweepJoinsTest`, `MowingTaskSettingsTest`.

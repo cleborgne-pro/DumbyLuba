@@ -33,14 +33,10 @@ import fr.luba.poc.auth.CloudReturnUi
 import fr.luba.poc.ble.RobotUi
 import fr.luba.poc.camera.LiveCameraButton
 import fr.luba.poc.camera.LiveCameraWindow
-import fr.luba.poc.history.MowingCalibration
-import fr.luba.poc.history.MowingForecaster
 import fr.luba.poc.history.realCoverageLayer
-import fr.luba.poc.i18n.tr
 import fr.luba.poc.planning.*
 import fr.luba.poc.protocol.Telemetry
 import fr.luba.poc.simulation.*
-import fr.luba.poc.ui.RobotModel
 import fr.luba.poc.ui.components.*
 import fr.luba.poc.ui.theme.Dimens
 import fr.luba.poc.ui.theme.MammotionColors
@@ -189,7 +185,7 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
     val signals = rememberMapSignals(map, state, sim, layers, mapView.demo)
     SaveMapLayers(context, layers.choice())
     LaunchedEffect(form.mode) { if (!form.mode.isSurvey) form.mowingMode = form.mode }
-    SaveMowingTask(mowingTaskStore, form.settings())
+    SaveMowingTask(mowingTaskStore, form, frame.selected, state.robotRoute.running)
     val follow = rememberRobotFollow()
     val cloudStation = !state.ready && !mapView.demo && args.cloudReturn != null
     fun selectTask(survey: Boolean) {
@@ -213,6 +209,7 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
     val currentPlanningObstacles by rememberUpdatedState(localObstacles)
     val outerOffset by OuterOffsetSetting.flow.collectAsStateWithLifecycle()
     val surveyOffset by SurveyOffsetSetting.flow.collectAsStateWithLifecycle()
+    LaunchedEffect(state.robotProfile) { form.fitRobot(state.robotProfile) }
     val planningInputs = listOf(
         planningMap, localObstacles, frame.selected.toList(), form.mode, form.spacing, form.margin,
         form.cutWidth, minimumCoverage, form.mowingSpeed, form.borders, form.borderPasses, form.noGoPasses,
@@ -221,6 +218,7 @@ private fun MapScreenContent(state: RobotUi, simulation: SimulationSession, args
         form.spiralDirection.takeIf { form.mode == CoverageMode.SPIRAL },
         form.zamboniBlocks.takeIf { form.mode == CoverageMode.ZAMBONI },
         state.zoneOrientations.takeIf { form.orientation == OrientationMode.EACH_SESSION && form.mode.usesOrientation },
+        state.robotProfile,
     )
     val currentPlanningInputs by rememberUpdatedState(planningInputs)
     LaunchedEffect(planningInputs) { previewState.value = null; prep.planningReport = null; prep.estimate = null }
@@ -388,10 +386,14 @@ private fun BoxScope.MapViewportLayers(
         signals.signalView, ctx.accesses, actions.draftAccess, ctx.showingRobotRoute, simWheels, route.resumeSkip,
         pointMove, pointTarget, mapView.demo, recoveryPoints, zoneNameLabels, routeGeometry,
         coverageLayer, paint.takeIf { sheets.selectingZones && it.active },
+        range = ctx.form.range().takeUnless { ctx.form.mode.isSurvey },
+        sweepOmitted = ctx.prep.sweepJoins?.omittedPaths.orEmpty(),
     )
-    val fxRoute = (sim.engine?.preview ?: preview)?.takeIf { sim.state == null && !ctx.showingRobotRoute }?.cuttingPaths.orEmpty()
+    val fxRoute = (sim.engine?.preview ?: preview)?.takeIf { sim.state == null && !ctx.showingRobotRoute }
+        ?.let { ctx.prep.sweepJoins?.paths ?: it.cuttingPaths }.orEmpty()
     val fxRobot = marker?.takeIf { !mapView.demo }?.let { m ->
-        DisplayPose.published(m.point, m.heading).let { it.copy(heading = it.heading ?: 0.0) }
+        val heading = if (args.cloud) m.heading else DockedHeading.shown(m.heading, m.point, state.telemetry.chargeState, ctx.mapBase)
+        DisplayPose.published(m.point, heading).let { it.copy(heading = it.heading ?: 0.0) }
     }
     MapFxLayer(
         { frame.camera },
@@ -404,6 +406,7 @@ private fun BoxScope.MapViewportLayers(
         map = map,
         selected = frame.selected,
         followOffset = { follow.offset?.takeIf { follow.enabled } },
+        casterFront = state.robotProfile.casterFront,
     )
     RobotFollowDriver(follow, frame.camera, fxRobot, mapView.mapSize, viewportTop, viewportBottom) {
         mapScreenProjection(bounds, it, viewportTop, viewportBottom)
@@ -640,40 +643,11 @@ private fun MapAllSheets(
     )
 }
 
-/** Mowing task settings written whenever one of them changes (kept from one task to the next, [MowingTaskStore]). */
-@Composable
-private fun SaveMowingTask(store: MowingTaskStore, settings: MowingTaskSettings) {
-    LaunchedEffect(settings) { store.write(settings) }
-}
-
 /** Layer choice written whenever it changes (kept until the next change, [MapLayerSettings]). */
 @Composable
 private fun SaveMapLayers(context: Context, choice: MapLayerChoice) {
     LaunchedEffect(choice) { MapLayerSettings.save(context, choice) }
 }
-
-/** Recharges of the task: current or done over the total planned at start ("1 / ≈ 2"), or just the number done. */
-internal fun rechargeLine(state: RobotUi): String {
-    val record = state.mowingRecord
-    val done = record?.recharges ?: state.robotRoute.rechargeCycles
-    return record?.let { "$done / ≈ ${maxOf(done, it.forecast.recharges)}" } ?: "$done"
-}
-
-/** Line "1. Aire de jeux → 2. Piscine": actual mowing order; a no-break space keeps each number with its zone. */
-internal fun selectedZoneLine(map: RobotMap, order: List<Long>): String =
-    order.mapIndexedNotNull { index, id -> map.shapes.firstOrNull { it.id == id }?.let { "${index + 1}.\u00A0${MapCorrections.zoneTitle(it, "Zone ${it.id}")}" } }
-        .joinToString(" → ").ifBlank { tr("none", "aucune") }
-
-/** Calibration taken from the robot's real mowing history (none in demo). */
-internal fun estimateCalibration(state: RobotUi, demo: Boolean): MowingCalibration? =
-    if (demo) null else MowingCalibration.from(state.mowingHistory, state.selected?.address)
-
-/** Real mowing estimate: battery of the connected robot (setting otherwise), parameters adjusted by the history. */
-internal fun realEstimate(state: RobotUi, demo: Boolean, meters: Double, speed: Float, autonomy: Float, charge: Float,
-                         battery: Float, low: Float, high: Float): MowingEstimate =
-    MowingForecaster.estimate(meters, speed.toDouble(), autonomy.toDouble(), charge.toDouble(),
-        state.telemetry.battery?.takeIf { state.ready && !demo }?.toDouble() ?: battery.toDouble(), low.toDouble(), high.toDouble(),
-        estimateCalibration(state, demo))
 
 /**
  * Map content compiled in its own class (non-inline composable lambda).
@@ -685,11 +659,3 @@ internal fun realEstimate(state: RobotUi, demo: Boolean, meters: Double, speed: 
  */
 @Composable
 private fun BoxScope.IsolatedBox(content: @Composable BoxScope.() -> Unit) = content()
-
-/**
- * Headlamp button of the side bar: always enabled for a model with a headlamp ([RobotModel.headlamp], or the robot
- * already answered a headlamp read), even before the link is up or on the account map (a tap without the robot link
- * says so); other models only once the robot link is ready. Off on the demo map.
- */
-internal fun headlampEnabled(state: RobotUi, demo: Boolean): Boolean = !demo &&
-    (RobotModel.detect(state.selected?.name).headlamp || state.camera.headlampOn != null || state.ready)

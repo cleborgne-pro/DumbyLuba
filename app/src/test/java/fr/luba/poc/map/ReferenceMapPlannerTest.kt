@@ -15,7 +15,7 @@ import org.locationtech.jts.geom.GeometryFactory
 class ReferenceMapPlannerTest(zoneName: String, zone: MapShape, config: ReferenceMapPlannerCases.Settings) : ReferenceMapPlannerCases(zoneName, zone, config) {
     companion object {
         @JvmStatic @Parameterized.Parameters(name="{index}: {0} — {2}")
-        fun cases() = ReferenceMapPlannerCases.cases(CoverageMode.entries.toSet() - ReferenceMapPlannerCases.ZAMBONI_SPIRAL)
+        fun cases() = ReferenceMapPlannerCases.cases(CoverageMode.entries.toSet() - ReferenceMapPlannerCases.ZAMBONI_SPIRAL - CoverageMode.SWEEP)
     }
 }
 

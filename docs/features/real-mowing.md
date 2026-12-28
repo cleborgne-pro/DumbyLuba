@@ -342,9 +342,13 @@ one (`ReturnLanesTest`).
    least **10 %**, it carries on without stopping; the emergency return then drops to 10 % (shown as "↓ 10 %").
    Otherwise the interrupted edge is stored, the blades stop and the robot follows the local route to the approach
    point in front of the base.
-2. **Docking**: robot stopped (two still positions within 3 cm), at most 20 cm from the approach point, exit from
+2. **Docking**: robot stopped (two still positions within 3 cm), at most 40 cm from the approach point (widened from
+   20 cm so a final pivot slide does not refuse official docking, which plans its own path to the base), exit from
    manual mode then **official Mammotion return**, which only handles the docking. The return must start within 15 s
-   and the charging contact must come within 5 min. The robot may report the charging contact one second before
+   and the charging contact must come within 5 min. If the robot gives up (`-1203` "Recharge has failed") or never
+   starts while still within 1 m of the approach point, the app pauses 3 s and asks again (up to 3 attempts; timeouts
+   are not retried). A `-1203` arriving during docking or dated before the route started no longer stops the mission
+   (`recharge_error_handled`). The robot may report the charging contact one second before
    leaving the "return" state (14): the recharge waits for that exit (30 s at most) instead of interrupting the
    mowing ("Robot state incompatible with the station" on Oct 15, with the robot actually charging, before 0.45.1).
 3. **Charging** up to the **resume** threshold (90 % by default), or **less if the remainder is short**: the robot
@@ -374,17 +378,19 @@ threshold watched is therefore raised to **the estimated cost of the return plus
 10 % by default), whenever that is above the low threshold:
 
 - return cost: distance from the robot to the approach point in front of the base × detour of the real return path,
-  plus the docking corridor, at the estimate speed and duration factor, docking time and the 25 % energy margin
-  included ([remainder estimate](#estimating-the-energy-for-the-remainder-0480)); the detour (real path / straight
-  line, 1 to 4, 1.5 before the first measure) is measured at the start of each blade range on the mission's
-  navigation (no-go zones, obstacles), off the tracking loop; the threshold is refreshed every 5 s;
+  plus the docking corridor, at the estimate speed with a direct-drive duration factor of **1.0** (not the mowing
+  duration factor) and a conservative **1.5×** blades-OFF autonomy multiplier for the 4WD LUBA 2 AWD, docking time and
+  the 25 % energy margin included; the detour (real path / straight line, 1 to 4, 1.5 before the first measure) is
+  measured at the start of each blade range on the mission's navigation (no-go zones, obstacles), off the tracking loop;
+  the threshold is refreshed every 5 s;
 - the threshold never goes below the low threshold (near the base nothing changes) nor above the resume threshold
   minus 15 points (each recharge then buys some mowing, instead of leaving at 60 % to come back at 55 %) or 80 %; it is shown next to the battery like the 10 % floor ("↓ 34 %");
 - when it is reached above the low threshold, the robot makes the same choice as at the low threshold: finish then go
   home if the remainder allows it (10 % floor), otherwise return to recharge ("Return reserve (34 %) · BLE return ·
   blades OFF"; log `route_return_reserve` with the battery, the threshold, the reserve and the detour);
-- with the gateway, the threshold in force when a tracking job is handed over is sent with it (the gateway stops at
-  it on its own);
+- with the gateway, the linear `ReturnCost` model travels as an optional trailing field on `LegSpec`, so the gateway
+  re-evaluates the return threshold from the robot's live position during the leg (older gateways keep the fixed
+  threshold sent at the start of the leg);
 - surveys, runs with blades stopped and debug mowings keep the fixed low threshold (no mowing measurement).
 
 The simulation applies the same rule (`ReturnReserve`, the reserve of the task settings): on the reference map, every

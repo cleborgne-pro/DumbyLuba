@@ -77,4 +77,17 @@ class RemoteLegsUploadTest {
         yield(); gateway.answer(); again.await()
         assertEquals(2, gateway.begun)
     }
+
+    @Test fun anUploadCutByTheWifiFailsAtTheReconnectionAndIsSentAgain() = runBlocking {
+        val gateway = gateway()
+        val cut = async { runCatching { gateway.legs.ensureRoute(route) } }
+        yield()
+        assertEquals(1, gateway.pending.size)
+        gateway.legs.linkResumed()
+        assertTrue(cut.await().exceptionOrNull() is RemoteLegs.UploadCut)
+        val resent = async { gateway.legs.ensureRoute(route) }
+        yield(); gateway.answer()
+        resent.await()
+        assertEquals(2, gateway.begun)
+    }
 }

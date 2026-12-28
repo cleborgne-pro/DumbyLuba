@@ -3,6 +3,7 @@ package fr.luba.poc.simulation
 import fr.luba.poc.diagnostics.MapNavFollower
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.Point
+import kotlin.math.roundToInt
 
 /**
  * Drift tolerated during a return to base (slope, wet grass…): the robot may deviate from the planned route without
@@ -37,11 +38,20 @@ object ReturnDrift {
      * measured position (evaluated only beyond the normal deviation). [base]: base safety zone; unknown, no tolerance
      * (normal deviation).
      */
-    fun failure(deviationM: Double, edge: Int, returning: Boolean, position: Point, base: BaseZone?,
-                /** Pivot in progress or the reconvergence following it ([PivotSlide.active]): slide tolerated. */
-                slide: Boolean = false, bodySafe: (Point) -> Boolean): String? {
-        if (deviationM <= MapNavFollower.MAX_DEVIATION_M) return null
+    fun failure(
+        deviationM: Double,
+        edge: Int,
+        returning: Boolean,
+        position: Point,
+        base: BaseZone?,
+        /** Pivot in progress or the reconvergence following it ([PivotSlide.active]): slide tolerated. */
+        slide: Boolean = false,
+        maxDeviationM: Double = MapNavFollower.MAX_DEVIATION_M,
+        bodySafe: (Point) -> Boolean,
+    ): String? {
+        if (deviationM <= maxDeviationM) return null
         val cm = "%.0f cm".format(deviationM * 100)
+        val limitCm = (maxDeviationM * 100).roundToInt()
         if (slide && !(returning && base != null)) {
             if (deviationM > PivotSlide.MAX_M) return tr("Pivot slide >${(PivotSlide.MAX_M * 100).toInt()} cm ($cm, edge ${edge + 1})",
                 "Glissement au pivot >${(PivotSlide.MAX_M * 100).toInt()} cm ($cm, arête ${edge + 1})")
@@ -50,7 +60,9 @@ object ReturnDrift {
             if (!bodySafe(position)) return tr("Slide of $cm outside the safe zone (edge ${edge + 1})", "Glissement de $cm hors de la zone sûre (arête ${edge + 1})")
             return null
         }
-        if (!returning || base == null) return tr("Route deviation >30 cm ($cm, edge ${edge + 1})", "Écart au trajet >30 cm ($cm, arête ${edge + 1})")
+        if (!returning || base == null) {
+            return tr("Route deviation >$limitCm cm ($cm, edge ${edge + 1})", "Écart au trajet >$limitCm cm ($cm, arête ${edge + 1})")
+        }
         if (deviationM > MAX_M) return tr("Route deviation >${(MAX_M * 100).toInt()} cm during the return ($cm, edge ${edge + 1})",
             "Écart au trajet >${(MAX_M * 100).toInt()} cm pendant le retour ($cm, arête ${edge + 1})")
         if (position.distance(base.station) < base.radiusM) return tr("Drift of $cm inside the base safety zone (edge ${edge + 1})",

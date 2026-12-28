@@ -372,6 +372,7 @@ fun MapFxLayer(
     selected: Collection<Long> = emptyList(),
     /** Offset forced by robot following ([RobotFollow]), read only by the layer. */
     followOffset: () -> Point? = { null },
+    casterFront: Boolean = false,
 ) {
     val colors = MammotionColors
     val motion = rememberMapMotion()
@@ -453,7 +454,7 @@ fun MapFxLayer(
                 drawCircle(colors.TextTertiary.copy(alpha = 0.25f), base * 1.2f, o)
                 drawCircle(colors.TextTertiary, base, o, style = Stroke(1.5f * unit))
             }
-            drawLuba(o, lubaDrawScale(proj.scale, 12.dp.toPx(), zoom), at.heading ?: 90.0, wheels)
+            drawLuba(o, lubaDrawScale(proj.scale, 12.dp.toPx(), zoom), at.heading ?: 90.0, wheels, casterFront = casterFront)
         }
     }
 }
