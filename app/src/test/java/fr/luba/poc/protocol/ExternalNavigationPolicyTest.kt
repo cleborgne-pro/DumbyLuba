@@ -27,6 +27,13 @@ class ExternalNavigationPolicyTest {
         assertFalse(ExternalNavigationPolicy.allows(commands.leaveDock(), nativeReturn = true))
         listOf(1, 3, 7).forEach { assertFalse(ExternalNavigationPolicy.allows(commands.taskControl(it), nativeReturn = true)) }
     }
+    @Test fun leaveDockOnlyWhenExplicitlyChosen() {
+        assertTrue(ExternalNavigationPolicy.allows(commands.leaveDock(), leavePile = true))
+        // The leave-dock allowance opens neither mowing, nor the native return, nor any other native action.
+        assertFalse(ExternalNavigationPolicy.allows(commands.prepareMowing(MowConfig(listOf(1))), leavePile = true))
+        assertFalse(ExternalNavigationPolicy.allows(commands.returnToDock(), leavePile = true))
+        listOf(1, 3, 5, 7).forEach { assertFalse(ExternalNavigationPolicy.allows(commands.taskControl(it), leavePile = true)) }
+    }
     @Test fun permitsLocalMotionBladesMapReadsAndEmergencyStops() {
         listOf(commands.movement(30,20), commands.stop(), commands.manualBlades(true,60),
             commands.manualBlades(false,60), commands.bladeHeight(50), commands.mapHashes(),

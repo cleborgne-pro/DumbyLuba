@@ -61,6 +61,12 @@ class SimulatedRobotEnv(
     var dropHeading = false
     /** Charging contacts: chargeState 1 while the robot is less than 8 cm from this point (null: never charging). */
     var dock: Point? = null
+    /** Robot that ignores motion commands while it charges, and only leaves through the firmware's leave-dock. */
+    var ignoresMotionWhileCharging = false
+    /** What the firmware's leave-dock does: metres driven straight ahead, then degrees turned on the spot. */
+    var firmwareLeaveM = 1.27
+    var firmwareLeaveTurn = -92.0
+    private val firmwareSteps = ArrayDeque<Pair<Double, Double>>()
     /** Error added to the published heading (wrong heading when stopped, realigned while rolling on the real robot). */
     var headingBias = 0.0
     var obstacleList: List<LegObstacle> = emptyList()
@@ -129,6 +135,10 @@ class SimulatedRobotEnv(
             pending.addLast(setpoint.linear to -setpoint.angular)   // Commands.movement inverts the angular value for the firmware
         } else {
             val message = LubaMsg.parseFrom(payload)
+            if (message.hasNav() && message.nav.todevOneTouchLeavePile == 1) {
+                repeat(25) { firmwareSteps.addLast(firmwareLeaveM / 25 to 0.0) }
+                repeat(15) { firmwareSteps.addLast(0.0 to firmwareLeaveTurn / 15) }
+            }
             if (message.hasDriver() && message.driver.hasMowCtrlByHand()) {
                 val hand = message.driver.mowCtrlByHand
                 manual = hand.mainCtrl == 1
@@ -148,7 +158,12 @@ class SimulatedRobotEnv(
 
     private fun step() {
         if (!staleEverything) {
-            val (l, a) = if (pending.isEmpty()) 0 to 0 else pending.removeFirst()
+            val queued = if (pending.isEmpty()) 0 to 0 else pending.removeFirst()
+            val charging = dock?.let { it.distance(Point(x, y)) < 0.08 } == true
+            val (l, a) = if (firmwareSteps.isNotEmpty() || (ignoresMotionWhileCharging && charging)) 0 to 0 else queued
+            firmwareSteps.removeFirstOrNull()?.let { (metres, turn) ->
+                x += metres * cos(Math.toRadians(heading)); y += metres * sin(Math.toRadians(heading)); heading += turn
+            }
             val linear = sign(l.toDouble()) * max(0, abs(l) - friction)
             val angular = sign(a.toDouble()) * max(0, abs(a) - angularFriction)
             val k = 1 - exp(-0.05 / tauS)

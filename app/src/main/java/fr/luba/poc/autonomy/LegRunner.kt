@@ -11,6 +11,7 @@ import fr.luba.poc.obstacles.FollowObstacleGuard
 import fr.luba.poc.obstacles.RobotProfile
 import fr.luba.poc.protocol.CollisionLatch
 import fr.luba.poc.protocol.Commands
+import fr.luba.poc.protocol.ExternalNavigationPolicy
 import fr.luba.poc.protocol.OffMapLatch
 import fr.luba.poc.protocol.SelfCheck
 import fr.luba.poc.protocol.Telemetry
@@ -162,6 +163,9 @@ class LegRunner(
         val exit = DockExit(path[0].a, path[0].b, TrackingTolerance.dockExitLateralM(profile))
         val begin = env.now()
         val motionProgress = MotionProgressGuard()
+        // Where the robot stood when the exit started ([PileLeave]).
+        var exitOrigin: Point? = null
+        val pileLeave = PileLeave()
         var exitOverlapLogged = false
         var nextSync = begin; var nextReports = begin
         var seq = 0L
@@ -176,12 +180,26 @@ class LegRunner(
             val live = view.telemetry
             NavSafety.tickFailure(now - view.devicePrevious, live.battery, live.sensorStatus, false, -1)?.let { error(it) }
             check(SelfCheck.nominal(live.selfCheck)) { tr("Robot protection active (${live.selfCheck})", "Protection robot active (${live.selfCheck})") }
-            check(live.robotState in listOf(11, 15, 20, 39)) {
-                tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})")
-            }
             NavSafety.automaticPositionFailure(now - view.positionPrevious, live.x, live.y)?.let { error(it) }
             val position = Point(requireNotNull(live.x), requireNotNull(live.y))
             val reported = requireNotNull(live.heading).also { check(it.isFinite()) }
+            // Robot ignoring the exit while it charges: the firmware's own leave-dock once, then the way to the link point.
+            // Before the state check: the robot reports its own states while the firmware drives it off.
+            val standing = exitOrigin ?: position.also { exitOrigin = it }
+            val charging = live.chargeState != null && live.chargeState != 0
+            when (pileLeave.step(now, position, standing, begin, charging, SelfCheck.nominal(live.selfCheck))) {
+                PileLeave.Step.SEND -> { leavePile(position, live, now - begin); continue }
+                PileLeave.Step.WAIT -> { env.delay(200); continue }
+                PileLeave.Step.TIMEOUT -> error(tr("Mammotion leave-dock not finished in ${PileLeave.TIMEOUT_MS / 1000} s",
+                    "Sortie de station Mammotion non terminée en ${PileLeave.TIMEOUT_MS / 1000} s"))
+                PileLeave.Step.TOO_FAR -> error(tr("Mammotion leave-dock went further than %.1f m",
+                    "Sortie de station Mammotion allée au-delà de %.1f m").format(PileLeave.MAX_M))
+                PileLeave.Step.DONE -> return afterFirmwareLeave(live, position, reported, standing, begin)
+                PileLeave.Step.APP -> Unit
+            }
+            check(live.robotState in listOf(11, 15, 20, 39)) {
+                tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})")
+            }
             if (trail.lastOrNull()?.distance(position)?.let { it > 0.03 } != false) {
                 trail.addLast(position); while (trail.size > TRAIL_POINTS) trail.removeFirst()
             }
@@ -222,6 +240,48 @@ class LegRunner(
         }
         env.event("route_dock_exit", tr("Slow straight exit to the link point", "Sortie rectiligne lente jusqu'au point de liaison"), mapOf("durationMs" to env.now() - begin,
             "headingJumpDeg" to exit.headingJump))
+        return LegResult(spec.legId, LegOutcome.DONE, path.size, calibration = calibration(), trail = recentTrail())
+    }
+
+    /**
+     * Firmware leave-dock requested once ([PileLeave.Step.SEND]): the app's exit stopped, then `todev_one_touch_leave_pile`
+     * sent only with the explicit [ExternalNavigationPolicy] allowance (`leavePile`) and a nominal self-check.
+     */
+    private suspend fun leavePile(position: Point, live: Telemetry, waitedMs: Long) {
+        check(SelfCheck.nominal(live.selfCheck)) { tr("Robot protection active (${live.selfCheck})", "Protection robot active (${live.selfCheck})") }
+        val leave = commands.leaveDock()
+        check(ExternalNavigationPolicy.allows(leave, leavePile = true)) { tr("Mammotion leave-dock refused", "Sortie de station Mammotion refusée") }
+        env.purge(); env.send(commands.stop(), "ROUTE_DOCK_EXIT_HOLD")
+        env.send(leave, "ROUTE_DOCK_LEAVE_PILE")
+        env.event(PileLeave.EVENT, tr("Robot not moving off its station while charging: Mammotion leave-dock requested",
+            "Robot immobile sur sa station en charge : sortie de station Mammotion demandée"),
+            mapOf("x" to position.x, "y" to position.y, "battery" to live.battery, "chargeState" to live.chargeState, "waitedMs" to waitedMs))
+        env.delay(200)
+    }
+
+    /**
+     * Robot left off its station by the firmware ([PileLeave]), [position] and [heading] as it stands. The straight exit
+     * is not carried on: the firmware may leave the robot turned (about 90° in the field: the exit then drove 28 cm out
+     * of its corridor). Within [PileLeave.NEAR_M] of the link point the exit is over and the route starts from here;
+     * otherwise the usual tracking, which turns the robot first, brings it there with the bumper watched.
+     */
+    private suspend fun afterFirmwareLeave(live: Telemetry, position: Point, heading: Double, standing: Point, begin: Long): LegResult {
+        check(live.robotState in listOf(11, 15, 20, 39)) {
+            tr("Robot state incompatible with the station (state ${live.robotState})", "État robot incompatible avec la station (état ${live.robotState})")
+        }
+        val approach = path[0].b
+        val remaining = position.distance(approach)
+        env.event(PileLeave.EVENT + "_done", tr("Off the station by the Mammotion leave-dock", "Hors de la station par la sortie Mammotion"),
+            mapOf("x" to position.x, "y" to position.y, "heading" to heading, "distanceM" to position.distance(standing), "toLinkPointM" to remaining))
+        if (remaining > PileLeave.NEAR_M) {
+            val link = spec.copy(from = 0, cutting = false, shown = false, watchBattery = false, departure = false, lastArrivalM = null,
+                baseApproach = null, sampling = false, dockExit = false)
+            val reached = LegRunner(env, link, listOf(SimEdge(position, approach, false)), guard, physicalGuard, profile).run()
+            if (reached.outcome != LegOutcome.DONE) return reached.copy(outcome = LegOutcome.FAILED, index = 0)
+        }
+        env.purge(); env.send(commands.stop(), "ROUTE_DOCK_EXIT_STOP")
+        env.event("route_dock_exit", tr("Left the station by the Mammotion leave-dock", "Station quittée par la sortie Mammotion"),
+            mapOf("durationMs" to env.now() - begin))
         return LegResult(spec.legId, LegOutcome.DONE, path.size, calibration = calibration(), trail = recentTrail())
     }
 
