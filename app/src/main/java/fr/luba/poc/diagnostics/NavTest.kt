@@ -108,7 +108,12 @@ object NavSafety {
         /** Cutting heights of the connected model. */
         heights: CutHeightRange = CutHeightRange.forRobot(name),
     ): String? {
-        if (!ModelSupport.motionValidated(name)) return tr("Walk reserved for a LUBA 2 identified as Luba-VS or Luba-VP", "Marche réservée au LUBA 2 identifié Luba-VS ou Luba-VP")
+        if (!ModelSupport.motionValidated(name)) {
+            return tr(
+                "Walk reserved for a validated model (Luba-VS, Luba-VP, Yuka-MN)",
+                "Marche réservée à un modèle validé (Luba-VS, Luba-VP, Yuka-MN)",
+            )
+        }
         if (campaignRunning) return tr("Stop the BLE campaign before the walk", "Arrêter la campagne BLE avant la marche")
         if (bladeTestRunning) return tr("Finish the cutting test before the walk", "Terminer l'essai de coupe avant la marche")
         if (mapLoading) return tr("Wait for the map to be read", "Attendre la lecture de carte")

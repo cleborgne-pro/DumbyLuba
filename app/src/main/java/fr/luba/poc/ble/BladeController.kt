@@ -137,6 +137,12 @@ internal class BladeController(private val host: RobotBle) {
         if (state.value.robotRoute.running) { host.status(tr("Finish the BLE route first", "Terminer le trajet BLE")); return }
         if (state.value.manualActive) { host.status(tr("Release the joystick before this action", "Relâcher le joystick avant cette action")); return }
         try {
+            check(!state.value.robotProfile.fixedCutHeight) {
+                tr(
+                    "Cutting height is set by a manual knob on this model",
+                    "La hauteur de coupe se règle par molette manuelle sur ce modèle",
+                )
+            }
             require(timeoutMs in 10_000..120_000) { tr("Timeout out of range", "Délai d'attente hors plage") }
             bladeGuard(mm)
             check(!bladeMayBeOn && !state.value.bladeTestActive && heightTarget == null && heightJob == null) {
@@ -484,6 +490,12 @@ internal class BladeController(private val host: RobotBle) {
     fun startHeightSequence(targets: List<Int>) {
         if (state.value.heightSequence.running || heightSequenceJob?.isActive == true) return
         try {
+            check(!state.value.robotProfile.fixedCutHeight) {
+                tr(
+                    "Cutting height is set by a manual knob on this model",
+                    "La hauteur de coupe se règle par molette manuelle sur ce modèle",
+                )
+            }
             require(targets.isNotEmpty() && targets.size <= 6 && targets.all { it in state.value.cutHeights }) { tr("Invalid height sequence", "Séquence de hauteur invalide") }
             check(heightTarget == null && !state.value.bladeHeightPending) { tr("Height adjustment already pending", "Réglage de hauteur déjà en attente") }
             bladeGuard(targets.first())

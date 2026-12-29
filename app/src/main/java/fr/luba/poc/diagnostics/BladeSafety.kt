@@ -23,11 +23,11 @@ object BladeSafety {
                /** Model check: validated model, or a model trial for the blade test ([fr.luba.poc.protocol.ModelTrial]). */
                modelAllowed: Boolean = ModelSupport.motionValidated(name)): List<BladeCheck> = listOf(
         BladeCheck(
-            "Robot LUBA 2",
+            tr("Validated model", "Modèle validé"),
             modelAllowed,
             tr(
-                "Test reserved for a LUBA 2 identified as Luba-VS or Luba-VP (or a model trial armed)",
-                "Test réservé au LUBA 2 identifié Luba-VS ou Luba-VP (ou à un essai du modèle armé)",
+                "Test reserved for a validated model (Luba-VS, Luba-VP, Yuka-MN, or a model trial armed)",
+                "Test réservé à un modèle validé (Luba-VS, Luba-VP, Yuka-MN, ou à un essai du modèle armé)",
             ),
         ),
         BladeCheck(tr("BLE diagnostics stopped", "Diagnostic BLE arrêté"), !campaignRunning, tr("Stop the BLE campaign before this test", "Arrêter la campagne BLE avant ce test")),

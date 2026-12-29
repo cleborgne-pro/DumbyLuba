@@ -20,7 +20,7 @@ everything can be interrupted with STOP. This page summarizes these protections 
 
 ## Read-only mode for the models that are not validated
 
-Motion and blade commands are reserved for the validated model, the LUBA 2 AWD (`Luba-VS…` and X series `Luba-VP…`). Every other Mammotion
+Motion and blade commands are reserved for the validated models: the LUBA 2 AWD (`Luba-VS…` and X series `Luba-VP…`) and the Yuka mini (`Yuka-MN…`). Every other Mammotion
 mower is in read-only mode: the Bluetooth send lets through only read and stop commands, routes and the native
 return are refused before they start. See [supported models](supported-models.md).
 

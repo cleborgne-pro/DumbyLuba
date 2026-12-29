@@ -18,15 +18,17 @@ import kotlinx.coroutines.flow.asStateFlow
  * Support level of the connected Mammotion mower, from its Bluetooth name.
  *
  * Only the models validated in the field may receive motion, blade, blade-height or navigation-task commands: today
- * the LUBA 2 AWD identified as `Luba-VS…` and its X series `Luba-VP…` (same platform and firmware, unlocked after the
- * report of a 3000X owner, DumbyLuba#1). Every other Mammotion mower (LUBA 1, LUBA 3, LUBA mini, Yuka…) is connected
+ * the LUBA 2 AWD identified as `Luba-VS…`, its X series `Luba-VP…` (same platform and firmware, unlocked after the
+ * report of a 3000X owner, DumbyLuba#1), and the Yuka mini `Yuka-MN…` (validated via the three model trial tests on a
+ * Yuka mini 600, `HM020080YKMINI06`, firmware `1.30.37.5`, DumbyLuba#4). Every other Mammotion mower (LUBA 1, LUBA 3,
+ * LUBA mini, other Yuka models…) is connected
  * in **read-only** mode: connection, telemetry, map reading, error and self-check
  * queries, camera and diagnostics export, with the stop commands still available. Name prefixes come from the
  * Mammotion app table (PyMammotion `DeviceType`); pool cleaners (Spino) and RTK stations are not mowers.
  */
 object ModelSupport {
     /** Bluetooth name prefixes of the models validated on a real robot (motion and blades allowed). */
-    val VALIDATED_PREFIXES = listOf("Luba-VS", "Luba-VP")
+    val VALIDATED_PREFIXES = listOf("Luba-VS", "Luba-VP", "Yuka-MN")
 
     /** Bluetooth name prefixes of Mammotion mowers listed by the scan. */
     val MOWER_PREFIXES = listOf("Luba", "Yuka", "Ezy-", "Kumar", "Maston")
@@ -84,8 +86,10 @@ object ModelSupport {
 
     /** Refusal shown when a motion or blade action is requested on a model that is not validated, null otherwise. */
     fun refusal(name: String?): String? = if (motionValidated(name)) null else
-        tr("Read-only: this robot model is not validated yet, motion and blades are disabled (only the LUBA 2 AWD, Luba-VS and X series Luba-VP, is validated)",
-            "Lecture seule : ce modèle de robot n'est pas encore validé, mouvements et lames désactivés (seul le LUBA 2 AWD, Luba-VS et série X Luba-VP, est validé)")
+        tr(
+            "Read-only: this robot model is not validated yet, motion and blades are disabled (validated: LUBA 2 AWD Luba-VS / X series Luba-VP, Yuka mini Yuka-MN)",
+            "Lecture seule : ce modèle de robot n'est pas encore validé, mouvements et lames désactivés (validés : LUBA 2 AWD Luba-VS / série X Luba-VP, Yuka mini Yuka-MN)",
+        )
 }
 
 /**

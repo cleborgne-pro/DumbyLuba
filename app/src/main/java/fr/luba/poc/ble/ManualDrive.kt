@@ -102,7 +102,9 @@ internal class ManualDrive(private val host: RobotBle) {
                 !state.value.backOffPending && !state.value.unlockPending &&
                 !host.blades.bladeMayBeOn && !host.blades.bladeOffPending) { tr("Finish the mission or test in progress", "Terminer la mission ou l'essai en cours") }
             val robotName = state.value.selected?.name
-            check(ModelTrial.testAllowed(robotName, SystemClock.elapsedRealtime())) { tr("LUBA 2 required (or model trial armed)", "LUBA 2 requis (ou essai du modèle armé)") }
+            check(ModelTrial.testAllowed(robotName, SystemClock.elapsedRealtime())) {
+                tr("Validated model required (or model trial armed)", "Modèle validé requis (ou essai du modèle armé)")
+            }
             // 20: manual mode kept by the previous gesture for bumper detection (released a moment ago).
             check(t.robotState in listOf(11,20)) { tr("Robot not ready", "Robot non prêt") }
             val failure = TeachSafety.tickFailure(if (devicePrevious == 0L) null else SystemClock.elapsedRealtime()-devicePrevious,

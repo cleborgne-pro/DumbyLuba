@@ -17,7 +17,7 @@ import org.junit.Test
 
 /** Immutable per-model physical and control profiles, with zero shared mutable globals. */
 class RobotProfileTest {
-    @Test fun `resolves Yuka mini and LUBA 2 profiles without unlocking Yuka motion`() {
+    @Test fun `resolves Yuka mini and LUBA 2 profiles with Yuka mini validated`() {
         val yuka = RobotProfile.of("Yuka-MNDEMO01")
         assertEquals(RobotProfile.YUKA_MINI, yuka)
         assertEquals(0.413, yuka.envelope.widthM, 1e-9)
@@ -30,7 +30,8 @@ class RobotProfileTest {
         assertTrue(yuka.fixedCutHeight)
         assertEquals(1.5, yuka.trackingToleranceFactor, 1e-9)
         assertEquals(4.0, yuka.transitAutonomyFactor, 1e-9)
-        assertFalse("Yuka mini motion must remain locked", ModelSupport.motionValidated("Yuka-MNDEMO01"))
+        assertTrue("Yuka mini motion validated (DumbyLuba#4)", ModelSupport.motionValidated("Yuka-MNDEMO01"))
+        assertFalse("Yuka Mini 2 LiDAR stays locked", ModelSupport.motionValidated("Yuka-MLXDEMO01"))
 
         assertEquals(RobotProfile.LUBA2, RobotProfile.of("Luba-VSDEMO01"))
         assertEquals(1.5, RobotProfile.LUBA2.transitAutonomyFactor, 1e-9)

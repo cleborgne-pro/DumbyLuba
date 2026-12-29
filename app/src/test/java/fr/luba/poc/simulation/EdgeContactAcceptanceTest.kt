@@ -1,10 +1,12 @@
 package fr.luba.poc.simulation
 
+import fr.luba.poc.i18n.I18n
 import fr.luba.poc.map.MapShape
 import fr.luba.poc.map.Point
 import fr.luba.poc.map.RobotMap
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.obstacles.RobotEnvelope
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -219,6 +221,26 @@ class EdgeContactAcceptanceTest {
         // Nothing skipped (transit): the 15 m floor only.
         assertTrue(refused(52.8, 0.0))
         assertTrue(requireNotNull(ObstacleBypass.detourRefusal(any.copy(bypassMeters = 79.2, skippedCuttingMeters = 14.1))).contains("42,3"))
+    }
+
+    @Test fun messagesFollowAppLanguageLocaleRegardlessOfHostDefault() {
+        val any = RouteRepair(emptyList(), emptyList(), EdgeContactAcceptanceTest.planner, null, null, 1, 0.0, 0.0)
+        val previousLocale = Locale.getDefault()
+        val previousOverride = I18n.override
+        try {
+            Locale.setDefault(Locale.US)
+            I18n.override = "fr"
+            assertTrue(requireNotNull(EdgeContact.longLink(52.0)).contains("52,0 m"))
+            assertTrue(requireNotNull(ObstacleBypass.detourRefusal(any.copy(bypassMeters = 79.2, skippedCuttingMeters = 14.1))).contains("42,3"))
+
+            Locale.setDefault(Locale.FRANCE)
+            I18n.override = "en"
+            assertTrue(requireNotNull(EdgeContact.longLink(52.0)).contains("52.0 m"))
+            assertTrue(requireNotNull(ObstacleBypass.detourRefusal(any.copy(bypassMeters = 79.2, skippedCuttingMeters = 14.1))).contains("42.3"))
+        } finally {
+            I18n.override = previousOverride
+            Locale.setDefault(previousLocale)
+        }
     }
 
     companion object {

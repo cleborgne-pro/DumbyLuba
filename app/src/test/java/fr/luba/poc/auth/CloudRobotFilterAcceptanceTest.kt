@@ -63,7 +63,7 @@ class CloudRobotFilterAcceptanceTest {
             }
         }
         // Whatever name passes motionValidated also passes the name filter: the key never widens motion.
-        listOf("Luba-VS1", " luba-vp2 ", "LUBA-VSX").forEach {
+        listOf("Luba-VS1", " luba-vp2 ", "LUBA-VSX", "Yuka-MN1").forEach {
             assertTrue(it, ModelSupport.motionValidated(it)); assertTrue(it, ModelSupport.isMower(it))
         }
     }

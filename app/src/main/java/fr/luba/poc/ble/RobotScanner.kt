@@ -69,7 +69,7 @@ internal class RobotScanner(private val host: RobotBle) {
                     )
                 }
                 if (name == null) return@post
-                // Every Mammotion mower is listed; only the validated models (Luba-VS, Luba-VP) leave read-only mode.
+                // Every Mammotion mower is listed; only the validated models (Luba-VS, Luba-VP, Yuka-MN) leave read-only mode.
                 if (!ModelSupport.isMower(name)) return@post
                 val device = SeenRobot(name, result.device.address, result.rssi)
                 event("scan_result", tr("BLE robot detected", "Robot BLE détecté"), mapOf("name" to name, "address" to device.address,

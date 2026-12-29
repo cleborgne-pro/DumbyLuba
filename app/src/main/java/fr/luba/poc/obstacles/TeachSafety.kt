@@ -51,9 +51,12 @@ object TeachSafety {
         modelAllowed: Boolean = ModelSupport.motionValidated(name),
     ): List<Triple<String, Boolean, String>> = listOf(
         Triple(
-            "Robot LUBA 2",
+            tr("Validated model", "Modèle validé"),
             modelAllowed,
-            tr("Reserved for a LUBA 2 identified as Luba-VS or Luba-VP (or a model trial armed)", "Réservé au LUBA 2 identifié Luba-VS ou Luba-VP (ou à un essai du modèle armé)"),
+            tr(
+                "Reserved for a validated model (Luba-VS, Luba-VP, Yuka-MN, or a model trial armed)",
+                "Réservé à un modèle validé (Luba-VS, Luba-VP, Yuka-MN, ou à un essai du modèle armé)",
+            ),
         ),
         Triple(
             tr("BLE diagnostics stopped", "Diagnostic BLE arrêté"),

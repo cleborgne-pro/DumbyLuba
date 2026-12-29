@@ -38,8 +38,10 @@ internal class MapSyncLink(private val host: RobotBle) : MapSyncPort {
     override fun refusal(): String? {
         val ui = state.value
         return when {
-            !ModelSupport.motionValidated(ui.selected?.name) -> tr("Writing to the robot map is reserved for a validated LUBA 2 (Luba-VS, Luba-VP)",
-                "L'écriture dans la carte du robot est réservée à un LUBA 2 validé (Luba-VS, Luba-VP)")
+            !ModelSupport.motionValidated(ui.selected?.name) -> tr(
+                "Writing to the robot map is reserved for a validated model (Luba-VS, Luba-VP, Yuka-MN)",
+                "L'écriture dans la carte du robot est réservée à un modèle validé (Luba-VS, Luba-VP, Yuka-MN)",
+            )
             host.gatt == null || !ui.ready || closing -> tr("Connect the robot (Bluetooth or gateway) first", "Connectez d'abord le robot (Bluetooth ou passerelle)")
             !ui.mammotionMap.complete || ui.mammotionMap.source.contains("DÉMONSTRATION", true) -> tr("Read the robot map first", "Lisez d'abord la carte du robot")
             ui.mapLoading -> tr("Wait for the end of the map reading", "Attendez la fin de la lecture de la carte")

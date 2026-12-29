@@ -1,5 +1,6 @@
 package fr.luba.poc.simulation
 
+import fr.luba.poc.i18n.I18n
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.MapShape
 import fr.luba.poc.map.Point
@@ -263,7 +264,7 @@ object EdgeContact {
      */
     fun longLink(rejoinMeters: Double, maxM: Double = MAX_LINK_M): String? = if (rejoinMeters <= maxM) null else
         tr("resume link of %.1f m blades OFF, more than %.1f m: handled as an obstacle", "raccord de reprise de %.1f m lames OFF, plus de %.1f m : traité comme un obstacle")
-            .format(rejoinMeters, maxM)
+            .format(I18n.locale, rejoinMeters, maxM)
 
     /** Stop reason when one more limit contact is not allowed ([count] already handled in the mission), or null. */
     fun refusal(count: Int): String? = if (count >= MAX_PER_MISSION)

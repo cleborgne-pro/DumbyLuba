@@ -4,7 +4,7 @@
 
 **Drive your Mammotion robot mower from your phone, locally, with your own mowing planner.**
 
-Validated on the LUBA 2 AWD · other Mammotion mowers connect in read-only mode, [testers wanted](docs/features/supported-models.md)
+Validated on the LUBA 2 AWD and Yuka mini · other Mammotion mowers connect in read-only mode, [testers wanted](docs/features/supported-models.md)
 
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
@@ -31,8 +31,8 @@ Validated on the LUBA 2 AWD · other Mammotion mowers connect in read-only mode,
 </div>
 
 DumbyLuba is a free and open-source Android app (Kotlin, Jetpack Compose) that talks directly to **Mammotion robot
-mowers** over Bluetooth Low Energy. The **LUBA 2 AWD** is the only model validated so far; the other Mammotion mowers
-(LUBA 1, LUBA 3, LUBA mini, Yuka…) are recognized and connect in **read-only mode** (telemetry, map, diagnostics, no
+mowers** over Bluetooth Low Energy. The **LUBA 2 AWD** and **Yuka mini** are validated so far; the other Mammotion mowers
+(LUBA 1, LUBA 3, LUBA mini, other Yuka models…) are recognized and connect in **read-only mode** (telemetry, map, diagnostics, no
 motion and no blades) until each one is adapted and tested with its owners: see the
 [supported models](docs/features/supported-models.md). It reads the robot's map, **computes the mowing route on the phone**, checks it against the
 robot's footprint, simulates it, then has the robot follow it command by command, with return to base, recharging and
@@ -57,7 +57,7 @@ The app UI is available in English and French: it follows the phone language, or
 >   Only the **bumper** detects obstacles; the app reacts on contact (stop, back-off, bypass), not on approach.
 
 > *DumbyLuba is an experimental, open-source Android app that drives Mammotion robot mowers (validated on the
-> LUBA 2 AWD, other models in read-only mode) over Bluetooth LE with on-phone coverage path planning, simulation, obstacle bypass, interrupted-mow resume, signal
+> LUBA 2 AWD and Yuka mini, other models in read-only mode) over Bluetooth LE with on-phone coverage path planning, simulation, obstacle bypass, interrupted-mow resume, signal
 > heatmaps and an on-robot Wi-Fi gateway (Android phone or ESP32). Unofficial, not affiliated with Mammotion,
 > provided without any warranty.*
 
@@ -71,7 +71,7 @@ The app UI is available in English and French: it follows the phone language, or
 > - That the robot's firmware stops it when the app goes silent **has not been demonstrated**: check it on your own
 >   robot (Service → Command cutoff) before any mowing.
 > - Using it may breach Mammotion's terms of use and affect the robot's warranty.
-> - Only the LUBA 2 AWD (`Luba-VS…`, X series `Luba-VP…`) receives motion and blade commands. Any other model stays in read-only mode: do
+> - Only the LUBA 2 AWD (`Luba-VS…`, X series `Luba-VP…`) and Yuka mini (`Yuka-MN…`) receive motion and blade commands. Any other model stays in read-only mode: do
 >   not try to bypass it, report your model instead ([supported models](docs/features/supported-models.md)).
 > - "Mammotion", "LUBA" and "Yuka" are trademarks of Mammotion, named only to indicate compatibility; the name
 >   DumbyLuba does not imply any endorsement.
@@ -366,7 +366,7 @@ schemas are included: see [docs/MAMMOTION_PROTOCOL.md](docs/MAMMOTION_PROTOCOL.m
 
 | Item | Required | Tested |
 |---|---|---|
-| Robot | **Mammotion mower**: full control on the LUBA 2 AWD (`Luba-VS…`, X series `Luba-VP…`), read-only on the other models | a single LUBA 2 AWD |
+| Robot | **Mammotion mower**: full control on the LUBA 2 AWD (`Luba-VS…`, X series `Luba-VP…`) and Yuka mini (`Yuka-MN…`), read-only on the other models | one LUBA 2 AWD, one Yuka mini 600 |
 | Pilot phone | Android **8.0+** (API 26) with Bluetooth LE | Samsung Galaxy Z Fold |
 | **Gateway placed on the robot** (required) | Android 8.0+ phone, or a LILYGO TTGO T-Call V1.3 (ESP32) or Olimex ESP32-S3-DevKit-Lipo (ESP32-S3, not tried yet) board, on the same Wi-Fi as the pilot phone | Redmi A1, T-Call V1.3 |
 | Mammotion account (optional) | for camera video, remote map, native return and firmware | |
@@ -382,7 +382,8 @@ schemas are included: see [docs/MAMMOTION_PROTOCOL.md](docs/MAMMOTION_PROTOCOL.m
 | LUBA 3 AWD | `Luba-VA…` | 🔒 read-only, tester wanted | same |
 | LUBA mini AWD | `Luba-MN…`, `Luba-LD…` | 🔒 read-only, tester wanted | same |
 | LUBA mini 2 AWD | `Luba-LA…`, `Luba-MD…`, `Luba-MB…`, `Luba-LS…`, `Luba-MS…` | 🔒 read-only, tester wanted | same |
-| Yuka family | `Yuka…`, `Ezy-…` | 🔒 read-only, tester wanted | same, protocol differences expected |
+| **Yuka mini** | `Yuka-MN…` | ✅ validated (Yuka mini 600, [DumbyLuba#4](https://github.com/cleborgne-pro/DumbyLuba/issues/4)) | control, mowing, Android gateway, surveys; manual height knob; ESP32 scan still `Luba…` only |
+| Other Yuka family | `Yuka…`, `Ezy-…` | 🔒 read-only, tester wanted | same, protocol differences expected |
 | Other recent Luba | `Luba-HM…`, `Luba-ME…`, `Luba-TR…`, `Luba-SP…` | 🔒 read-only, tester wanted | same |
 
 **Read-only** means the app refuses every motion, blade, blade-height and navigation command for that model, at the
@@ -635,8 +636,8 @@ than 2 s (except during autonomous tracking).
 <summary><b>Does it work with other Mammotion robots?</b></summary>
 
 Not fully yet. Every Mammotion mower (LUBA 1, LUBA 3, LUBA mini, Yuka…) is recognized and connects in
-read-only mode: telemetry, map, camera and diagnostics export, without motion or blades. Only the LUBA 2 AWD
-(`Luba-VS…`) and its X series (`Luba-VP…`) are validated for control. Each other model will be adapted with the help of its owners: see
+read-only mode: telemetry, map, camera and diagnostics export, without motion or blades. The LUBA 2 AWD
+(`Luba-VS…`), its X series (`Luba-VP…`), and the Yuka mini (`Yuka-MN…`) are validated for control. Each other model will be adapted with the help of its owners: see
 [supported models](docs/features/supported-models.md) to send a compatibility report.
 </details>
 

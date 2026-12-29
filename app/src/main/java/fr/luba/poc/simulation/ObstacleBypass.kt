@@ -1,5 +1,6 @@
 package fr.luba.poc.simulation
 
+import fr.luba.poc.i18n.I18n
 import fr.luba.poc.i18n.tr
 import fr.luba.poc.map.*
 import fr.luba.poc.obstacles.LocalObstacle
@@ -138,7 +139,7 @@ object ObstacleBypass {
         if (repair.bypassMeters <= budget) return null
         return tr("Bypass too long (%.1f m of links for %.1f m of cutting skipped, at most %.1f m)",
             "Contournement trop long (%.1f m de raccords pour %.1f m de coupe sautés, au plus %.1f m)")
-            .format(repair.bypassMeters, repair.skippedCuttingMeters, budget)
+            .format(I18n.locale, repair.bypassMeters, repair.skippedCuttingMeters, budget)
     }
 
     /** Planner for the rest of the mission: navigation exclusions of the discovered obstacles. */

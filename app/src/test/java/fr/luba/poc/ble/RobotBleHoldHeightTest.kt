@@ -3,6 +3,7 @@ package fr.luba.poc.ble
 import fr.luba.poc.map.Point
 import fr.luba.poc.obstacles.LocalObstacle
 import fr.luba.poc.obstacles.ObstacleKind
+import fr.luba.poc.protocol.ModelSupport
 import fr.luba.poc.protocol.ModelTrial
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -280,5 +281,37 @@ class RobotBleHoldHeightTest {
         assertTrue(heights.isNotEmpty())
         assertEquals(heights.toString(), setOf(40), heights.toSet())
         assertEquals(40, bench.sim.heightMm)
+    }
+
+    @Test fun `validated Yuka mini drives without trial and refuses motorized height changes`() {
+        bench(name = "Yuka-MN-SIM01")
+        bench.connect()
+        assertNull(ModelSupport.readOnlyNote("Yuka-MN-SIM01", "Yuka mini"))
+        assertNull(ModelTrial.state.value)
+        val driveSince = bench.now
+        bench.ble.beginManualGesture()
+        assertTrue(bench.state.manualStatus, hold(400, 0, 1000))
+        bench.ble.stopManual()
+        bench.advance(1000)
+        val moves = bench.labelsSince(driveSince).filter { it.startsWith("move") }
+        assertTrue(moves.toString(), moves.contains("move 400 0"))
+
+        val heightSince = bench.now
+        bench.ble.setBladeHeight(50)
+        bench.ble.startHeightSequence(listOf(50, 60))
+        bench.advance(500)
+        assertFalse(bench.state.bladeHeightPending)
+        assertFalse(bench.state.heightSequence.running)
+        assertTrue(
+            bench.state.bladeStatus,
+            bench.state.bladeStatus.contains("manual", ignoreCase = true) ||
+                bench.state.bladeStatus.contains("molette", ignoreCase = true),
+        )
+        assertTrue(
+            bench.state.heightSequence.status,
+            bench.state.heightSequence.status.contains("manual", ignoreCase = true) ||
+                bench.state.heightSequence.status.contains("molette", ignoreCase = true),
+        )
+        assertTrue(bench.labelsSince(heightSince).none { it.contains("height", ignoreCase = true) })
     }
 }

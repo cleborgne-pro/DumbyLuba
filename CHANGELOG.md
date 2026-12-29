@@ -2003,3 +2003,24 @@ Version 1.21.0 (191): **Sweep mowing mode, immutable RobotProfile for Yuka mini,
   them out in `MowingPreview` and `MapRouteCanvas`'s dynamic layer (over the white center line), updates the default
   Start marker and `fxRoute` to the adjusted paths, and shows skipped/shortened metres and fallback pivot link counts.
   Tests: `SweepPatternTest`, `RollingLinkTest`, `SweepJoinsTest`, `MowingTaskSettingsTest`.
+
+Version 1.22.0 (192): **Yuka mini (`Yuka-MN`) unlocked after model trial validation and locale-independent refusal formatting** (DumbyLuba#4, DumbyLuba#15); ESP32 gateway firmware unchanged (gateway-0.6.1).
+- Adds `Yuka-MN` to `ModelSupport.VALIDATED_PREFIXES` based on the DumbyLuba#4 diagnostic archive (`YUKA mini 600` /
+  `HM020080YKMINI06`, firmware `1.30.37.5`): command cutoff (`ROBOT_STOPPED`, self-stop ≤ 1.08 s, 7 cm drift),
+  low-speed joystick (41 sequences, 48 m driven), supervised blade test (`ON_AND_OFF_REPORTED`, up to 3119 RPM, OFF
+  verified before and after), BLE map read (`25/25` via `DEV_NAVIGATION`), Wi-Fi camera (`640×480`), and GATT STOP.
+- Adds a defense-in-depth fixed cutting height guard in `BladeController.setBladeHeight` and
+  `BladeController.startHeightSequence` refusing motorized height commands on manual-knob models (`fixedCutHeight`).
+- Updates validated-model guard labels and refusal messages in `ModelSupport`, `MapSyncLink`, `ManualDrive`,
+  `BladeSafety`, `NavTest`, and `TeachSafety` (plus `RobotScanner` and `RobotModel` comments), docs
+  (`supported-models.md`, `safety.md`, `bluetooth-connection.md`, `README.md`), and tests.
+- Known caveats documented: departing while actively charging (~89–94%) still awaits a reworked `PileLeave` fallback
+  (100% or off charging contacts works normally), and the ESP32 gateway firmware still lists `Luba…` prefixes only
+  (direct Bluetooth or Android gateway for Yuka mini).
+- Tests: `ReadOnlyPolicyTest`, `ModelTrialTest`, `RobotProfileTest`, `GatewayAutonomyTest`,
+  `CloudRobotFilterAcceptanceTest`, `RobotBleHoldHeightTest`, `BladeBenchTest`, `BladeTest`, `NavRandomTest`,
+  `TeachTest`, `CodeGuardrailsTest`, `BilingualTextGuardTest`.
+- **Locale-independent formatting in border/detour refusals**: `EdgeContact.longLink` and
+  `ObstacleBypass.detourRefusal` now format numbers with `I18n.locale` instead of the JVM default locale, fixing
+  `EdgeContactAcceptanceTest` failures on non-French hosts (reported in DumbyLuba#15) and matching the in-app
+  language choice on devices with a different system locale.

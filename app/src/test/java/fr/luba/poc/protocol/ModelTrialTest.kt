@@ -16,6 +16,8 @@ class ModelTrialTest {
         assertTrue(ModelTrial.eligible("Luba-VA123"))
         assertFalse("validated model", ModelTrial.eligible("Luba-VSABC"))
         assertFalse("validated X series", ModelTrial.eligible("Luba-VP3K8A2B"))
+        assertFalse("validated Yuka mini", ModelTrial.eligible("Yuka-MN01"))
+        assertTrue("read-only Yuka LiDAR", ModelTrial.eligible("Yuka-MLX01"))
         assertFalse("not a mower", ModelTrial.eligible("Spino-123"))
         assertFalse(ModelTrial.eligible(null))
         assertFalse(ModelTrial.eligible(" "))

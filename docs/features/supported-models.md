@@ -1,12 +1,12 @@
 # Supported models and read-only mode
 
-DumbyLuba targets every Mammotion robot mower. Only the **LUBA 2 AWD** has been validated on a real robot so far, and
-its **X series** unlocked from it: the other models are recognized and connect in **read-only mode**, so that their owners can check what works and send
+DumbyLuba targets every Mammotion robot mower. The **LUBA 2 AWD** (and its **X series** unlocked from it) and the
+**Yuka mini** have been validated on real robots so far: the other models are recognized and connect in **read-only mode**, so that their owners can check what works and send
 the data needed to adapt the app, without the app ever moving the robot or starting its blades.
 
 | | |
 |---|---|
-| **Status** | Read-only barrier implemented and covered by JVM tests; LUBA 2 AWD validated on a single robot, X series unlocked on the same platform and firmware (not driven by DumbyLuba yet); model trial covered by JVM tests and the test bench, not yet run on a robot of another model |
+| **Status** | Read-only barrier implemented and covered by JVM tests; LUBA 2 AWD validated on a single robot, X series unlocked on the same platform and firmware (not driven by DumbyLuba yet), Yuka mini validated via the three model trial tests (DumbyLuba#4); model trial covered by JVM tests and the test bench |
 | **Code** | `protocol/ModelSupport.kt` (`ModelSupport`, `ModelTrial`, `ReadOnlyPolicy`), `ui/RobotModel.kt` (model detection), `auth/CloudRobotFilter.kt` (account devices), `ui/ModelTrialGroup.kt` (trial card), `ble/RobotBle.kt` (`send`, scan, `armModelTrial`) |
 | **References** | [Bluetooth connection](bluetooth-connection.md) · [Safety](safety.md) · [Mammotion protocol](../MAMMOTION_PROTOCOL.md) · [CONTRIBUTING](../../CONTRIBUTING.md) |
 
@@ -28,7 +28,7 @@ the Mammotion app table reproduced by [PyMammotion](https://github.com/mikey0000
 | LUBA mini AWD | `Luba-MN…`, `Luba-LD…` | 🔒 read-only, tester wanted |
 | LUBA mini 2 AWD | `Luba-LA…`, `Luba-MD…`, `Luba-MB…`, `Luba-LS…`, `Luba-MS…` | 🔒 read-only, tester wanted |
 | Other recent Luba | `Luba-HM…`, `Luba-MH…`, `Luba-ME…`, `Luba-TR…`, `Luba-SP…` | 🔒 read-only, tester wanted |
-| Yuka mini | `Yuka-MN…` | 🔒 read-only, tester wanted; dedicated `RobotProfile` (413 × 670 mm padded envelope, 19 cm cut width, 12 cm default spacing, manual height knob, 1.5× tracking tolerance, 4.0× transit autonomy factor, project illustration) |
+| Yuka mini | `Yuka-MN…` | ✅ validated: command cutoff (self-stop ≤ 1.08 s, 7 cm drift), low-speed joystick (48 m) and supervised blade test (up to 3119 RPM) demonstrated on a Yuka mini 600 (`HM020080YKMINI06`, firmware 1.30.37.5, [DumbyLuba#4](https://github.com/cleborgne-pro/DumbyLuba/issues/4)); dedicated `RobotProfile` (413 × 670 mm padded envelope, 19 cm cut width, 12 cm default spacing, manual height knob, 1.5× tracking tolerance, 4.0× transit autonomy factor, project illustration), [Yuka mini](#yuka-mini-validated) |
 | Other Yuka family | `Yuka…`, `Ezy-…` | 🔒 read-only, tester wanted; commands known to differ (blade height, cutting width) |
 | Other Mammotion mowers | `Kumar…`, `Maston…` | 🔒 read-only, listed by the scan, no model page yet |
 
@@ -90,7 +90,7 @@ switches (firmware debug, ZMQ bridge), and any command the list below does not n
    link to this page.
 5. **Model trial**: the only exception, armed by the owner for the three unlocking tests ([below](#model-trial)).
 
-The validated prefixes are listed once, in `ModelSupport.VALIDATED_PREFIXES` (today `Luba-VS` and `Luba-VP`).
+The validated prefixes are listed once, in `ModelSupport.VALIDATED_PREFIXES` (today `Luba-VS`, `Luba-VP`, and `Yuka-MN`).
 
 ## Testing your model
 
@@ -255,6 +255,30 @@ not tried on a 3000X yet.
 Cloud failures now name the MQTT reason ("MQTT disconnected", "Cloud queue full") instead of
 `IllegalStateException`.
 
+## Yuka mini: validated
+
+The **Yuka mini** (`Yuka-MN…`) is validated from the diagnostic archive of a Yuka mini 600 (`HM020080YKMINI06`,
+firmware `1.30.37.5`, [DumbyLuba#4](https://github.com/cleborgne-pro/DumbyLuba/issues/4)), where all three
+[model trial](#model-trial) tests passed:
+
+- **Read-only checks**: BLE telemetry (`rtkStatus = 4`, `sensorStatus = 0` at rest), BLE map reading (`25/25` elements
+  via `DEV_NAVIGATION`), live Wi-Fi camera (`640×480`), GATT STOP (`86–189 ms`), and error/protection codes (`-1004`,
+  `-2800`, `-2801`, `selfCheck = 25`) match LUBA 2 behavior.
+- **Command cutoff (motor watchdog)**: `ROBOT_STOPPED`, self-stop in at most **1.08 s** with **7 cm** drift after a
+  12 cm forward drive at speed 30.
+- **Low-speed joystick**: 41 sequences, **48 m** driven cleanly with the safety guards active.
+- **Supervised blade test**: `ON_AND_OFF_REPORTED`, `MODE_MANUAL_MOWING (20)` observed, disc up to **3119 RPM**
+  (~2945 RPM steady), OFF verified before and after.
+- **Manual cutting height**: confirmed physical knob (`No deck movement observed`). `RobotProfile.YUKA_MINI` sets
+  `fixedCutHeight = true`, and `BladeController` refuses motorized height commands and sequences directly.
+
+Known caveats:
+
+- Leaving the charging station while actively charging (~89–94%) may stall until a native leave-dock fallback is added
+  (departing at 100% or off the charging contacts works normally).
+- The ESP32 gateway firmware still lists only `Luba…` names: Yuka mini owners use direct Bluetooth or the Android
+  phone gateway.
+
 ## Cutting heights by model (version 1.13.0)
 
 The "H" versions of the LUBA (high cut, sold in North America) raise the blade disc higher than the standard
@@ -291,8 +315,8 @@ manufacturer's specifications and the Mammotion app table.
 ## Limitations
 
 - A Bluetooth name proves neither the exact model nor its firmware (an X series is recognized only by `Luba-VP`); the product key is only known with the account.
-- No model other than the LUBA 2 AWD has been connected to the app yet: telemetry, map and camera on these models are
-  expected from the shared protocol, not verified.
+- Only the LUBA 2 AWD and the Yuka mini have been driven by DumbyLuba so far; the other models stay in read-only mode
+  until their reports and unlocking tests are completed.
 - The ESP32 gateway firmware still lists only `Luba…` names: Yuka owners connect in direct Bluetooth or through the
   Android gateway. Both gateways relay the frames built by the pilot app, which applies the barrier; the ESP32 has no
   autonomous tracking.
