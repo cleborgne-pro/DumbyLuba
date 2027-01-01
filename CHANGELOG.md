@@ -2024,3 +2024,17 @@ Version 1.22.0 (192): **Yuka mini (`Yuka-MN`) unlocked after model trial validat
   `ObstacleBypass.detourRefusal` now format numbers with `I18n.locale` instead of the JVM default locale, fixing
   `EdgeContactAcceptanceTest` failures on non-French hosts (reported in DumbyLuba#15) and matching the in-app
   language choice on devices with a different system locale.
+
+Unreleased:
+
+**Station exit falls back on the firmware leave-dock while the robot charges**. On its station and charging (about
+89–94 %), a Yuka mini ignored the gateway's station exit commands ("Station exit stuck"); fully charged or off the
+contacts the same exit drove off. After 3 s without the robot starting to move, still on its charging contact and with a
+nominal self-check, the gateway's station exit (`LegRunner.exitDock`) now sends the firmware's one-touch leave-dock once
+(`PileLeave`), only through an explicit `ExternalNavigationPolicy` allowance (`leavePile = true`, which opens neither
+mowing, nor the native return, nor any other native action). It writes nothing while the firmware drives the robot off
+(20 s and 1.5 m at most). Once the robot is off the contact and still, the straight exit is not carried on, since the
+firmware can leave the robot turned (about 90° in the field): within 20 cm of the link point the route starts from there,
+otherwise the usual tracking turns the robot and brings it to the link point, bumper watched (`dock_leave_pile` events).
+The robot state check now runs after this step, since the firmware reports its own states while leaving. Tests:
+`PileLeaveTest`, `DockLeaveHandoverTest`, `ExternalNavigationPolicyTest`.
